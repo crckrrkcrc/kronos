@@ -51,7 +51,7 @@
             BioError:=Host.Error; Exit
           end;
           if (H<4) or not Stream(H).IsDirectory then Trap('invalid BIO directory');
-          Path:=IncludeTrailingPathDelimiter(Stream(H).FileName)+Path
+          Path:=XDDirectoryPrefix(Stream(H).FileName)+Path
         end else D:=Addr(Pop);
         PutText(ErrName,255,EncodePath(Path));
         if N=63 then begin

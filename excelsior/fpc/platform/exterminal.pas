@@ -1,7 +1,21 @@
 unit ExTerminal;
 {$mode objfpc}{$H+}
 interface
-uses SysUtils;
+uses SysUtils{$ifndef ultibo}, Termio{$endif};
+
+type
+  TTerminalState = {$ifdef ultibo}Boolean{$else}Termios{$endif};
+  TInputMode = (keyInput, interruptibleInput);
+procedure BeginKeyInput(out Old: TTerminalState; Mode: TInputMode = keyInput);
+procedure EndKeyInput(const Old: TTerminalState; Flush: Boolean = False);
+function InputReady(TimeoutMS: Integer): Boolean;
+{$ifdef ultibo}
+procedure OpenTerminal;
+function TerminalReady(Writing: Boolean): Boolean;
+{$ifndef EX_RPI_UART}
+procedure DiscardKeySuffix;
+{$endif}
+{$endif}
 
 function DecodeKey(const Sequence: string): Integer;
 function TerminalHandle(H: THandle): Boolean;
@@ -9,7 +23,9 @@ function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integ
 function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: Integer): Cardinal;
 
 implementation
-uses BaseUnix, Termio, ExDefErrors;
+uses {$ifdef ultibo}GlobalConst,
+       {$ifdef EX_RPI_UART}Serial,{$else}GlobalTypes, Console, Keyboard, ExRpiMouse,{$endif}
+     {$else}BaseUnix,{$endif} ExDefErrors;
 
 { ANSI CSI/SS3 sequence following ESC. Codes from Keyboard.d. }
 function DecodeKey(const Sequence: string): Integer;
@@ -38,6 +54,46 @@ begin
       if Sequence=FunctionKeys[I] then Exit(144+I);
     Result := -1;
   end;
+end;
+
+{$ifdef ultibo}
+function TerminalHandle(H: THandle): Boolean;
+begin
+  Result := (H=StdInputHandle) or (H=StdOutputHandle) or (H=StdErrorHandle);
+end;
+
+{$ifdef EX_RPI_UART}
+{$I exuart.inc}
+{$else}
+{$I exdisplay.inc}
+{$endif}
+{$else}
+procedure BeginKeyInput(out Old: TTerminalState; Mode: TInputMode);
+var Settings: Termios;
+begin
+  if TCGetAttr(StdInputHandle,Old)<>0 then RaiseLastOSError;
+  Settings := Old;
+  Settings.c_lflag := Settings.c_lflag and not (ECHO or ECHONL or ICANON);
+  if Mode<>interruptibleInput then Settings.c_lflag := Settings.c_lflag and not ISIG;
+  Settings.c_cc[VMIN] := 1;
+  Settings.c_cc[VTIME] := 0;
+  if TCSetAttr(StdInputHandle,TCSANOW,Settings)<>0 then RaiseLastOSError;
+end;
+
+procedure EndKeyInput(const Old: TTerminalState; Flush: Boolean);
+var Action: Integer;
+begin
+  if Flush then Action := TCSAFLUSH else Action := TCSANOW;
+  if TCSetAttr(StdInputHandle,Action,Old)<>0 then RaiseLastOSError;
+end;
+
+function InputReady(TimeoutMS: Integer): Boolean;
+var FD: TPollFD;
+begin
+  FD := Default(TPollFD);
+  FD.fd := StdInputHandle;
+  FD.events := POLLIN;
+  Result := (fpPoll(@FD,1,TimeoutMS)>0) and ((FD.revents and POLLIN)<>0);
 end;
 
 function TerminalHandle(H: THandle): Boolean;
@@ -83,6 +139,8 @@ begin
     if Change and (fpFcntl(H,F_SETFL,Flags) < 0) then Result := K_io_error;
   end;
 end;
+
+{$endif}
 
 function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integer): Cardinal;
 begin

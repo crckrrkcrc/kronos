@@ -5,26 +5,18 @@ uses ExLoader;
 procedure Run(T: TExTask);
 
 implementation
-uses SysUtils, BaseUnix, Termio, ExTerminal, ExStdIO, ExCommand, ExAccounts,
+uses SysUtils, ExTerminal, ExStdIO, ExCommand, ExAccounts,
      ExBIO, ExFileTypes, ExFsWalk, ExUsers, ExKronos, ExDefErrors, ExTime;
 
 {$I excopyroll.inc}
 
 function Answer(T: TExTask; const Target: string): Char;
-var Old,Mode: Termios;
+var Old: TTerminalState;
     B: array[0..0] of Byte;
     Raw: Boolean;
 begin
   Raw := ((T.IO.Input=nil) or T.IO.Input.IsTty) and TerminalHandle(StdInputHandle);
-  if Raw then
-  begin
-    if TCGetAttr(StdInputHandle,Old)<>0 then RaiseLastOSError;
-    Mode := Old;
-    Mode.c_lflag := Mode.c_lflag and not (ECHO or ECHONL or ICANON or ISIG);
-    Mode.c_cc[VMIN] := 1;
-    Mode.c_cc[VTIME] := 0;
-    if TCSetAttr(StdInputHandle,TCSANOW,Mode)<>0 then RaiseLastOSError;
-  end;
+  if Raw then BeginKeyInput(Old);
   try
     T.IO.Write(Target+' ?');
     repeat
@@ -33,7 +25,7 @@ begin
     until UpCase(Result) in ['Y','N','Q','A','I',#24];
     if Result=#24 then T.IO.WriteLn('^X') else T.IO.WriteLn(Result);
   finally
-    if Raw and (TCSetAttr(StdInputHandle,TCSANOW,Old)<>0) then RaiseLastOSError;
+    if Raw then EndKeyInput(Old);
   end;
 end;
 

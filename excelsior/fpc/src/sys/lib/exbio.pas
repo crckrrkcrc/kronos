@@ -184,13 +184,13 @@ begin
       resolved once, on the first successful open, just as in BIO.m. }
     if (Dir<>'.') and (Items[I].Dir=0) then
     begin
-      if Dir[1]<>'/' then Dir := IncludeTrailingPathDelimiter(FFiles.Cwd)+Dir;
+      if Dir[1]<>'/' then Dir := XDDirectoryPrefix(FFiles.Cwd)+Dir;
       Result := FFiles.OpenDir(Dir,Items[I].Dir);
       if (Result=K_no_entry) or (Result=K_sec_vio) then Continue;
       if Result<>K_ok then Exit;
       Items[I].Name := Dir;
     end;
-    Result := TryOpen(IncludeTrailingPathDelimiter(Dir)+Name);
+    Result := TryOpen(XDDirectoryPrefix(Dir)+Name);
     if (Result<>K_no_entry) and (Result<>K_sec_vio) then Exit;
   end;
 end;
@@ -382,7 +382,7 @@ begin
     under that same name publishes it now, exactly once. }
   if (Shared.Handle=0) and Shared.Dirty and (Target<>'') then begin
     Path:=Target;
-    if Path[1]<>'/' then Path:=IncludeTrailingPathDelimiter(FFiles.Cwd)+Path;
+    if Path[1]<>'/' then Path:=XDDirectoryPrefix(FFiles.Cwd)+Path;
     if Path=FPath then begin
       FHidden:=Hidden;
       Exit(Flush)
@@ -585,7 +585,7 @@ begin
   if Result=K_ok then
   begin
     FPath := Path;
-    if Path[1]<>'/' then FPath := IncludeTrailingPathDelimiter(FFiles.Cwd)+Path;
+    if Path[1]<>'/' then FPath := XDDirectoryPrefix(FFiles.Cwd)+Path;
   end;
   FDirectory := Result=K_ok;
   FOpen := Result = K_ok;
@@ -696,7 +696,7 @@ begin
     if Result<>K_ok then Reset;
     Exit
   end;
-  if Path[1] <> '/' then FPath := IncludeTrailingPathDelimiter(FFiles.Cwd)+Path;
+  if Path[1] <> '/' then FPath := XDDirectoryPrefix(FFiles.Cwd)+Path;
   Shared.Mask := Mask;
   Shared.Writer := FWrite;
   Shared.Dirty := NewFile;
@@ -750,7 +750,7 @@ begin
     if (Result<>K_no_entry) and (Result<>K_unsuitable) then Exit;
   end;
   FPath := Path;
-  if Path[1]<>'/' then FPath := IncludeTrailingPathDelimiter(FFiles.Cwd)+Path;
+  if Path[1]<>'/' then FPath := XDDirectoryPrefix(FFiles.Cwd)+Path;
   Result := FFiles.OpenRedirect(FPath,redirectMode,Shared.Handle,Shared.Data,Shared.Size,Shared.Dirty);
   if Result<>K_ok then begin Reset; Exit end;
   FHidden := False;

@@ -38,8 +38,17 @@ const
 function EntryMode(const Item: TFileNode): Cardinal;
 procedure SortEntries(var Entries: TDirectory; Kind: Integer; Prepend: Boolean=False);
 
+function XDDirectoryPrefix(const Dir: string): string;
+
 implementation
 uses Classes;
+
+function XDDirectoryPrefix(const Dir: string): string;
+begin
+  { Excelsior paths use '/' on every host, including Ultibo. }
+  Result := Dir;
+  if (Dir<>'') and (Dir[Length(Dir)]<>'/') then Result := Dir+'/';
+end;
 
 type PEntry = ^TFileNode;
 

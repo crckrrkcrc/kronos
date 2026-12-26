@@ -21,7 +21,7 @@ type
   end;
 
 implementation
-uses osLoader, ExCodeFormat, ExDefErrors, ExUsers;
+uses ExFileTypes, osLoader, ExCodeFormat, ExDefErrors, ExUsers;
 
 class function TFileLookup.open_program(table: TFileTable; const paths: array of string;
     const fileName: string; out path: string; out h: TExHandle): Cardinal;
@@ -33,7 +33,7 @@ begin
   Result := K_no_entry;
   if fileName[1]='/' then Result := table.Open(path,h)
   else for dir in paths do begin
-    path := IncludeTrailingPathDelimiter(dir)+fileName;
+    path := XDDirectoryPrefix(dir)+fileName;
     Result := table.Open(path,h);
     if (Result<>K_no_entry) and (Result<>K_sec_vio) then Break;
   end;

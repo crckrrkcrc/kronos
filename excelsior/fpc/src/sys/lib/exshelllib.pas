@@ -41,7 +41,7 @@ function Prompt(T: TExTask): string;
 procedure ReadPrompt(Env: TExEnvironment; out Text: RawByteString; out InsertMode,Bell: Boolean);
 
 implementation
-uses ExProgramImports, ExCommand, ExFiles, ExUsers, ExKernel, ExXD, ExDefErrors, ExFsWalk, ExKronos;
+uses ExFileTypes, ExProgramImports, ExCommand, ExFiles, ExUsers, ExKernel, ExXD, ExDefErrors, ExFsWalk, ExKronos;
 
 function SplitCommand(const Line: string; out Redirect: TRedirect): TStringArray;
 var I,Used: Integer;
@@ -772,7 +772,7 @@ begin
   Code := K_no_entry;
   for Dir in Paths.Split([' '],TStringSplitOptions.ExcludeEmpty) do
   begin
-    if Dir = '.' then Path := Name else Path := IncludeTrailingPathDelimiter(Dir)+Name;
+    if Dir = '.' then Path := Name else Path := XDDirectoryPrefix(Dir)+Name;
     Code := Task.Files.Open(Path,H);
     if (Code <> K_no_entry) and (Code <> K_sec_vio) then Break;
   end;
