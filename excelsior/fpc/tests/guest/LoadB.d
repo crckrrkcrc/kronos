@@ -1,0 +1,2 @@
+DEFINITION MODULE LoadB;
+END LoadB.

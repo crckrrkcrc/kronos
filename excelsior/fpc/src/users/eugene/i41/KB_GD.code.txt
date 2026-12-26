@@ -1,0 +1,4 @@
+KB_GD.CODE.setm.f6f1f148ad	mcd . setm
+KB_GD.CODE.getm.30891d1675	mcd . getm
+KB_GD.CODE.inp.c9a459984f	92h
+KB_GD.CODE.out.3bb4221452	93h

@@ -1,0 +1,6 @@
+sr.CODE.out.3bb4221452	93h
+sr.CODE.inp.c9a459984f	92h
+sr.CODE.TRANSFER.44a41caa8b	mcd . tra
+sr.CODE.SETM.f6f1f148ad	mcd . setm
+sr.CODE.GETM.30891d1675	mcd . getm
+sr.CODE.TR.74aaf5abcb	mcd . tr

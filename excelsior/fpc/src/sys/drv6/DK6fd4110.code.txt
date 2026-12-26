@@ -1,0 +1,6 @@
+DK6fd4110.CODE.inp.e01f0ec0ae	cod . inp
+DK6fd4110.CODE.out.577a97afab	cod . out
+DK6fd4110.CODE.setm.0b9ad13b44	cod . setm
+DK6fd4110.CODE.getm.a66b56f450	cod . getm
+DK6fd4110.CODE.transfer.ecb09ad4c6	cod . tra
+DK6fd4110.CODE.self.013824e3ba	cod . activ

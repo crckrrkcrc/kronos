@@ -1,0 +1,6 @@
+Terminal.CODE.ws.d19ccf58d1	mov bh , page mov ah , 03h int 10h pop cx mov bl , cl pop cx pop si pop ax mov es , dos_s seg es mov [ 2 ] , ax push bp mov bp , si mov ax , 1301h int 10h pop bp
+Terminal.CODE.ws_sp.127eba09e6	mov bh , page mov ah , 03h int 10h mov ax , 0920h mov bl , color pop cx mov ch , 0 int 10h
+Terminal.CODE.real_adr.45bf4aeab7	mov si , [ bp + 6 ] and si , 0FFF8h mov es , gdt_s seg es mov dx , [ si + 2 ] seg es mov bl , [ si + 4 ] mov bh , 0 add dx , [ bp + 4 ] adc bx , 0 mov ax , dx and ax , 0Fh shr bx , 1 % rcr dx , 1 shr bx , 1 % rcr dx , 1 shr bx , 1 % rcr dx , 1 shr bx , 1 % rcr dx , 1 and bx , bx jz ok int 04h ok :
+Terminal.CODE.pos.c7cda8f8aa	mov bh , page mov ah , 02h pop cx mov dh , cl pop cx mov dl , cl int 10h
+Terminal.CODE.pos.0518f1e906	mov bh , page mov ah , 03h int 10h mov ax , dx
+Terminal.CODE.get_mode.c35e3a06ef	mov ah , 0Fh int 10h mov mode , al mov width , ah mov page , bh

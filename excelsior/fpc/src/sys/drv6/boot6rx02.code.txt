@@ -1,0 +1,6 @@
+bootDSK.CODE.wait.1302a03b8c	mcd . copt mcd . lid CSR MOD 100h CSR DIV 100h mcd . inp mcd . and mcd . jbsc 8 mcd . drop
+bootDSK.CODE.r.d5e9655f8f	mcd . copt mcd . lib 80h mcd . copt mcd . lid CSR MOD 100h CSR DIV 100h mcd . inp mcd . and mcd . jbsc 8 mcd . drop mcd . lid DTR MOD 100h DTR DIV 100h mcd . inp mcd . lib 80h mcd . copt mcd . lid CSR MOD 100h CSR DIV 100h mcd . inp mcd . and mcd . jbsc 8 mcd . drop mcd . lid DTR MOD 100h DTR DIV 100h mcd . inp 8 mcd . rol mcd . or mcd . lib 80h mcd . copt mcd . lid CSR MOD 100h CSR DIV 100h mcd . inp mcd . and mcd . jbsc 8 mcd . drop mcd . lid DTR MOD 100h DTR DIV 100h mcd . inp mcd . lib 16 mcd . rol mcd . or mcd . lib 80h mcd . copt mcd . lid CSR MOD 100h CSR DIV 100h mcd . inp mcd . and mcd . jbsc 8 mcd . drop mcd . lid DTR MOD 100h DTR DIV 100h mcd . inp 8 mcd . ror mcd . or mcd . ssw0 1 mcd . add
+bootDSK.CODE.push.e3b0c44298	
+bootDSK.CODE.drop.6178747895	mcd . drop
+bootDSK.CODE.inp.b85a47dee8	mcd . inp
+bootDSK.CODE.out.7b49b0f06f	mcd . out

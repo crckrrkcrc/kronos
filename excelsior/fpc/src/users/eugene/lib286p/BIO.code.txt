@@ -1,0 +1,16 @@
+BIO.CODE.real_adr.45bf4aeab7	mov si , [ bp + 6 ] and si , 0FFF8h mov es , gdt_s seg es mov dx , [ si + 2 ] seg es mov bl , [ si + 4 ] mov bh , 0 add dx , [ bp + 4 ] adc bx , 0 mov ax , dx and ax , 0Fh shr bx , 1 % rcr dx , 1 shr bx , 1 % rcr dx , 1 shr bx , 1 % rcr dx , 1 shr bx , 1 % rcr dx , 1 and bx , bx jz ok int 04h ok :
+BIO.CODE.get_dev.a972df8749	mov ah , 19h % int 21h % add al , 41h
+BIO.CODE.get_cd.7247abdfd7	mov ah , 47h pop si pop bx mov ds , dos_s mov [ 0 ] , bx pop dx sub dl , 40h int 21h seg cs mov ds , [ 0 ]
+BIO.CODE.get_attr.b01bccffbc	pop dx pop bx mov ds , dos_s mov [ 0 ] , bx mov ax , 4300h int 21h mov dx , 0FFFFh jc ok mov dx , 0 mov ax , cx ok : seg cs mov ds , [ 0 ]
+BIO.CODE.open_code.c4d47bd540	pop ax pop dx pop bx mov ds , dos_s mov [ 0 ] , bx mov ah , 3Dh int 21h mov dx , 0 jnc ok mov dx , 0FFFFh ok : seg cs mov ds , [ 0 ]
+BIO.CODE.cre_code.c6353257fe	pop cx mov ch , 0 pop dx pop bx mov ds , dos_s mov [ 0 ] , bx mov ah , 3Ch int 21h mov dx , 0 jnc ok mov dx , 0FFFFh ok : seg cs mov ds , [ 0 ]
+BIO.CODE.close_code.3ac04664b5	pop bx mov ah , 3Eh int 21h mov dx , 0 jnc ok mov dx , 0FFFFh ok :
+BIO.CODE.end_code.3357aa7f63	pop dx pop cx pop bx mov ax , 4200h int 21h jc err xor cx , cx mov ah , 40h int 21h jc err mov dx , 0 jmp ok err : mov dx , 0FFFFh ok :
+BIO.CODE.seek_code.9ecd73ede7	pop ax pop dx pop cx pop bx mov ah , 42h int 21h mov dx , 0 jnc ok mov dx , 0FFFFh ok :
+BIO.CODE.eof_code.08048b5639	pop bx xor cx , cx xor dx , dx mov ax , 4201h int 21h jc err push ax push dx xor cx , cx xor dx , dx mov ax , 4202h int 21h jc err mov si , ax mov di , dx pop cx pop dx mov ax , 4200h int 21h jc err mov ax , si mov dx , di jmp ok err : xor ax , ax xor dx , dx ok :
+BIO.CODE.read_code.d58c50fcb2	pop cx pop dx pop bx mov ds , dos_s mov [ 0 ] , bx pop bx mov ah , 3Fh int 21h mov dx , 0 jnc ok mov dx , 0FFFFh ok : seg cs mov ds , [ 0 ]
+BIO.CODE.write_code.d3cbd3b498	pop cx pop dx pop bx mov ds , dos_s mov [ 0 ] , bx pop bx mov ah , 40h int 21h mov dx , 0 jnc ok mov dx , 0FFFFh ok : seg cs mov ds , [ 0 ]
+BIO.CODE.start_walk.a3f8798ba2	mov ah , 4Eh pop dx pop bx mov ds , dos_s mov [ 0 ] , bx mov cx , 17h int 21h mov dx , 0 jnc ok cmp ax , 18 mov dx , 0FFFFh jne ok mov ah , 62h int 21h mov ds , bx ; error !!!!!!!!! mov BYTE [ 9Eh ] , 0 mov ax , 0 mov dx , 0 ok : seg cs mov ds , [ 0 ]
+BIO.CODE.name_adr.8be17d3659	mov ah , 62h int 21h mov dx , bx mov ax , 9Eh
+BIO.CODE.attr.910bc6d51c	mov ah , 62h int 21h mov es , bx seg es mov al , [ 95h ]
+BIO.CODE.next.224791b062	push ds mov ah , 62h int 21h mov ds , bx mov dx , 80h mov ah , 4Fh int 21h mov dx , 0 jnc ok cmp ax , 18 mov dx , 0FFFFh jne ok mov ah , 62h int 21h mov ds , bx mov BYTE [ 9Eh ] , 0 mov ax , 0 mov dx , 0 ok : pop ds

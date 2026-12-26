@@ -1,0 +1,6 @@
+pedGD.CODE.bit.a6eeb41c82	10h 1Fh 0A9h 0ADh
+pedGD.CODE.ofs.1c368c3897	5 8Dh
+pedGD.CODE.ASR.381d6cbf69	08Dh
+pedGD.CODE.c1.baecb5f57a	copt
+pedGD.CODE.c2.d9e7b2c49d	lsw0
+pedGD.CODE.c3.c55db1c343	ssw0

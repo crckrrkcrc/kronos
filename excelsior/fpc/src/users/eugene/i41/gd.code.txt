@@ -1,0 +1,4 @@
+gd.CODE.setm.f6f1f148ad	mcd . setm
+gd.CODE.getm.30891d1675	mcd . getm
+gd.CODE.inp.c9a459984f	92h
+gd.CODE.out.3bb4221452	93h

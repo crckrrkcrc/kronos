@@ -1,0 +1,2 @@
+DEFINITION MODULE LoadA;
+END LoadA.

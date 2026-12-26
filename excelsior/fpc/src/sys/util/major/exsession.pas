@@ -1,0 +1,443 @@
+unit ExSession;
+{$mode objfpc}{$H+}{$B-}
+interface
+uses ExLoader;
+
+procedure Shell(T: TExTask);
+procedure MxShell(T: TExTask);
+procedure Login(T: TExTask);
+procedure RegisterLoginPrograms(L: TExLoader);
+
+implementation
+uses SysUtils, Termio, ExKernel, ExKronos, ExCommand, ExPrograms, ExUsers, ExFiles,
+     ExStdIO, ExMxRuntime, ExShellLib, ExDefErrors, ExXD;
+
+type
+  TScreen = record
+    m_lines,m_columns: Integer;
+  end;
+  TEditor = record
+    m_ins,m_bel: Boolean;
+    m_last: AnsiChar;
+  end;
+  TLoginInfo = record
+    m_usr,m_gro: Integer;
+    m_name,m_pass,Command: RawByteString;
+    m_done,m_priv: Boolean;
+  end;
+  TSession = class(TExShellLib)
+  private
+    AccountCount: Integer;
+    Bump,EchoMode: RawByteString;
+    Screen: TScreen;
+    Editor: TEditor;
+    Interactive,Failed: Boolean;
+    procedure PrintText(const Fmt: RawByteString; const Args: array of const);
+    procedure NewLine;
+    procedure DelayMs(N: Integer);
+    function ReadField(var S: RawByteString; IsName: Boolean; var Len: Integer): Boolean;
+    procedure FindUser(var U: TLoginInfo);
+    procedure GetUser(var U: TLoginInfo);
+    procedure GetShell(const U: TLoginInfo; var S: RawByteString);
+    procedure PutEnv(const Key,Value: RawByteString; Exported: Boolean);
+    procedure GetEnv(const Key: RawByteString; var Value: RawByteString);
+    function ArgString(const Key: RawByteString; var Value: RawByteString): Boolean;
+    procedure EditLine(const Text: RawByteString; var Cmd: RawByteString;
+                       Row,Col,Width: Integer; var State: TEditor; Sep: AnsiChar);
+    procedure HostMonitor;
+    procedure StartShell(Original: Boolean);
+    procedure LoginLoop;
+    {$I session_api.inc}
+  protected
+    procedure ChangePrivilege(Enabled: Boolean); override;
+    procedure DispatchLine(Line: RawByteString); override;
+  end;
+
+function CharAt(const S: RawByteString; Index: Integer): AnsiChar;
+begin
+  if (Index < 0) or (Index >= Length(S)) then Exit(#0);
+  Result := S[Index+1];
+end;
+
+procedure Wipe(var S: RawByteString);
+begin
+  if Length(S) > 0 then FillChar(S[1],Length(S),0);
+  S := '';
+end;
+
+procedure SkipChar(const S: RawByteString; var I: Integer; Ch: AnsiChar);
+begin
+  while (I < Length(S)) and (S[I+1] = Ch) do Inc(I);
+end;
+
+procedure SubText(var Dest: RawByteString; const S: RawByteString; I,N: Integer);
+begin
+  Dest := Copy(S,I+1,N);
+end;
+
+procedure FormatText(var Dest: RawByteString; const Fmt: RawByteString; const Args: array of const);
+begin
+  Dest := Render(MxChars(Fmt),Args);
+end;
+
+function MemoryReady: Boolean;
+begin
+  { Managed strings report allocation failure by exception. }
+  Result := True;
+end;
+
+procedure ResetInput;
+begin
+  { Unix line discipline is reset once per login, before the first prompt. }
+end;
+
+{$I session_impl.inc}
+
+procedure TSession.PrintText(const Fmt: RawByteString; const Args: array of const);
+var S: string;
+begin
+  { The first usage format in shell.m has an unbound version placeholder. }
+  if (Length(Args) = 0) and (Copy(Fmt,1,2) = '%s') then
+    S := Render(MxChars(Fmt),[RawByteString(ShellVersion)])
+  else S := Render(MxChars(Fmt),Args);
+  if AccountCount > 0 then Task.IO.Error(S) else Task.IO.Write(S);
+end;
+
+procedure TSession.NewLine;
+begin
+  Task.IO.Error(#10);
+end;
+
+procedure TSession.DelayMs(N: Integer);
+begin
+  NewLine;
+  Task.Kernel.Delay((N+TickMilliseconds-1) div TickMilliseconds);
+end;
+
+function TSession.ReadField(var S: RawByteString; IsName: Boolean; var Len: Integer): Boolean;
+var Buf: array[0..0] of Byte;
+    Code: Cardinal;
+    Ticks: Integer;
+begin
+  Wipe(S);
+  SetLength(S,8);
+  Len := 0;
+  repeat
+    Code := Task.IO.Input.Read(Buf,1);
+    if Code = K_not_ready then
+    begin
+      if IsName and (Len = 0) then Ticks := 0 else Ticks := 4000 div TickMilliseconds;
+      if Task.Kernel.WaitIODel(StdInputHandle,ioReadable,Ticks) = WaitTimeout then Exit(True);
+      Continue;
+    end;
+    if Code = K_no_data then Stop(0);
+    Check(Code,'login input');
+    case Buf[0] of
+      4: Stop(0);
+      3,27: Exit(True);
+      10,13: Break;
+      8,127: if (Len > 0) and IsName then
+        begin
+          Dec(Len);
+          Task.IO.Error(#8' '#8);
+        end;
+      33..126:
+        begin
+          if Len < Length(S) then S[Len+1] := Chr(Buf[0]);
+          Inc(Len);
+          if IsName then Task.IO.Error(Chr(Buf[0]));
+        end;
+    end;
+  until False;
+  if Len > 7 then Exit(True);
+  SetLength(S,Len);
+  Result := False;
+end;
+
+procedure TSession.FindUser(var U: TLoginInfo);
+var Code: TUserCode;
+begin
+  U.m_done := Accounts.TryFind(U.m_name,Code);
+  if U.m_done then UnpackUser(Code,U.m_usr,U.m_gro,U.m_priv);
+end;
+
+procedure TSession.GetUser(var U: TLoginInfo);
+begin
+  U.m_done := Accounts.LoginFields(Task.Files,U.m_usr,U.m_pass,U.Command);
+end;
+
+procedure TSession.GetShell(const U: TLoginInfo; var S: RawByteString);
+begin
+  S := U.Command;
+end;
+
+procedure TSession.PutEnv(const Key,Value: RawByteString; Exported: Boolean);
+begin
+  Task.Env.Put(Key,Value);
+end;
+
+procedure TSession.GetEnv(const Key: RawByteString; var Value: RawByteString);
+var S: string;
+begin
+  EnvDone := Task.Env.Get(Key,S);
+  Value := S;
+end;
+
+function TSession.ArgString(const Key: RawByteString; var Value: RawByteString): Boolean;
+var S: string;
+begin
+  Result := Task.Args.Value(Key,S);
+  Value := S;
+end;
+
+procedure TSession.DispatchLine(Line: RawByteString);
+var Echo: string;
+begin
+  if Pos(#0,Line) <> 0 then raise ECommandError.Create('invalid command');
+  Task.Env.Get('ECHO',Echo);
+  local_execute(Line,Echo);
+end;
+
+procedure TSession.EditLine(const Text: RawByteString; var Cmd: RawByteString;
+                            Row,Col,Width: Integer; var State: TEditor; Sep: AnsiChar);
+var Buf: array[0..0] of Byte;
+    N: Integer;
+    Template: string;
+begin
+  { The interactive host supplies a fallback only for a missing profile.
+    An explicitly empty PROMPT still suppresses the prompt. }
+  if (Text='') and not Task.Env.Get('PROMPT',Template) then Task.IO.Error(Prompt(Task))
+  else Task.IO.Error(Text);
+  State.m_last := #10;
+  SetLength(Cmd,255);
+  N := 0;
+  repeat
+    if Task.IO.Read(Buf) = 0 then begin State.m_last := Sep; Break end;
+    if Buf[0] = 10 then Break;
+    if N < Length(Cmd) then Cmd[N+1] := AnsiChar(Buf[0]);
+    Inc(N);
+  until False;
+  if N > Length(Cmd) then raise ECommandError.Create('command exceeds 255 bytes');
+  SetLength(Cmd,N);
+  if Cmd = Sep then State.m_last := Sep;
+  if Pos(#0,Cmd) <> 0 then raise ECommandError.Create('invalid command');
+end;
+
+procedure TSession.HostMonitor;
+var Line: RawByteString;
+begin
+  repeat
+    if Interactive then Task.IO.Error(Prompt(Task));
+    if not ReadShellLine(Line) then Break;
+    try
+      DispatchLine(Line);
+    except
+      on E: ECommandError do
+      begin
+        Task.IO.Error('exshell: ' + E.Message + #10);
+        Failed := True;
+      end;
+    end;
+  until False;
+  if Interactive then NewLine;
+end;
+
+procedure TSession.StartShell(Original: Boolean);
+var UserName: string;
+    Dir: RawByteString;
+    HasHome: Boolean;
+begin
+  Interactive := (Task.IO.Input <> nil) and Task.IO.Input.IsTty;
+  try
+    UserName := Accounts.UserName(UserId(Task.Files.User));
+  except
+    on ECommandError do UserName := IntToStr(UserId(Task.Files.User));
+  end;
+  Task.Env.Put('USER',UserName);
+  Task.Env.Put('INFO',UserName);
+  HoldBreak(Interactive);
+  try
+    try
+      if Task.Args.Flag('-','h') then begin local_usage; Exit end;
+      if Task.Args.Flag('-','#') then begin Task.IO.WriteLn(ShellVersion); Exit end;
+      if ArgString('root',Dir) then begin local_home(Dir); Exit end;
+      HasHome := ArgString('home',Dir);
+      if HasHome then
+      begin
+        try
+          local_home(Dir);
+        except
+          on E: ECommandError do
+          begin
+            Task.IO.Error('exshell: ' + E.Message + #10);
+            Failed := True;
+          end;
+        end;
+      end
+      else if Length(Task.Args.Words) <> 0 then
+      begin
+        if Copy(Task.Args.Words[0],1,1) = '<' then local_submit
+        else local_usage;
+        Exit;
+      end;
+      if Original and Interactive then
+      begin
+        Screen.m_lines := 24;
+        Screen.m_columns := 80;
+        repeat
+          try
+            if HasHome then local_monitor(#255)
+            else local_monitor(#27);
+            Break;
+          except
+            on E: ECommandError do Task.IO.Error('exshell: ' + E.Message + #10);
+          end;
+        until False;
+      end
+      else HostMonitor;
+    except
+      on EMxStop do ;
+    end;
+  finally
+    HoldBreak(False);
+    try
+      Task.StopIndependent;
+      Task.WaitJob;
+    except
+      on E: ECommandError do
+      begin
+        Task.IO.Error('exshell: '+E.Message+#10);
+        Failed := True;
+      end;
+    end;
+    if Failed and not Interactive then ExitCode := 1;
+  end;
+end;
+
+procedure BeginSecretInput(out Old: Termios);
+var Mode: Termios;
+begin
+  if TCGetAttr(StdInputHandle,Old) <> 0 then RaiseLastOSError;
+  Mode := Old;
+  Mode.c_lflag := Mode.c_lflag and not (ECHO or ECHONL or ICANON or ISIG);
+  Mode.c_cc[VMIN] := 1;
+  Mode.c_cc[VTIME] := 0;
+  if TCSetAttr(StdInputHandle,TCSANOW,Mode) <> 0 then RaiseLastOSError;
+end;
+
+procedure TSession.ChangePrivilege(Enabled: Boolean);
+var Old: Termios;
+    Password: RawByteString;
+    Len: Integer;
+    Code: TUserCode;
+    UserName: string;
+begin
+  if Enabled and not SuperUser(Task.Files.User) then
+  begin
+    Task.Env.Get('USER',UserName);
+    if not Accounts.TryFind(UserName,Code) or (UserId(Code) <> UserId(Task.Files.User)) or
+       not SuperUser(Code) then
+    begin
+      if not Interactive then raise ECommandError.Create('su requires a terminal');
+      BeginSecretInput(Old);
+      try
+        Task.IO.Error('password: ');
+        if ReadField(Password,False,Len) or not CheckRootPassword(Password) then
+          raise ECommandError.Create('illegal password');
+      finally
+        Wipe(Password);
+        if TCSetAttr(StdInputHandle,TCSAFLUSH,Old) <> 0 then RaiseLastOSError;
+        NewLine;
+      end;
+    end;
+  end;
+  Task.Files.SetPrivilege(Enabled);
+end;
+
+procedure TSession.LoginLoop;
+var Old: Termios;
+    Code,P,Stack: Integer;
+    Command: RawByteString;
+    Tokens: TStringArray;
+    R: TRedirect;
+begin
+  if (Task.IO.Input = nil) or not Task.IO.Input.IsTty then
+    raise ECommandError.Create('login requires a terminal');
+  AccountCount := Accounts.Count;
+  if AccountCount = 0 then raise ECommandError.Create('empty account database');
+  repeat
+    BeginSecretInput(Old);
+    try
+      local_log_in(Code,Command);
+    finally
+      if TCSetAttr(StdInputHandle,TCSAFLUSH,Old) <> 0 then RaiseLastOSError;
+    end;
+    if Code < 0 then Continue;
+    NewLine;
+    try
+      if Copy(Command,1,1) = '+' then
+      begin
+        Code := PackUser(UserId(Code),GroupId(Code),True);
+        Delete(Command,1,1);
+      end;
+      if Copy(Command,1,1) = '[' then
+      begin
+        P := Pos(']',Command);
+        if (P < 3) or not TryStrToInt(Copy(Command,2,P-2),Stack) or (Stack <= 0) then
+          raise ECommandError.Create('illegal shell syntax');
+        Delete(Command,1,P);
+      end;
+      Tokens := SplitCommand(Command,R);
+      if (Length(Tokens) = 0) or (Tokens[0] <> 'shell') or
+         (R.Input <> '') or (R.Output <> '') then
+        raise ECommandError.Create('unsupported login shell');
+      Delete(Tokens,0,1);
+      Task.RunSession(Code,Tokens);
+    except
+      on E: ECommandError do Task.IO.Error('login: ' + E.Message + #10);
+    end;
+  until False;
+end;
+
+procedure RunShell(T: TExTask; Original: Boolean);
+var Session: TSession;
+begin
+  Session := TSession.Create(T);
+  try
+    Session.StartShell(Original);
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure Shell(T: TExTask);
+begin
+  RunShell(T,False);
+end;
+
+procedure MxShell(T: TExTask);
+begin
+  RunShell(T,True);
+end;
+
+procedure Login(T: TExTask);
+var Session: TSession;
+begin
+  Session := TSession.Create(T);
+  try
+    try
+      Session.LoginLoop;
+    except
+      on EMxStop do ;
+    end;
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure RegisterLoginPrograms(L: TExLoader);
+begin
+  RegisterPrograms(L);
+  L.RegisterModule('shell',[],0,nil,nil,@MxShell);
+end;
+end.

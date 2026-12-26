@@ -1,0 +1,5 @@
+newcond.CODE.Tag.34c9222805	0 mcd . lxb
+newcond.CODE.setTag.da35e63d1c	mcd . stot 0 mcd . lodt mcd . sxb
+newcond.CODE.Poz.c3f35c1df0	mcd . lsw0 mcd . lib 0FFh mcd . bic 8 mcd . shr
+newcond.CODE.setPoz.4c26e54a05	mcd . stot mcd . copt mcd . lsw0 mcd . lib 0FFh mcd . and mcd . lodt 8 mcd . shl mcd . add mcd . ssw0
+newcond.CODE.bidir_move.e3844e3021	096h

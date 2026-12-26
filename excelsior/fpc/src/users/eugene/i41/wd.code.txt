@@ -1,0 +1,4 @@
+wd.CODE.out.3bb4221452	93h
+wd.CODE.inp.c9a459984f	92h
+wd.CODE.setm.f6f1f148ad	mcd . setm
+wd.CODE.getm.30891d1675	mcd . getm

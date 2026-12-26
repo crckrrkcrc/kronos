@@ -1,0 +1,3 @@
+DEFINITION MODULE Resource;
+PROCEDURE Final(p: PROC);
+END Resource.

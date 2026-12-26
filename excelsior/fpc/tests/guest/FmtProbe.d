@@ -1,0 +1,3 @@
+DEFINITION MODULE FmtProbe;
+PROCEDURE render(VAR dst: ARRAY OF CHAR; value: INTEGER);
+END FmtProbe.

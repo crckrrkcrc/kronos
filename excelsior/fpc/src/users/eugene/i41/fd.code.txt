@@ -1,0 +1,5 @@
+fd.CODE.SETM.f6f1f148ad	mcd . setm
+fd.CODE.GETM.30891d1675	mcd . getm
+fd.CODE.TRANSFER.44a41caa8b	mcd . tra
+fd.CODE.out0.3bb4221452	93h
+fd.CODE.inp0.c9a459984f	92h

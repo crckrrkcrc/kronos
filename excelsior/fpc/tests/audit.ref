@@ -1,0 +1,6 @@
+stop 0
+suspend 2
+put_str 4
+show_env 3
+copy_env 0
+papa 1

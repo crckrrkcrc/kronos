@@ -1,0 +1,5 @@
+Gtek.CODE.QIN.e01f0ec0ae	cod . inp
+Gtek.CODE.QOUT.577a97afab	cod . out
+Gtek.CODE.SETM.0b9ad13b44	cod . setm
+Gtek.CODE.GETM.a66b56f450	cod . getm
+Gtek.CODE.TRANSFER.ecb09ad4c6	cod . tra

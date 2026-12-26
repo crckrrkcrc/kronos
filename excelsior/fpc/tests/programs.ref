@@ -1,0 +1,7 @@
+    "cat"  concatenate files utility programm    (c) KRONOS
+usage:
+     cat  {file_name} [-h]
+abc
+def
+one/
+two/

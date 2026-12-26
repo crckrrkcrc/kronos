@@ -1,0 +1,3 @@
+DEFINITION MODULE LoadCount;
+PROCEDURE next(): INTEGER;
+END LoadCount.
