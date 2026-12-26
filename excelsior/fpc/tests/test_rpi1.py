@@ -1,20 +1,31 @@
-"""Boot Excelsior on a virtual Pi 1 with a private FAT copy of XD1."""
+"""Boot Excelsior on a virtual Pi 1 with separate FAT and XD1 partitions."""
 import argparse
+import errno
+import hashlib
 import os
 from pathlib import Path
 import pty
 import select
+import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import termios
 import time
+import tty
 
 
 ROOT_PROMPT = b'su / ! '
 BOOT_FAILURE = b'Excelsior failed:'
 BOOT_TIMEOUT = 60
+SECTOR = 512
+SD_SIZE = 128 * 1024 * 1024
+FAT_LBA = 2048
+FAT_SECTORS = 131072
+XD_LBA = FAT_LBA + FAT_SECTORS
+PARTITION_TABLE = 446
 
 
 def terminate(signum, frame):
@@ -105,7 +116,7 @@ def relay(vm):
             next_write = time.monotonic() + 0.003
 
 
-def check_shell(master):
+def check_shell(master, test_context=False, no_fat=False):
     deadline = time.monotonic() + 90
     log = bytearray()
 
@@ -116,6 +127,8 @@ def check_shell(master):
                 raise TimeoutError(f'No UART response ending in {suffix!r}')
             data = os.read(master, 4096)
             if not data:
+                if no_fat:
+                    raise RuntimeError('QEMU closed UART before completing the XD1-only test')
                 raise RuntimeError(f'QEMU stopped waiting for {suffix!r}')
             if len(log) + len(data) > 64 * 1024:
                 raise RuntimeError('UART output exceeded 64 KiB')
@@ -143,8 +156,34 @@ def check_shell(master):
         return output
 
     try:
+        if no_fat:
+            prompt(b'/')
+            prompt(b'/', b'ls', b'bin/')
+            prompt(b'/', b'pwd', b'/')
+            prompt(b'/', b'ls /bin', b'shell.cod')
+            return
         # The first command is already queued while make is still compiling.
         prompt(b'/', expected=b'bin/', count=2)
+        if test_context:
+            if b'ARM native preemption OK' not in log.split(ROOT_PROMPT, 1)[0].splitlines():
+                raise AssertionError('Missing ARM native preemption OK before shell prompt')
+            if b'ARM application preemption OK' not in log.split(ROOT_PROMPT, 1)[0].splitlines():
+                raise AssertionError('Missing ARM application preemption OK before shell prompt')
+            if b'ARM LRK preemption OK' not in log.split(ROOT_PROMPT, 1)[0].splitlines():
+                raise AssertionError('Missing ARM LRK preemption OK before shell prompt')
+            if b'ARM contexts OK' not in log.split(ROOT_PROMPT, 1)[0].splitlines():
+                raise AssertionError('Missing ARM contexts OK before shell prompt')
+            if b'ARM preemption OK' not in log.split(ROOT_PROMPT, 1)[0].splitlines():
+                raise AssertionError('Missing ARM preemption OK before shell prompt')
+            command = b'echo background & ps ; wait $SON'
+            lines = prompt(b'/', command).splitlines()
+            if (len(lines) != 4 or lines[:2] != [command, b'1 shell running'] or
+                    not lines[2].partition(b' ')[0].isdigit() or
+                    lines[2].partition(b' ')[2] != b'echo running' or lines[3] != b'background'):
+                raise AssertionError(f'Unexpected background task output: {lines!r}')
+            lines = prompt(b'/', b'ps').splitlines()
+            if lines != [b'ps', b'1 shell running']:
+                raise AssertionError(f'Unexpected tasks after wait: {lines!r}')
         # Verify each echo before Enter, including deletion of one UTF-8 letter.
         key(b'p', b'p')
         key('д'.encode(), 'д'.encode())
@@ -184,16 +223,16 @@ def check_shell(master):
         raise
 
 
-def check_terminal(kernel, disk):
+def check_terminal(kernel, disk, test_context=False):
     master, slave = pty.openpty()
     try:
         original = termios.tcgetattr(slave)
         os.write(master, b'ls\r')
         with subprocess.Popen([sys.executable, __file__, kernel, disk, '--interactive'],
-                              env=dict(os.environ, EXCELSIOR_TEST_RPI1='1'),
+                              env=dict(os.environ, EXCELSIOR_TEST_RPI1='context' if test_context else '1'),
                               stdin=slave, stdout=slave, stderr=slave, start_new_session=True) as child:
             try:
-                check_shell(master)
+                check_shell(master, test_context)
                 os.write(master, b'\x01x')
                 if child.wait(timeout=5) != 0:
                     raise RuntimeError('Interactive QEMU failed')
@@ -212,24 +251,116 @@ def check_terminal(kernel, disk):
         os.close(master)
 
 
-def check_timers(trace):
+def check_timers(trace, test_context=False):
     # A missed 32-bit compare delays the next tick by almost 2**32 microseconds.
     seen = False
+    compares = 0
     with trace.open('rb') as lines:
         for line in lines:
             if line.startswith(b'bcm2835_systmr_run '):
                 seen = True
+                if line.split()[2] == b'#2':
+                    compares += 1
                 if int(line.split()[-2]) >= 0xffff0000:
                     raise AssertionError(f'Missed timer interrupt: {line!r}')
+    if test_context and compares < 2:
+        raise AssertionError('Missing repeated C2 timer events')
     if not seen:
         raise AssertionError('No BCM2835 timer events in QEMU trace')
 
 
+def fat_volume(sd):
+    return f'{sd}@@{FAT_LBA * SECTOR}'
+
+
 def prepare_sd(sd, disk):
-    with sd.open('wb') as image:
-        image.truncate(64 * 1024 * 1024)
-    subprocess.run(['mkfs.fat', str(sd)], check=True)
-    subprocess.run(['mcopy', '-i', str(sd), str(disk), '::xd1.dsk'], check=True)
+    size = disk.stat().st_size
+    if not size or size % SECTOR or size > SD_SIZE - XD_LBA * SECTOR:
+        raise ValueError(f'Invalid XD1 size for SD card: {size}')
+    mbr = bytearray(SECTOR)
+    # LBA addressing, saturated CHS fields. Only the FAT partition is active.
+    struct.pack_into('<B3sB3sII', mbr, PARTITION_TABLE, 0x80, b'\xfe\xff\xff',
+                     0x06, b'\xfe\xff\xff', FAT_LBA, FAT_SECTORS)
+    struct.pack_into('<B3sB3sII', mbr, PARTITION_TABLE + 16, 0, b'\xfe\xff\xff',
+                     0xda, b'\xfe\xff\xff', XD_LBA, size // SECTOR)
+    mbr[510:] = b'\x55\xaa'
+    with tempfile.TemporaryDirectory(dir=sd.parent) as tmp:
+        fat = Path(tmp) / 'fat.img'
+        subprocess.run(['mkfs.fat', '-C', '-F', '16', '-h', str(FAT_LBA), str(fat),
+                        str(FAT_SECTORS * SECTOR // 1024)], check=True)
+        with sd.open('xb') as image, fat.open('rb') as boot, disk.open('rb') as source:
+            image.truncate(SD_SIZE)
+            image.write(mbr)
+            image.seek(FAT_LBA * SECTOR)
+            shutil.copyfileobj(boot, image)
+            image.seek(XD_LBA * SECTOR)
+            shutil.copyfileobj(source, image)
+            if image.tell() != XD_LBA * SECTOR + size:
+                raise ValueError('XD1 size changed while preparing SD card')
+
+
+def uart_command(kernel, sd, serial):
+    return ['qemu-system-arm', '-M', 'raspi1ap', '-kernel', str(kernel),
+            '-icount', 'shift=2,sleep=off',
+            '-display', 'none', '-serial', serial, '-monitor', 'none',
+            '-drive', f'if=sd,format=raw,file={sd},snapshot=on']
+
+
+def check_no_fat(kernel, disk):
+    """Boot with just slot two present, even if the FAT driver never mounts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        sd = Path(tmp) / 'sd.img'
+        invalid = Path(tmp) / 'invalid.dsk'
+        for size in (0, 513, SD_SIZE - XD_LBA * SECTOR + SECTOR):
+            with invalid.open('wb') as image:
+                image.truncate(size)
+            try:
+                prepare_sd(sd, invalid)
+            except ValueError:
+                continue
+            raise AssertionError(f'Accepted XD1 size {size}')
+        digest = hashlib.sha256(disk.read_bytes()).digest()
+        prepare_sd(sd, disk)
+        listing = subprocess.check_output(['mdir', '-b', '-i', fat_volume(sd), '::'])
+        if b'xd1.dsk' in listing.lower():
+            raise AssertionError('XD1 file on FAT')
+        with sd.open('r+b') as image:
+            mbr = image.read(SECTOR)
+            count = disk.stat().st_size // SECTOR
+            if (sd.stat().st_size != SD_SIZE or mbr[510:] != b'\x55\xaa' or
+                    struct.unpack_from('<B3xII', mbr, 450) != (0x06, FAT_LBA, FAT_SECTORS) or
+                    struct.unpack_from('<B3xII', mbr, 466) != (0xda, XD_LBA, count)):
+                raise AssertionError('Incorrect SD partition table')
+            image.seek(XD_LBA * SECTOR)
+            if (hashlib.sha256(image.read(count * SECTOR)).digest() != digest or
+                    hashlib.sha256(disk.read_bytes()).digest() != digest):
+                raise AssertionError('XD1 partition or source changed')
+            image.seek(PARTITION_TABLE)
+            image.write(bytes(16))
+        master, slave = pty.openpty()
+        try:
+            tty.setraw(slave)
+            with subprocess.Popen(uart_command(kernel, sd, 'stdio'), stdin=slave, stdout=slave) as vm:
+                os.close(slave)
+                slave = None
+                try:
+                    check_shell(master, no_fat=True)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    raise RuntimeError('QEMU closed UART before completing the XD1-only test') from error
+                finally:
+                    if vm.poll() is None:
+                        vm.terminate()
+                        try:
+                            vm.wait(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            vm.kill()
+                            vm.wait()
+        finally:
+            if slave is not None:
+                os.close(slave)
+            os.close(master)
 
 
 def add_test_media(sd):
@@ -244,7 +375,7 @@ def add_test_media(sd):
     fd = sd.with_name('fd0.img')
     subprocess.run(['mkfs.fat', '-C', '-F', '12', str(fd), '360'], check=True)
     subprocess.run(['mcopy', '-i', str(fd), '-', '::FD.TXT'], input=b'FD', check=True)
-    subprocess.run(['mcopy', '-i', str(sd), str(xd), str(fd), '::'], check=True)
+    subprocess.run(['mcopy', '-i', fat_volume(sd), str(xd), str(fd), '::'], check=True)
 
 
 def check_arc(kernel, disk):
@@ -260,16 +391,16 @@ def check_arc(kernel, disk):
         seeded = {'arc0.img': frame(1, 200), 'dk5.img': b'A'*512, 'dos0.img': b'B'*512,
                   'dk5.out': b'previous output', 'dos0.out.part': b'unfinished copy'}
         for name, data in seeded.items():
-            subprocess.run(['mcopy', '-i', str(sd), '-', '::'+name], input=data, check=True)
+            subprocess.run(['mcopy', '-i', fat_volume(sd), '-', '::'+name], input=data, check=True)
         run(['qemu-system-arm', '-M', 'raspi1ap', '-kernel', str(kernel.resolve()),
              '-icount', 'shift=4,sleep=off', '-display', 'none', '-serial', 'none',
              '-device', 'usb-kbd', '-device', 'usb-mouse', '-monitor', 'none',
              '-drive', f'if=sd,format=raw,file={sd}', '-qmp', 'stdio'], 'arc', False)
         for name, expected in {**seeded, 'arc0.out': frame(200, 1)}.items():
-            actual = subprocess.check_output(['mcopy', '-i', str(sd), '::'+name, '-'])
+            actual = subprocess.check_output(['mcopy', '-i', fat_volume(sd), '::'+name, '-'])
             if actual != expected:
                 raise AssertionError(f'Unexpected sector in {name}')
-        listing = subprocess.check_output(['mdir', '-b', '-i', str(sd), '::']).decode().lower()
+        listing = subprocess.check_output(['mdir', '-b', '-i', fat_volume(sd), '::']).decode().lower()
         if '::/dos0.out' in listing.splitlines():
             raise AssertionError('Published an existing partial image')
 
@@ -280,6 +411,7 @@ def main():
     parser.add_argument('disk', type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--interactive', action='store_true')
+    mode.add_argument('--test-context', action='store_true')
     mode.add_argument('--test-arc', action='store_true')
     mode.add_argument('--prepare-sd', type=Path)
     args = parser.parse_args()
@@ -298,24 +430,24 @@ def main():
             check_arc(args.kernel, args.disk)
             print('RPi 1 offline echo reply OK')
             return
-        check_terminal(args.kernel, args.disk)
+        check_terminal(args.kernel, args.disk, args.test_context)
         print('RPi 1: early ls, pwd, read-only XD2 and FD0, cd, ls /bin and hi.cod OK')
+        if not args.test_context:
+            check_no_fat(args.kernel, args.disk)
+            print('RPi 1: raw XD1 without FAT, ls and pwd OK')
         return
     with tempfile.TemporaryDirectory() as tmp:
         sd = Path(tmp) / 'sd.img'
         prepare_sd(sd, args.disk)
-        command = ['qemu-system-arm', '-M', 'raspi1ap', '-kernel', str(args.kernel),
-                   '-icount', 'shift=2,sleep=off',
-                   '-display', 'none', '-serial', 'mon:stdio', '-monitor', 'none',
-                   '-drive', f'if=sd,format=raw,file={sd},snapshot=on']
+        command = uart_command(args.kernel, sd, 'mon:stdio')
         trace = Path(tmp) / 'timer.trace'
-        tracing = os.environ.get('EXCELSIOR_TEST_RPI1') == '1'
+        tracing = os.environ.get('EXCELSIOR_TEST_RPI1')
         if tracing:
             add_test_media(sd)
             command.extend(['-trace', f'enable=bcm2835_systmr_run,file={trace}'])
         interactive(command)
         if tracing:
-            check_timers(trace)
+            check_timers(trace, tracing == 'context')
 
 
 if __name__ == '__main__':

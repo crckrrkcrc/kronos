@@ -1,0 +1,86 @@
+$ErrorActionPreference = 'Stop'
+$prepare = Join-Path $PSScriptRoot '..\tools\rpi1-card.ps1'
+$folder = Join-Path ([IO.Path]::GetTempPath()) ('excelsior-sd-' + [guid]::NewGuid())
+$template = Join-Path $folder 'sd.img'
+$legacy = Join-Path $folder 'sd-user.img'
+$card = Join-Path $folder 'sd-partitions.img'
+$start = 1MB
+$xd = 65MB
+
+function Set-CardBytes($Path, $Offset, [byte[]]$Bytes) {
+    $stream = [IO.File]::OpenWrite($Path)
+    try {
+        $stream.Position = $Offset
+        $stream.Write($Bytes, 0, $Bytes.Length)
+    } finally { $stream.Dispose() }
+}
+
+function Check-Byte($Path, $Offset, $Expected) {
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $stream.Position = $Offset
+        if ($stream.ReadByte() -ne $Expected) { throw "Unexpected byte at $Offset in $Path" }
+    } finally { $stream.Dispose() }
+}
+
+function Expect-Failure($Pattern) {
+    try {
+        & $prepare $template $folder | Out-Null
+        throw 'Migration unexpectedly succeeded'
+    } catch {
+        if ($_.Exception.Message -notmatch $Pattern) { throw }
+    }
+    if (Get-ChildItem -LiteralPath $folder -Filter 'sd-partitions.img*') {
+        throw 'Failed migration left a user image or a temporary file'
+    }
+}
+
+[IO.Directory]::CreateDirectory($folder) | Out-Null
+try {
+    $stream = [IO.File]::Create($template)
+    try { $stream.SetLength(128MB) } finally { $stream.Dispose() }
+    Set-CardBytes $template 450 @(6,0,0,0, 0,8,0,0, 0,0,2,0)
+    Set-CardBytes $template 466 @(0xda,0,0,0, 0,8,2,0, 0x80,0,0,0)
+    Set-CardBytes $template 510 @(0x55,0xaa)
+    Set-CardBytes $template $xd 0x42
+    Set-CardBytes $template ($start + 8192) 0x11
+    $templateHash = (Get-FileHash $template).Hash
+    if ((& $prepare $template $folder) -ne $card -or (Get-FileHash $card).Hash -ne $templateHash) {
+        throw 'Fresh card differs from the template'
+    }
+    [IO.File]::Delete($card)
+
+    $stream = [IO.File]::Create($legacy)
+    try { $stream.SetLength(64MB) } finally { $stream.Dispose() }
+    Set-CardBytes $legacy 11 @(0,2,4,4,0,2,0,2)
+    Set-CardBytes $legacy 22 @(128,0)
+    Set-CardBytes $legacy 32 @(0,0,2,0)
+    Set-CardBytes $legacy 54 ([Text.Encoding]::ASCII.GetBytes('FAT16   '))
+    Set-CardBytes $legacy 510 @(0x55,0xaa)
+    Set-CardBytes $legacy 8192 0x77
+    Set-CardBytes $legacy (64MB - 1) 0x88
+    $legacyHash = (Get-FileHash $legacy).Hash
+    $lock = [IO.File]::Open($legacy, 'Open', 'ReadWrite', 'ReadWrite')
+    try { Expect-Failure 'Close QEMU' } finally { $lock.Dispose() }
+    Set-CardBytes $template 470 1
+    Expect-Failure 'Invalid SD template'
+    Set-CardBytes $template 470 0
+    Set-CardBytes $legacy 11 1
+    Expect-Failure 'Invalid FAT16'
+    Set-CardBytes $legacy 11 0
+    & $prepare $template $folder | Out-Null
+    Check-Byte $card ($start + 29) 8
+    Check-Byte $card ($start + 8192) 0x77
+    Check-Byte $card ($xd - 1) 0x88
+    Check-Byte $card $xd 0x42
+    if ((Get-FileHash $template).Hash -ne $templateHash -or (Get-FileHash $legacy).Hash -ne $legacyHash) {
+        throw 'Source card modified'
+    }
+    Set-CardBytes $card ($start + 8192) 0x99
+    $lock = [IO.File]::Open($legacy, 'Open', 'ReadWrite', 'None')
+    try { & $prepare $template $folder | Out-Null } finally { $lock.Dispose() }
+    Check-Byte $card ($start + 8192) 0x99
+    Write-Output 'RPi 1 SD: fresh copy, locked card, invalid MBR/BPB, FAT16 migration and reuse OK'
+} finally {
+    [IO.Directory]::Delete($folder, $true)
+}

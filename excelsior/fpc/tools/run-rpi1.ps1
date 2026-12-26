@@ -4,7 +4,8 @@ param(
     [switch]$TestCad,
     [switch]$TestApps,
     [switch]$TestEditor,
-    [switch]$TestGraphics
+    [switch]$TestGraphics,
+    [switch]$TestWrite
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,7 +29,7 @@ if (-not $Qemu) {
 if (-not (Test-Path -LiteralPath $Qemu -PathType Leaf)) {
     throw 'Specify -Qemu with the path to qemu-system-arm.exe.'
 }
-$checks = @('TestGui', 'TestCad', 'TestApps', 'TestEditor', 'TestGraphics' |
+$checks = @('TestGui', 'TestCad', 'TestApps', 'TestEditor', 'TestGraphics', 'TestWrite' |
     Where-Object { $PSBoundParameters[$_] })
 if ($checks.Count -gt 1) { throw 'Choose only one test mode.' }
 $testing = $checks.Count -eq 1
@@ -37,17 +38,7 @@ if ($testing) {
     [IO.File]::Copy($sd, $card)
 } else {
     $folder = Join-Path $PSScriptRoot '..\drawings\rpi1'
-    [IO.Directory]::CreateDirectory($folder) | Out-Null
-    $card = Join-Path $folder 'sd-user.img'
-    if (-not (Test-Path -LiteralPath $card -PathType Leaf)) {
-        $temp = $card + '.' + [guid]::NewGuid()
-        try {
-            [IO.File]::Copy($sd, $temp)
-            [IO.File]::Move($temp, $card)
-        } finally {
-            [IO.File]::Delete($temp)
-        }
-    }
+    $card = & (Join-Path $PSScriptRoot 'rpi1-card.ps1') $sd $folder
 }
 try {
     $drive = 'if=sd,format=raw,file=' + $card.Replace(',', ',,')
@@ -61,6 +52,7 @@ try {
         $test = Join-Path $PSScriptRoot '..\tests\test_rpi1_gui.py'
         $options = @()
         if (-not $TestGui) { $options += '--' + $checks[0].Substring(4).ToLowerInvariant() }
+        if ($TestWrite) { $options += $card }
         & python $test @options $Qemu @vmArgs
     } else {
         & $Qemu @vmArgs

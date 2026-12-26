@@ -121,7 +121,7 @@ begin
   end;
   timeout := -1;
   if waitTicks>=0 then begin
-    timeout := (FTicks+waitTicks)*TickMilliseconds-Int64(GetTickCount64-FEpoch);
+    timeout := (FTicks+waitTicks)*TickMilliseconds-Int64(KernelClockMS-FEpoch);
     if timeout<0 then timeout := 0;
     if timeout>1000 then timeout := 1000;
   end;

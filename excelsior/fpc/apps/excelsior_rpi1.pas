@@ -1,12 +1,15 @@
 program Excelsior_RPi1;
 {$mode objfpc}{$H+}
-uses {$ifdef EX_QEMU}ExQemuSD,{$endif} RaspberryPi, GlobalConst, Platform, Threads, SysUtils, Classes,
-     osKernel, osLoader, osBoot, osFileSystem, ExCommand, ExPrograms, ExSession, ExTerminal;
-
-const
-  DiskImage = 'C:\xd1.dsk';
+{$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+{$define EX_RPI_TIMER}
+{$endif}
+uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} {$ifdef EX_QEMU}ExQemuSD,{$endif} RaspberryPi, Ultibo, GlobalConst, Platform, Threads, SysUtils, Classes,
+     {$ifdef EX_RPI_TEST_CONTEXT}TestRpiContext,{$endif}
+     osKernel, osLoader, osBoot, osFileSystem, osBlockDevice, ExRpiSD,
+     ExCommand, ExPrograms, ExSession, ExTerminal;
 
 procedure AttachImages(Disk: TExcVolume);
+var Started: QWord;
   procedure Attach(const Name,Path: string; Raw: Boolean; const SaveAs: string = '');
   begin
     if not FileExists(Path) then Exit;
@@ -22,6 +25,12 @@ procedure AttachImages(Disk: TExcVolume);
     end;
   end;
 begin
+  { Ultibo can publish the SD device before it mounts the optional FAT drive. }
+  Started := GetTickCount64;
+  while DiskSize(Ultibo.DRIVE_C)<=0 do begin
+    if GetTickCount64-Started>=5000 then Exit;
+    Sleep(100);
+  end;
   Attach('xd2','C:\xd2.dsk',False);
   Attach('fd0','C:\fd0.img',True);
   Attach('dk0','C:\dk0.img',True);
@@ -35,38 +44,33 @@ begin
   RunMounted(volume,'shell',@Shell,nil,@RegisterPrograms,user,'',kernel,loader);
 end;
 
-var Started: QWord;
-    {$ifndef EX_RPI_UART}Dots: Integer;{$endif}
+procedure BootSD;
+var Device: IBlockDevice; HasFat, Writable: Boolean; Attach: TAttachDevices;
+begin
+  WriteLn('Excelsior RPi1, booting XD1 from SD');
+  Device := OpenXDDevice({$ifdef EX_RPI_CAD}True{$else}False{$endif},HasFat,Writable);
+  if HasFat then Attach := @AttachImages else Attach := nil;
+  BootShellDevice(Device,@startShell,Attach,Writable);
+end;
+
 begin
   SetMultiByteConversionCodePage(CP_UTF8);
   OpenTerminal;
   try
-    Write('Excelsior RPi1, waiting for ',DiskImage);
-    {$ifdef EX_RPI_UART}
-    WriteLn;
-    {$else}
-    Flush(Output);
-    Dots := 0;
+    {$ifdef EX_RPI_TIMER}
+    StartRpiTimer;
+    try
     {$endif}
-    Started := GetTickCount64;
-    while not FileExists(DiskImage) do begin
-      if GetTickCount64-Started >= 15000 then
-        raise Exception.Create('Cannot find '+DiskImage);
-      {$ifndef EX_RPI_UART}
-      if GetTickCount64-Started >= QWord(Dots+1)*1000 then
-      begin
-        Inc(Dots);
-        Write('.');
-        Flush(Output);
-      end;
-      {$endif}
-      Sleep(100);
-    end;
-    {$ifndef EX_RPI_UART}
-    WriteLn(' starting shell');
+    {$ifdef EX_RPI_TEST_CONTEXT}
+    TestRpiContext.CheckRpiContexts;
     {$endif}
-    BootShell(DiskImage,'',@startShell,False,@AttachImages,{$ifdef EX_RPI_CAD}True{$else}False{$endif});
+    BootSD;
     WriteLn('Excelsior stopped');
+    {$ifdef EX_RPI_TIMER}
+    finally
+      StopRpiTimer;
+    end;
+    {$endif}
   except
     on E: Exception do WriteLn('Excelsior failed: ',E.ClassName,': ',E.Message);
   end;

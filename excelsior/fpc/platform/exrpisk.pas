@@ -292,15 +292,10 @@ begin
   until False
 end;
 
-procedure Run(T: TExTask);
+procedure ReadSymbols(T: TExTask; out Data: TBytes; out Name: string);
 const MaxSymbols = 4*1024*1024;
-var F: TExBIO; Paths: TExPaths; Name,Key,Found: string;
-    Data: TBytes;
+var F: TExBIO; Paths: TExPaths; Key,Found: string;
 begin
-  if (Length(T.Args.Words)=0) or T.Args.Flag('-','h') then begin
-    T.IO.WriteLn('usage: sk.pas MODULE [-r] [-x]');
-    Exit
-  end;
   if T.Args.Flag('-','r') then Key:='REF' else Key:='SYM';
   Name:=T.Args.Words[0]+'.'+LowerCase(Key);
   Paths:=TExPaths.Create(T.Files);
@@ -317,6 +312,16 @@ begin
       Check(F.Close,Name)
     finally F.Free end
   finally Paths.Free end;
+end;
+
+procedure Run(T: TExTask);
+var Data: TBytes; Name: string;
+begin
+  if (Length(T.Args.Words)=0) or T.Args.Flag('-','h') then begin
+    T.IO.WriteLn('usage: sk.pas MODULE [-r] [-x]');
+    Exit
+  end;
+  ReadSymbols(T,Data,Name);
   Dump(T,Data,Name)
 end;
 end.

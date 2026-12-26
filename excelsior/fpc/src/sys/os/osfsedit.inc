@@ -37,26 +37,44 @@ begin
 end;
 
 procedure TExcEdit.commit;
-var i: Integer; item: PEditPage;
+var i,needed,prior,slot: Integer; item: PEditPage;
 begin
-  { Reserve all backing pages before publishing anything. Until cash_write
-    each new page is identical to the input. No I/O or allocation is
-    required on eviction during the second pass. }
+  { Reserve all backing pages before publishing anything. }
+  needed := 0;
   for i:=0 to High(pages) do begin
     item := pages[i];
     while item<>nil do begin
       with item^ do begin
         changed := not CompareMem(@original[0],@data[0],BlockSize);
-        if changed then V.FDevice.Reserve(number,original);
+        if changed then begin
+          V.FDevice.Reserve(number,original);
+          if (number=0) or (number>Cardinal(Length(V.FSuper))) then Inc(needed);
+        end;
       end;
       item := item^.next;
     end;
+  end;
+  { A write-through edit must publish every page before the first write.
+    Preserve dirty pages from an earlier failed flush and all live pointers. }
+  prior := Length(V.FCache);
+  slot := prior;
+  if V.FWriteSlots>0 then begin
+    if V.FActiveFlushes<>0 then raise EXDBusy.Create('XD flush in progress');
+    for i:=0 to High(V.FSuper) do
+      if V.FSuper[i].locked or V.FSuper[i].writing then
+        raise EXDBusy.Create('XD superblock in use');
+    for i:=0 to High(V.FCache) do begin
+      if V.FCache[i].locked or V.FCache[i].writing then
+        raise EXDBusy.Create('XD cache in use');
+      if V.FCache[i].dirty<>[] then Inc(needed);
+    end;
+    if needed>Length(V.FCache) then SetLength(V.FCache,needed);
   end;
   for i:=0 to High(pages) do begin
     item := pages[i];
     while item<>nil do begin
       with item^ do if changed then begin
-        V.cash_write(number,original,data);
+        V.cash_write(number,original,data,prior,slot);
         if (number>=V.FInodeStart) and (number<V.FDataStart) then
           V.FOpen.update_page((number-V.FInodeStart)*(BlockSize div NodeSize),data);
       end;

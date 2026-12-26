@@ -215,7 +215,7 @@ begin
   C.ToDir := Parent.Number;
   C.Hidden := Hidden;
   Result := ApplyChange(FVolume.Device(Parent.Device),C);
-  if Result=K_ok then MarkLinked(H,C.NewName,Hidden);
+  if (Result=K_ok) or C.Applied then MarkLinked(H,C.NewName,Hidden);
 end;
 
 procedure TFileTable.MarkLinked(h: TExHandle; const name: UTF8String; hidden: Boolean);
@@ -258,7 +258,7 @@ begin
     Keep directory chains and independent streaming writers separate. }
   if node.Kind=nkFile then
     for j:=0 to High(FOpen) do
-      if not FOpen[j].Writer and (FOpen[j].Node.Device=node.Device) and
+      if not FOpen[j].State.discarded and not FOpen[j].Writer and (FOpen[j].Node.Device=node.Device) and
          (FOpen[j].Node.Number=node.Number) and
          (FOpen[j].Node.Generation=node.Generation) then begin
         Result := Reopen(FOpen[j].Handle);
@@ -483,7 +483,8 @@ begin
       C.Unlinked := DeferRemoval and (Kind=ckRemove) and (C.Source.Kind=nkFile);
       if not C.Unlinked then
         for I := 0 to High(FOpen) do
-          if (FOpen[I].Node.Device = C.Source.Device) and (FOpen[I].Node.Number = C.Source.Number) then Exit(K_busy);
+          if not FOpen[I].State.discarded and (FOpen[I].Node.Device = C.Source.Device) and
+             (FOpen[I].Node.Number = C.Source.Number) then Exit(K_busy);
     end;
   end;
   if Kind <> ckRemove then
@@ -677,7 +678,7 @@ begin
   C.Data := Data;
   C.DataSize := DataSize;
   Result := ApplyChange(FVolume.Device(C.Source.Device),C);
-  if Result=K_ok then
+  if (Result=K_ok) or C.Applied then
   begin
     Pin.Reserved := Length(Data);
     Inc(Pin.Revision);
@@ -743,10 +744,10 @@ begin
     C.Position := Pos;
     C.Data := Data;
     Result := ApplyChange(Volume,C);
-    if Result=K_ok then begin
+    if (Result=K_ok) or C.Applied then begin
       if Pin.Size>Pin.Reserved then Pin.Reserved := Pin.Size;
       Inc(Pin.Revision);
-      if State(H) and ($10 or $20)<>0 then Result := Volume.FlushVolume;
+      if (Result=K_ok) and (State(H) and ($10 or $20)<>0) then Result := Volume.FlushVolume;
     end;
   finally Volume.Unpin(Pin,True) end;
 end;

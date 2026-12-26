@@ -5,6 +5,9 @@ uses ExLoader;
 
 procedure Run(T: TExTask);
 
+{$ifdef EX_RPI_TEST_CONTEXT}
+procedure CheckLRKFirst;
+{$endif}
 implementation
 uses SysUtils, ExStdIO, ExKronos;
 
@@ -170,6 +173,38 @@ begin
   until not Changed
 end;
 
+{$ifdef EX_RPI_TEST_CONTEXT}
+procedure CheckLRKFirst;
+var
+  G: TGrammar;
+  I,Pass: Integer;
+  Expected: TSymbols;
+begin
+  G:=TGrammar.Create;
+  try
+    G.Symbols:=SymbolLimit;
+    G.Terminals:=2;
+    G.RuleCount:=G.Symbols-G.Terminals+1;
+    Require(G.RuleCount<=RuleLimit,'LRK test rule limit');
+    for I:=1 to G.RuleCount-1 do begin
+      G.Rules[I].Left:=I+1;
+      G.Rules[I].Right[0]:=I+2
+    end;
+    G.Rules[G.RuleCount-1].Right[0]:=1;
+    for Pass:=1 to 2 do begin
+      for I:=0 to G.Symbols-1 do G.First[I]:=Default(TSymbols);
+      G.ComputeFirst;
+      for I:=0 to G.Symbols-1 do begin
+        Expected:=Default(TSymbols);
+        Expected[0]:=1 shl Ord(I<>0);
+        Require(CompareMem(@Expected,@G.First[I],SizeOf(Expected)),'LRK FIRST')
+      end
+    end
+  finally
+    G.Free
+  end
+end;
+{$endif}
 procedure TGrammar.CloseItems;
 var Index: array[0..RuleLimit-1] of Integer;
     I,Next,Follow,R: Integer;

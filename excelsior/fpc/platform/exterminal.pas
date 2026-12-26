@@ -24,7 +24,7 @@ function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: In
 
 implementation
 uses {$ifdef ultibo}GlobalConst,
-       {$ifdef EX_RPI_UART}Serial,{$else}GlobalTypes, Console, Keyboard, ExRpiMouse,
+       {$ifdef EX_RPI_UART}{$ifdef EX_QEMU}UART, Threads,{$endif}Serial,{$else}GlobalTypes, Console, Keyboard, ExRpiMouse,
          Math, Font, ExFonts, ExValues,{$endif}
      {$else}BaseUnix,{$endif} ExDefErrors;
 

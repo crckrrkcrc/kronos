@@ -40,6 +40,8 @@ type
     FRootBound: Boolean;
     FOpen: TOpenInodes;
     FCache: TBlockCache;
+    FActiveFlushes: Integer;
+    FWriteSlots: Integer; { Normal cache size for write-through volumes. }
     FSuper: array of TCashItem;
     cacheKernel: TKernel;
     cachePort: TPortDisk;
@@ -53,13 +55,13 @@ type
     procedure update_super;
   private
     FClock: QWord;
-    function cash_find(blk: Cardinal): PCashItem;
-    function cash_lock(blk: Cardinal): PCashItem;
+    function cash_find(blk: Cardinal; limit: Integer): PCashItem;
+    function cash_lock(blk: Cardinal; publishing: Boolean = False): PCashItem;
     procedure cash_unlock(c: PCashItem);
     procedure cash_read(c: PCashItem; len: Integer);
     procedure cached_read(offset: Int64; var buf; len: Integer);
     procedure update_dirty_block(c: PCashItem);
-    procedure cash_write(blk: Cardinal; const original,data: TBytes);
+    procedure cash_write(blk: Cardinal; const original,data: TBytes; prior: Integer; var slot: Integer);
   private
     FCacheHits,FReads,FWrites: QWord;
     FLabel: UTF8String;
@@ -181,7 +183,7 @@ type
     function GetCwd: UTF8String;
 
     function References(H: TExHandle): Integer;
-    function Find(H: TExHandle): Integer;
+    function Find(H: TExHandle; Closing: Boolean = False): Integer;
   public
     SyncWrites: Boolean;
     OnChange: TChangeNotify;
@@ -297,7 +299,7 @@ type
     end;
     FCwdRefs: array of Cardinal;
     FGeneration: Cardinal;
-    FWritable: Boolean;
+    FWritable,FWriteThrough: Boolean;
     FDisk: TExcDisk;
     FBacking: ILiveDisk;
     function mount_super(readOnly: Boolean; out lab: string; slots: Integer = 16): Cardinal;
@@ -306,7 +308,8 @@ type
   public
     constructor CreateFat(const bytes: TBytes; writableAccess: Boolean);
     constructor Create(const Image: string; AllowWrites: Boolean = False); overload;
-    constructor Create(const Device: IBlockDevice; AllowWrites: Boolean = False; slots: Integer = 16); overload;
+    constructor Create(const Device: IBlockDevice; AllowWrites: Boolean = False; slots: Integer = 16;
+                       WriteThrough: Boolean = False); overload;
     procedure AddDevice(const Name,Image,SaveAs: string; Raw: Boolean=False);
     procedure SaveDevices;
     function DiskTarget(const name: string; out target: TExcDisk; out canWrite: Boolean): Cardinal;

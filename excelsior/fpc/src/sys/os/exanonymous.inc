@@ -35,8 +35,9 @@ begin
     end;
   end;
   Result := ApplyChange(Volume,C);
-  if Result<>K_ok then Exit;
+  if (Result<>K_ok) and not C.Applied then Exit;
   try
+    if Result<>K_ok then Exit;
     Result := Volume.Attributes(C.Source.Number,Node);
     if Result<>K_ok then Exit;
     Node.Device := Parent.Device;
@@ -87,7 +88,7 @@ begin
     end;
     C.Position := Size;
     Result := ApplyChange(V,C);
-    if Result=K_ok then begin
+    if (Result=K_ok) or C.Applied then begin
       if (Kind=rsCut) and (Pin.Reserved>Cardinal(Size)) then Pin.Reserved := Size;
       if (Kind<>rsCut) and (Pin.Reserved<Cardinal(Size)) then Pin.Reserved := Size;
       Inc(Pin.Revision);

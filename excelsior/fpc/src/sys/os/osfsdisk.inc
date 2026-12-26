@@ -70,9 +70,11 @@ end;
 procedure TExcDisk.configure_cache(slots: Integer);
 begin
   if slots<1 then raise EXDError.Create('Empty cache');
-  if slots=Length(FCache) then Exit;
-  if Length(FCache)>0 then EraseCache;
-  SetLength(FCache,slots);
+  if slots<>Length(FCache) then begin
+    if Length(FCache)>0 then EraseCache;
+    SetLength(FCache,slots);
+  end;
+  if FWriteSlots>0 then FWriteSlots := slots;
 end;
 
 procedure TExcDisk.EraseCache;
