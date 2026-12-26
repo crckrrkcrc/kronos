@@ -10,7 +10,43 @@ from threading import Timer
 from PIL import Image, ImageChops
 
 
-def check_gui(vm, filename):
+def check_cad(key, click, wait_for, reopen):
+    def drawing(frame):
+        area = frame.crop((272, 161, 308, 178))
+        return (36, (0, 85, 0)) in area.getcolors(36 * 17)
+
+    for name in ('b', 'c', 'a', 'd', 'ret'):
+        key(name)
+    # Ultibo centres the 480 x 360 desktop on an 800 x 600 display.
+    # The red arrow appears after the editor has initialized its desktop.
+    wait_for(lambda frame: frame.getpixel((230, 124)) == (170, 170, 170)
+             and any(rgb == (170, 0, 0) for _, rgb in frame.crop(
+                 (400, 300, 416, 316)).getcolors(256)), 'bCad menu and cursor', 90)
+    time.sleep(1)
+    # As in testbcad.py, menu selections reposition the guest cursor.
+    if reopen:
+        click(-42, -170)  # Files
+        click(-17, -27)   # Read
+        for name in ('end', 'up', 'ret', 'esc'):
+            key(name)
+        wait_for(drawing, 'line restored from the SD card', 20)
+    else:
+        click(-170, -170)  # Picture
+        click(-16, -53)    # Line
+        click(-40, 50)
+        click(35, -15)
+        key('esc')
+        key('esc')
+        wait_for(drawing, '36 green pixels in the drawing')
+        click(108, -32)   # Files
+        click(-17, -44)   # Save
+        for name in ('end', 'ret', 't', 'ret'):
+            key(name)
+        time.sleep(2)
+    key('f12')
+
+
+def check_gui(vm, filename, cad=False, reopen=False):
     def request(command, **arguments):
         vm.stdin.write(json.dumps(dict(execute=command, arguments=arguments)) + '\n')
         vm.stdin.flush()
@@ -45,6 +81,21 @@ def check_gui(vm, filename):
         request('input-send-event', events=[
             dict(type='btn', data=dict(button='left', down=down))])
 
+    def click(dx, dy):
+        # QEMU's USB mouse reports a signed byte per axis.
+        while dx or dy:
+            x, y = (max(-110, min(110, d)) for d in (dx, dy))
+            request('input-send-event', events=[
+                dict(type='rel', data=dict(axis=axis, value=value))
+                for axis, value in [('x', x), ('y', y)]])
+            dx -= x
+            dy -= y
+            time.sleep(0.12)
+        button(True)
+        time.sleep(0.35)
+        button(False)
+        time.sleep(0.5)
+
     request('qmp_capabilities')
     # The full-screen Ultibo console has a 4-pixel border and 8 x 16 cells.
     def row(frame, n, cells=6):
@@ -57,6 +108,17 @@ def check_gui(vm, filename):
         return bounds and 40 <= bounds[2] <= 64
 
     boot = wait_for(prompt, 'shell prompt', 90)
+    if cad:
+        check_cad(key, click, wait_for, reopen)
+        wait_for(lambda frame: row(frame, 3).tobytes() == row(boot, 1).tobytes(),
+                 'shell prompt after F12', 15)
+        for name in ('p', 'w', 'd', 'ret'):
+            key(name)
+        wait_for(lambda frame: row(frame, 4, 1).tobytes() == row(boot, 1).crop(
+            (24, 0, 32, 16)).tobytes() and row(frame, 5).tobytes() == row(boot, 1).tobytes(),
+            'pwd after bCad')
+        request('quit')
+        return
     for name in ('p', 'w', 'x', 'backspace', 'd', 'ret'):
         key(name)
     # Compare the printed slash with the slash in "su / ! ". Skip the blinking caret.
@@ -78,16 +140,15 @@ def check_gui(vm, filename):
     request('quit')
 
 
-if __name__ == '__main__':
-    command = [str(Path(sys.argv[1]).resolve()), *sys.argv[2:], '-qmp', 'stdio']
+def run(command, cad, reopen):
     with tempfile.TemporaryDirectory() as tmp:
         with subprocess.Popen(command, cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               text=True, encoding='utf-8',
                               creationflags=subprocess.CREATE_NO_WINDOW) as process:
-            watchdog = Timer(120, process.kill)
+            watchdog = Timer(240 if cad else 120, process.kill)
             watchdog.start()
             try:
-                check_gui(process, Path(tmp) / 'screen.ppm')
+                check_gui(process, Path(tmp) / 'screen.ppm', cad, reopen)
                 process.wait(timeout=5)
                 if process.returncode:
                     raise subprocess.CalledProcessError(process.returncode, command)
@@ -95,4 +156,16 @@ if __name__ == '__main__':
                 watchdog.cancel()
                 if process.poll() is None:
                     process.kill()
-    print('RPi 1 GUI: pwd, pointer movement and left button OK')
+
+
+if __name__ == '__main__':
+    cad = sys.argv[1] == '--cad'
+    args = sys.argv[2:] if cad else sys.argv[1:]
+    command = [str(Path(args[0]).resolve()), *args[1:], '-qmp', 'stdio']
+    run(command, cad, False)
+    if cad:
+        # Start a new VM with the same private SD to rule out the in-memory XD overlay.
+        run(command, cad, True)
+        print('RPi 1 bCad: draw, save, reopen after reboot, F12 and pwd OK')
+    else:
+        print('RPi 1 GUI: pwd, pointer movement and left button OK')

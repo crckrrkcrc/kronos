@@ -26,7 +26,7 @@
 
     function ReadChar: Integer;
     begin
-      if EntryName='wm' then Exit(EditorChar(IO));
+      {$ifndef ultibo}if EntryName='wm' then Exit(EditorChar(IO));{$endif}
       if IO.Read(One)=0 then Exit(0);
       Result:=One[0];
     end;

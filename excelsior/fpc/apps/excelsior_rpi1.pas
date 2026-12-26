@@ -41,7 +41,7 @@ begin
     {$ifndef EX_RPI_UART}
     WriteLn(' starting shell');
     {$endif}
-    BootShell(DiskImage,'',@startShell,False);
+    BootShell(DiskImage,'',@startShell,False{$ifdef EX_RPI_CAD},nil,True{$endif});
     WriteLn('Excelsior stopped');
   except
     on E: Exception do WriteLn('Excelsior failed: ',E.ClassName,': ',E.Message);
