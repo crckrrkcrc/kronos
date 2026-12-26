@@ -4,6 +4,7 @@ interface
 uses ExPmCrs;
 
 procedure InitMouse;
+procedure UseGraphMouse(Device: TPointerDevice);
 procedure DetachMouse(Device: TPointerDevice);
 procedure PollMouse;
 function PumpRpiMouse(Device: TPointerDevice): Boolean;
@@ -13,6 +14,7 @@ uses Mouse, Framebuffer, GlobalConst, Math;
 
 var
   Active: TPointerDevice;
+  GraphMouse: TPointerDevice;
   Display: PFramebufferDevice;
   X,Y,Keys: Integer;
 
@@ -41,13 +43,20 @@ begin
   FramebufferDeviceUpdateCursor(Display,True,X,Y,False);
 end;
 
+procedure UseGraphMouse(Device: TPointerDevice);
+begin
+  if Display=nil then Exit;
+  GraphMouse:=Device;
+  FramebufferDeviceUpdateCursor(Display,False,X,Y,False);
+end;
+
 function PumpRpiMouse(Device: TPointerDevice): Boolean;
 var
   Packets: array[0..15] of TMouseData;
   Count,I: LongWord;
   NewKeys: Integer;
 begin
-  Active:=Device;
+  if GraphMouse<>nil then Device:=GraphMouse else Active:=Device;
   Result:=False;
   if Display=nil then Exit;
   Count:=0;
@@ -61,16 +70,21 @@ begin
       { Excelsior uses positive Y upwards and left, middle, right in bits 0..2. }
       NewKeys:=(Buttons and MOUSE_LEFT_BUTTON) or ((Buttons and MOUSE_RIGHT_BUTTON) shl 1)
                or ((Buttons and MOUSE_MIDDLE_BUTTON) shr 1);
-      if NewKeys<>Keys then SetArrow(NewKeys);
+      if (GraphMouse=nil) and (NewKeys<>Keys) then SetArrow(NewKeys);
       Keys:=NewKeys;
       if Device<>nil then Device.Push(OffsetX,-Integer(OffsetY),Keys);
     end;
-  FramebufferDeviceUpdateCursor(Display,True,X,Y,False);
+  if GraphMouse=nil then FramebufferDeviceUpdateCursor(Display,True,X,Y,False);
 end;
 
 procedure DetachMouse(Device: TPointerDevice);
 begin
   if Active=Device then Active:=nil;
+  if (GraphMouse<>nil) and (GraphMouse=Device) then begin
+    GraphMouse:=nil;
+    SetArrow(Keys);
+    FramebufferDeviceUpdateCursor(Display,True,X,Y,False);
+  end;
 end;
 
 procedure PollMouse;

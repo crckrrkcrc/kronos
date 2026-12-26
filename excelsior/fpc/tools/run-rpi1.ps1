@@ -1,6 +1,7 @@
 param(
     [string]$Qemu,
-    [switch]$TestGui
+    [switch]$TestGui,
+    [switch]$TestCad
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,15 +25,44 @@ if (-not $Qemu) {
 if (-not (Test-Path -LiteralPath $Qemu -PathType Leaf)) {
     throw 'Specify -Qemu with the path to qemu-system-arm.exe.'
 }
-$drive = 'if=sd,format=raw,file=' + $sd.Replace(',', ',,') + ',snapshot=on'
-$vmArgs = @(
-    '-M', 'raspi1ap', '-kernel', $kernel, '-display', 'gtk',
-    '-device', 'usb-kbd', '-device', 'usb-mouse', '-serial', 'none',
-    '-monitor', 'none', '-drive', $drive, '-icount', 'shift=4,sleep=off'
-)
-if ($TestGui) {
-    & python (Join-Path $PSScriptRoot '..\tests\test_rpi1_gui.py') $Qemu @vmArgs
+if ($TestGui -and $TestCad) { throw 'Choose either -TestGui or -TestCad.' }
+$testing = $TestGui -or $TestCad
+if ($testing) {
+    $card = Join-Path ([IO.Path]::GetTempPath()) ("excelsior-" + [guid]::NewGuid() + ".img")
+    [IO.File]::Copy($sd, $card)
 } else {
-    & $Qemu @vmArgs
+    $folder = Join-Path $PSScriptRoot '..\drawings\rpi1'
+    [IO.Directory]::CreateDirectory($folder) | Out-Null
+    $card = Join-Path $folder 'sd-user.img'
+    if (-not (Test-Path -LiteralPath $card -PathType Leaf)) {
+        $temp = $card + '.' + [guid]::NewGuid()
+        try {
+            [IO.File]::Copy($sd, $temp)
+            [IO.File]::Move($temp, $card)
+        } finally {
+            [IO.File]::Delete($temp)
+        }
+    }
 }
-exit $LASTEXITCODE
+try {
+    $drive = 'if=sd,format=raw,file=' + $card.Replace(',', ',,')
+    $display = if ($TestCad) { 'none' } else { 'gtk' }
+    $vmArgs = @(
+        '-M', 'raspi1ap', '-kernel', $kernel, '-display', $display,
+        '-device', 'usb-kbd', '-device', 'usb-mouse', '-serial', 'none',
+        '-monitor', 'none', '-drive', $drive, '-icount', 'shift=4,sleep=off'
+    )
+    if ($testing) {
+        $test = Join-Path $PSScriptRoot '..\tests\test_rpi1_gui.py'
+        if ($TestCad) {
+            & python $test --cad $Qemu @vmArgs
+        } else {
+            & python $test $Qemu @vmArgs
+        }
+    } else {
+        & $Qemu @vmArgs
+    }
+    exit $LASTEXITCODE
+} finally {
+    if ($testing) { [IO.File]::Delete($card) }
+}

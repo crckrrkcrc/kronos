@@ -8,7 +8,7 @@ procedure Cat(T: TExTask);
 procedure List(T: TExTask);
 
 implementation
-uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$ifdef EX_AOT}ExCode,{$endif} ExCopy, ExProgramImports, ExTimeCmd, ExStdIO, ExFileCommands, ExFileTypes, ExMxCat, ExMxEcho, ExMxDu, ExMxMkdir, ExMxLs;
+uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$if defined(EX_RPI_CAD)}ExRpiCAD,{$elseif defined(EX_AOT)}ExCode,{$endif} ExCopy, ExProgramImports, ExTimeCmd, ExStdIO, ExFileCommands, ExFileTypes, ExMxCat, ExMxEcho, ExMxDu, ExMxMkdir, ExMxLs;
 
 procedure Cat(T: TExTask);
 begin
@@ -74,6 +74,7 @@ begin
     'cd': T.IO.WriteLn('#current directory: ' + T.Files.Cwd);
     'help': begin
       T.IO.WriteLn('pwd   cd [DIR]   ls [-1arluDF] [DIR ...]   cat [PATH ...]   whoami   help   home [DIR]   bye   exit');
+      {$ifdef EX_RPI_CAD}T.IO.WriteLn('bcad   drawing editor (F12 to return to the shell)');{$endif}
       T.IO.WriteLn('ls.mx [-lart1fciuvynDFs] [PATTERN ...] [after=DATE] [before=DATE]');
       T.IO.WriteLn('find PATTERN [-qvfdzy] [after=DATE] [before=DATE] [cmd="echo %s"]');
       T.IO.WriteLn('cp.mx [-qvcdr] SOURCE ... DEST   copy trees, verify and preserve dates');
@@ -116,7 +117,7 @@ begin
   end;
 end;
 
-{$ifdef EX_AOT}
+{$if defined(EX_AOT) and not defined(EX_RPI_CAD)}
 procedure StaticProgram(T: TExTask);
 var Graph: TCodeGraph;
     Name: string;
@@ -144,7 +145,9 @@ procedure RegisterPrograms(Loader: TExLoader);
 begin
   RegisterTranslated(Loader);
   {$ifdef EX_HOSTED_APPS}RegisterOptional(Loader);{$endif}
-  {$ifdef EX_AOT}
+  {$if defined(EX_RPI_CAD)}
+  Loader.RegisterModule('bcad',[],0,nil,nil,@RunCAD);
+  {$elseif defined(EX_AOT)}
   Loader.RegisterModule('mx.pas',[],0,nil,nil,@StaticProgram);
   {$ifdef EX_STATIC_UNITS}
   Loader.RegisterModule('xxx.pas',[],0,nil,nil,@StaticProgram);
