@@ -9,7 +9,7 @@ procedure Login(T: TExTask);
 procedure RegisterLoginPrograms(L: TExLoader);
 
 implementation
-uses SysUtils, Termio, ExKernel, ExKronos, ExCommand, ExPrograms, ExUsers, ExFiles,
+uses SysUtils, ExTerminal, ExKernel, ExKronos, ExCommand, ExPrograms, ExUsers, ExFiles,
      ExStdIO, ExMxRuntime, ExShellLib, ExDefErrors, ExXD;
 
 type
@@ -44,6 +44,9 @@ type
     function ArgString(const Key: RawByteString; var Value: RawByteString): Boolean;
     procedure EditLine(const Text: RawByteString; var Cmd: RawByteString;
                        Row,Col,Width: Integer; var State: TEditor; Sep: AnsiChar);
+    {$ifdef ultibo}
+    function ReadTerminalLine(out Line: RawByteString): Boolean;
+    {$endif}
     procedure HostMonitor;
     procedure StartShell(Original: Boolean);
     procedure LoginLoop;
@@ -223,12 +226,80 @@ begin
   if Pos(#0,Cmd) <> 0 then raise ECommandError.Create('invalid command');
 end;
 
+{$ifdef ultibo}
+{ The Ultibo terminal has no line discipline. Read only the current command so the
+  next program can handle its own input, including a password. }
+function TSession.ReadTerminalLine(out Line: RawByteString): Boolean;
+var Buf: array[0..0] of Byte;
+    Echo: UTF8String;
+    Overflow: Boolean;
+
+  procedure EraseLast;
+  var First: SizeInt;
+  begin
+    First := Length(Line);
+    if First = 0 then Exit;
+    while (First > 1) and ((Ord(Line[First]) and $C0) = $80) do Dec(First);
+    if (First < Length(Line)) and (Ord(Line[First]) < $C0) then First := Length(Line);
+    SetLength(Line,First-1);
+    Task.IO.Error(#8' '#8);
+  end;
+
+begin
+  Line := '';
+  Overflow := False;
+  SetLength(Echo,1);
+  while Task.IO.Read(Buf) <> 0 do
+    case Buf[0] of
+      10,13:
+        begin
+          NewLine;
+          if not Overflow then Exit(True);
+          Task.IO.Error('exshell: command exceeds 4096 bytes'#10);
+          Task.IO.Error(Prompt(Task));
+          Line := '';
+          Overflow := False;
+        end;
+      8,127: if not Overflow then EraseLast;
+      {$ifndef EX_RPI_UART}
+      { Special keys are decoded by applications, not echoed as shell text. }
+      27: DiscardKeySuffix;
+      {$endif}
+      21:
+        begin
+          while Line <> '' do EraseLast;
+          Overflow := False;
+        end;
+      9,32..126,128..255:
+        begin
+          if Length(Line) >= 4096 then
+          begin
+            Overflow := True;
+            Continue;
+          end;
+          if Buf[0]=9 then Buf[0] := 32;
+          Echo[1] := AnsiChar(Buf[0]);
+          Task.IO.Error(Echo);
+          Line := Line + AnsiChar(Buf[0]);
+        end;
+    end;
+  Result := not Overflow and (Line <> '');
+end;
+{$endif}
+
 procedure TSession.HostMonitor;
 var Line: RawByteString;
 begin
   repeat
     if Interactive then Task.IO.Error(Prompt(Task));
-    if not ReadShellLine(Line) then Break;
+    {$ifdef ultibo}
+    if Interactive then
+    begin
+      if not ReadTerminalLine(Line) then Break;
+    end
+    else
+    {$endif}
+      if not ReadShellLine(Line) then Break;
     try
       DispatchLine(Line);
     except
@@ -314,19 +385,8 @@ begin
   end;
 end;
 
-procedure BeginSecretInput(out Old: Termios);
-var Mode: Termios;
-begin
-  if TCGetAttr(StdInputHandle,Old) <> 0 then RaiseLastOSError;
-  Mode := Old;
-  Mode.c_lflag := Mode.c_lflag and not (ECHO or ECHONL or ICANON or ISIG);
-  Mode.c_cc[VMIN] := 1;
-  Mode.c_cc[VTIME] := 0;
-  if TCSetAttr(StdInputHandle,TCSANOW,Mode) <> 0 then RaiseLastOSError;
-end;
-
 procedure TSession.ChangePrivilege(Enabled: Boolean);
-var Old: Termios;
+var Old: TTerminalState;
     Password: RawByteString;
     Len: Integer;
     Code: TUserCode;
@@ -339,14 +399,14 @@ begin
        not SuperUser(Code) then
     begin
       if not Interactive then raise ECommandError.Create('su requires a terminal');
-      BeginSecretInput(Old);
+      BeginKeyInput(Old);
       try
         Task.IO.Error('password: ');
         if ReadField(Password,False,Len) or not CheckRootPassword(Password) then
           raise ECommandError.Create('illegal password');
       finally
         Wipe(Password);
-        if TCSetAttr(StdInputHandle,TCSAFLUSH,Old) <> 0 then RaiseLastOSError;
+        EndKeyInput(Old,True);
         NewLine;
       end;
     end;
@@ -355,7 +415,7 @@ begin
 end;
 
 procedure TSession.LoginLoop;
-var Old: Termios;
+var Old: TTerminalState;
     Code,P,Stack: Integer;
     Command: RawByteString;
     Tokens: TStringArray;
@@ -366,11 +426,11 @@ begin
   AccountCount := Accounts.Count;
   if AccountCount = 0 then raise ECommandError.Create('empty account database');
   repeat
-    BeginSecretInput(Old);
+    BeginKeyInput(Old);
     try
       local_log_in(Code,Command);
     finally
-      if TCSetAttr(StdInputHandle,TCSAFLUSH,Old) <> 0 then RaiseLastOSError;
+      EndKeyInput(Old,True);
     end;
     if Code < 0 then Continue;
     NewLine;

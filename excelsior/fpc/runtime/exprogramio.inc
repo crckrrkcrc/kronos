@@ -49,16 +49,12 @@ begin
 end;
 
 function TTaskImports.KeyReady(Timeout: Integer): Boolean;
-var FD: TPollFD;
 begin
   if Task.Background then Exit(False);
   if PendingKeys<>'' then Exit(True);
   if (Task.IO.Input<>nil) and not Task.IO.Input.IsTty then
     Exit(Task.IO.Input.Position<Task.IO.Input.Eof);
-  FD := Default(TPollFD);
-  FD.fd := StdInputHandle;
-  FD.events := POLLIN;
-  Result := (fpPoll(@FD,1,Timeout)>0) and ((FD.revents and POLLIN)<>0);
+  Result := InputReady(Timeout);
 end;
 
 procedure TTaskImports.Display(const Name: string; const A: array of ICell);

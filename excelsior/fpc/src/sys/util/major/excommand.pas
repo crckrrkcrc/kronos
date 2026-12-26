@@ -22,7 +22,7 @@ function Accounts: TAccounts;
 function CheckRootPassword(const Password: RawByteString): Boolean;
 
 implementation
-uses BaseUnix, ExKernel;
+uses {$ifndef ultibo}BaseUnix,{$endif} ExKernel;
 
 var Directory: TAccounts;
     Mounted: IExVolume;
@@ -68,7 +68,7 @@ procedure RunMounted(const Volume: IExVolume; const Name: string; Main: TModuleP
                      User: Word; const AsUser: UTF8String; kernel: TKernel; loader: TLoader);
 var K: TExKernel;
     L: TExLoader;
-    PreviousPipe: SignalHandler;
+    {$ifndef ultibo}PreviousPipe: SignalHandler;{$endif}
 begin
   K := TExKernel.Create(clockHost);
   try
@@ -82,6 +82,9 @@ begin
       if Assigned(RegisterPrograms) then RegisterPrograms(L);
       L.RegisterModule(Name,[],0,nil,nil,Main);
       L.Start(K,Name,0,nil,Tokens);
+      {$ifdef ultibo}
+      K.Run;
+      {$else}
       { A closed consumer is a command error, including for a child task. }
       PreviousPipe := fpSignal(SIGPIPE,SignalHandler(SIG_IGN));
       try
@@ -89,6 +92,7 @@ begin
       finally
         fpSignal(SIGPIPE,PreviousPipe);
       end;
+      {$endif}
     finally
       FreeAndNil(Directory);
       Mounted := nil;

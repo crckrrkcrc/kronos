@@ -30,9 +30,27 @@ begin
   Result := DesktopImport(Name);
 end;
 
+{$if defined(ultibo) and not defined(EX_RPI_UART)}
+function TTaskImports.PumpMouse(Timeout: Integer): Boolean;
+var Started: QWord;
+begin
+  Started:=GetTickCount64;
+  repeat
+    if PumpRpiMouse(WindowStack.Cursor.Mouse) then Exit(True);
+    if GetTickCount64-Started>=QWord(Timeout) then Exit(False);
+    Sleep(1);
+  until False;
+end;
+{$endif}
+
 function TTaskImports.Windows: TDesktop;
 begin
-  if WindowStack=nil then WindowStack := TDesktop.Create(GraphScreen);
+  if WindowStack=nil then begin
+    WindowStack := TDesktop.Create(GraphScreen);
+    {$if defined(ultibo) and not defined(EX_RPI_UART)}
+    WindowStack.Cursor.Mouse.Pump:=@PumpMouse;
+    {$endif}
+  end;
   Result := WindowStack;
 end;
 

@@ -182,7 +182,7 @@ type
 function CurrentCommand: TCommandTask;
 
 implementation
-uses BaseUnix;
+uses {$ifdef ultibo}ExTerminal{$else}BaseUnix{$endif};
 
 threadvar ActiveCommand: TCommandTask;
 
@@ -862,11 +862,35 @@ begin
 end;
 
 procedure TExKernel.PollIO(TimeoutMS: Integer);
-var FDs: array of TPollFD;
-    I,N,Pending: Integer;
+var {$ifdef ultibo}Started: QWord;{$else}FDs: array of TPollFD; N: Integer;{$endif}
+    I,Pending: Integer;
     P: TExProcess;
 begin
   if FIOWait.Count = 0 then Exit;
+  {$ifdef ultibo}
+  Started := GetTickCount64;
+  repeat
+    Pending := 0;
+    for I := 0 to FIOWait.Count-1 do
+    begin
+      P := TExProcess(FIOWait[I]);
+      if TerminalReady(P.IOEvent=ioWritable) then begin
+        P.WaitingIO := False;
+        Wake(P,WaitOK,False);
+      end
+      else begin
+        FIOWait[Pending] := P;
+        Inc(Pending);
+      end;
+    end;
+    if Pending<FIOWait.Count then begin
+      FIOWait.Count := Pending;
+      Exit;
+    end;
+    if (TimeoutMS>=0) and (GetTickCount64-Started>=QWord(TimeoutMS)) then Exit;
+    Sleep(1);
+  until False;
+  {$else}
   SetLength(FDs,FIOWait.Count);
   for I := 0 to High(FDs) do
   begin
@@ -899,6 +923,7 @@ begin
     end;
   end;
   FIOWait.Count := Pending;
+  {$endif}
 end;
 
 procedure TExKernel.Delay(Ticks: Integer);

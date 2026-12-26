@@ -1,7 +1,7 @@
 FPC ?= fpc
 PYTHON ?= python3
 # Keep variant directories off the main search path: many have identical unit names.
-CORE_DIRS = $(shell cat tools/core.dirs)
+CORE_DIRS = $(shell tr -d '\r' < tools/core.dirs)
 CORE = $(addprefix -Fu,$(CORE_DIRS)) $(addprefix -Fi,$(CORE_DIRS))
 USER_UNITS = $(addprefix -Fusrc/users/eugene/,abc cds m86 ped.1)
 FLAGS = -Mobjfpc -Cr -Co -Ci -gl $(CORE) -FUbuild -FEbuild
@@ -418,6 +418,26 @@ compare-hosted: excelsior
 	$(PYTHON) tests/testcompare.py build/boot/excelsior build/hosted-compare.json --hosted $(COMPARE_FLAGS)
 
 test-hosted: test-boot test-kernel test-loader test-files test-serviceedge test-tasks test-bio test-libraries test-shell test-net compare-hosted
+
+# Ultibo emits the board image in the current directory.
+RPI_FPC ?= ppcrossarm
+RPI_FLAGS ?=
+RPI_BOARD ?= RPIA
+RPI_DIR = build/rpi1/$(RPI_BOARD)
+RPI_CORE = $(addprefix -Fu../../../,$(CORE_DIRS)) $(addprefix -Fi../../../,$(CORE_DIRS))
+
+.PHONY: rpi1 rpi1-gui run-rpi1-uart test-rpi1
+rpi1:
+	mkdir -p $(RPI_DIR)
+	cd $(RPI_DIR) && $(RPI_FPC) -B -Sc -Tultibo -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi- -Wp$(RPI_BOARD) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
+
+rpi1-gui:
+	$(MAKE) rpi1 RPI_BOARD=QEMURPIA
+	$(PYTHON) tests/test_rpi1.py build/rpi1/QEMURPIA/kernel.qimg "$(BOOT_IMAGE)" --prepare-sd build/rpi1/QEMURPIA/sd.img
+
+test-rpi1 run-rpi1-uart:
+	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=build/rpi1/QEMURPIA-uart RPI_FLAGS="$(RPI_FLAGS) -dEX_RPI_UART"
+	$(PYTHON) tests/test_rpi1.py build/rpi1/QEMURPIA-uart/kernel.qimg "$(BOOT_IMAGE)" $(if $(filter run-rpi1-uart,$@),--interactive)
 
 .PHONY: excelsior run-excelsior
 excelsior: | build

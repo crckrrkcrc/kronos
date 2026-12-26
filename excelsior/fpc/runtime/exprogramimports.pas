@@ -17,7 +17,8 @@ procedure RegisterTranslated(Loader: TExLoader);
 
 implementation
 uses ExFootprints, ExSVGPlotter, ExProgramSetHost, ExProgramConfigNet, ExScreen, ExBMG, ExFonts, ExPmWnd, ExDefScreen, ExFormats, ExRegExp, ExKernel, ExExecute, osInodes, ExTT2Keys, ExTasks, ExThreads, ExFiles, ExMetrics, ExProgramMknode, ExCommand, ExAccounts, ExUsers, ExProgramChmode, ExProgramLn, ExProgramMv, ExProgramMkfs, ExProgramRm, ExProgramTmspo, ExTaskEnv, ExPartsTerminal, ExStreams, ExHeap, ExProgramPatch, ExProgramFind, ExPartsKeyboard, ExShellLib, ExFsWalk, ExKronos, ExFileTypes,
-     ExTskArgs, ExProgramLoad, BaseUnix, Termio, ExTime, ExProgramDt, ExProgramDiff, ExTerminal, ExDefErrors, ExXDDriver, ExStdIO,
+     {$if defined(ultibo) and not defined(EX_RPI_UART)}ExRpiMouse,{$endif}
+     ExTskArgs, ExProgramLoad, ExTime, ExProgramDt, ExProgramDiff, ExTerminal, ExDefErrors, ExXDDriver, ExStdIO,
      ExMxRuntime, ExPartsTskArgs, ExPartsStrings, ExStrings, ExProgramAscii, ExProgramMou, ExProgramTxc, ExProgramUnpkr;
 
 type
@@ -94,6 +95,9 @@ type
     function WalkCall(const Name: string; const A: array of ICell): ICell;
     procedure UpdateWords;
     function IsTTY: Boolean;
+    {$if defined(ultibo) and not defined(EX_RPI_UART)}
+    function PumpMouse(Timeout: Integer): Boolean;
+    {$endif}
     function Windows: TDesktop;
     function FootprintCall(const Name: string; const A: array of ICell): ICell;
     function GraphLookup(const Name: string): ICell;
@@ -240,6 +244,9 @@ begin
   if Task<>nil then Task.Files.RemoveMessages(Self);
   Footprints.Free;
   Plotter.Free;
+  {$if defined(ultibo) and not defined(EX_RPI_UART)}
+  if WindowStack<>nil then DetachMouse(WindowStack.Cursor.Mouse);
+  {$endif}
   WindowStack.Free;
   GraphScreen.Free;
   ThreadGroup.Free;
@@ -652,7 +659,7 @@ end;
 
 function TTaskImports.ReadKey(Editing: Boolean): ICell;
 var Buf: array[0..0] of Byte;
-    Old,Mode: Termios;
+    Old: TTerminalState;
     Change: Boolean;
     Seq: string;
     Code: Integer;
@@ -670,15 +677,7 @@ begin
     Exit;
   end;
   Change := (SingleKey or Raw or Editing) and not Task.Background and TerminalHandle(StdInputHandle);
-  if Change then
-  begin
-    if TCGetAttr(StdInputHandle,Old)<>0 then RaiseLastOSError;
-    Mode := Old;
-    Mode.c_lflag := Mode.c_lflag and not (ECHO or ECHONL or ICANON or ISIG);
-    Mode.c_cc[VMIN] := 1;
-    Mode.c_cc[VTIME] := 0;
-    if TCSetAttr(StdInputHandle,TCSANOW,Mode)<>0 then RaiseLastOSError;
-  end;
+  if Change then BeginKeyInput(Old);
   try
     if not ReadByte then raise EMxHalt.Create('EOF');
     if not Raw and (KeyState.V.Field('breakon').V.N<>0) then Task.BreakKey(Buf[0]);
@@ -708,7 +707,7 @@ begin
     end;
     Result := Character(Buf[0]);
   finally
-    if Change and (TCSetAttr(StdInputHandle,TCSANOW,Old)<>0) then RaiseLastOSError;
+    if Change then EndKeyInput(Old);
   end;
 end;
 
@@ -833,7 +832,7 @@ var F: TExBIO;
     if not Dirs[D] then begin Error := K_not_dir; Exit(False) end;
     if Child='' then begin Error := K_bad_name; Exit(False) end;
     if Child[1]='/' then Path := Child
-    else Path := IncludeTrailingPathDelimiter(Paths[D])+Child;
+    else Path := XDDirectoryPrefix(Paths[D])+Child;
     Result := True;
   end;
 
@@ -1032,7 +1031,7 @@ begin
     if (I<0) or not Dirs[I] then begin Error := K_not_dir; Exit end;
     S := A[2+J].V.AsText;
     if (S='') or (S='.') or (S='..') or (Pos('/',S)>0) then begin Error := K_bad_name; Exit end;
-    Path := IncludeTrailingPathDelimiter(Paths[I])+S;
+    Path := XDDirectoryPrefix(Paths[I])+S;
     if J=1 then
     begin
       if (A[0].V.N<>-3) or (Metadata.Kind<>nkDirectory) or
@@ -1744,7 +1743,7 @@ end;
 procedure Execute(T: TExTask; Entry: TEntry; ClockKeys: Boolean=False; PatchKeys: Boolean=False; Formatting: Boolean=False; Moving: Boolean=False);
 var H: TTaskImports;
     Status: Integer;
-    Old,Mode: Termios;
+    Old: TTerminalState;
     Change: Boolean;
 begin
   H := TTaskImports.Create(T);
@@ -1756,12 +1755,7 @@ begin
     H.PatchKeys := PatchKeys;
     if (ClockKeys or PatchKeys) and not T.Background and TerminalHandle(StdInputHandle) then
     begin
-      if TCGetAttr(StdInputHandle,Old)<>0 then RaiseLastOSError;
-      Mode := Old;
-      Mode.c_lflag := Mode.c_lflag and not (ECHO or ECHONL or ICANON);
-      Mode.c_cc[VMIN] := 1;
-      Mode.c_cc[VTIME] := 0;
-      if TCSetAttr(StdInputHandle,TCSANOW,Mode)<>0 then RaiseLastOSError;
+      BeginKeyInput(Old,interruptibleInput);
       Change := True;
     end;
     try
@@ -1780,7 +1774,7 @@ begin
     if H.Plotter<>nil then T.IO.WriteLn(H.Plotter.Document);
   finally
     try
-      if Change and (TCSetAttr(StdInputHandle,TCSANOW,Old)<>0) then RaiseLastOSError;
+      if Change then EndKeyInput(Old);
       RestoreTaskConsole(H);
     finally
       H.Free;

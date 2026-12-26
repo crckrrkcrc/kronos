@@ -22,7 +22,7 @@ type
 procedure SaveNewImage(Stream: TStream; const Path: string);
 
 implementation
-uses BaseUnix, Unix;
+{$ifndef ultibo}uses BaseUnix, Unix;{$endif}
 
 constructor TXDImage.Create(const path: string);
 begin
@@ -81,6 +81,11 @@ begin
 end;
 
 procedure PublishImage(Stream: TStream; const Path: string; const overlay: array of TBytes);
+{$ifdef ultibo}
+begin
+  raise EBlockDevice.Create('Saving XD images is unavailable on Ultibo');
+end;
+{$else}
 var Temp: string;
     Handle: cint;
     Output: THandleStream;
@@ -115,6 +120,8 @@ begin
     fpUnlink(PChar(Temp));
   end;
 end;
+
+{$endif}
 
 procedure SaveNewImage(Stream: TStream; const Path: string);
 begin

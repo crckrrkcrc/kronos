@@ -47,10 +47,10 @@ var HostedTrace: Boolean;
 implementation
 uses
   {$ifdef EX_STATIC_UNITS}
-  ExWMTerminal, ExDirectApi, ExFileTypes, ExSIOqqBUS, ExTT2Keys, ExHeap, ExGuestHeap, ExLexicon, ExExMem, ExExMacro, ExExTex, ExCPD, ExMouseQQ, ExSorts, ExRegExp, ExRealMath, ExMyEditor, ExDebug,
+  ExWMTerminal, ExDirectApi, ExSIOqqBUS, ExTT2Keys, ExHeap, ExGuestHeap, ExLexicon, ExExMem, ExExMacro, ExExTex, ExCPD, ExMouseQQ, ExSorts, ExRegExp, ExRealMath, ExMyEditor, ExDebug,
   {$I exstaticuses.inc}
   {$endif}
-  ExStrings, ExProgramImports, ExValues, ExCommand, ExAccounts, osLoader, osFileLookup, ExFormats, ExSignals, ExASCII, ExXDDriver, ExKernel, ExMetrics, ExStatistics, ExLowLevel, ExDefCode, ExDefErrors, ExUsers, ExKronos, ExLoader, ExMxRuntime, ExMxListing, ExFsWalk, ExTime;
+  ExFileTypes, ExStrings, ExProgramImports, ExValues, ExCommand, ExAccounts, osLoader, osFileLookup, ExFormats, ExSignals, ExASCII, ExXDDriver, ExKernel, ExMetrics, ExStatistics, ExLowLevel, ExDefCode, ExDefErrors, ExUsers, ExKronos, ExLoader, ExMxRuntime, ExMxListing, ExFsWalk, ExTime;
 
 constructor TCodeGraph.Create(FS: TExFiles; Env,Overrides: TExEnvironment; Base: TCodeGraph);
 var S,T,Name,Rule: string;
