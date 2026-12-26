@@ -1,0 +1,2 @@
+bootDSK.CODE.inp.b85a47dee8	mcd . inp
+bootDSK.CODE.out.7b49b0f06f	mcd . out

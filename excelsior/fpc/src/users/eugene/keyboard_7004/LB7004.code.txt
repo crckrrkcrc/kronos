@@ -1,0 +1,4 @@
+LB7004.CODE.inp?.9dd6be5294	lgw4 li2 lgw2 93h jbsc 04h lxb lgw4 li3 lxb lgw4 li0 li1 sxb li8 rol add
+LB7004.CODE.out!.41ed453fed	copt stot li8 ror stot lgw4 li5 lodt lgw2 93h jbsc 04h sxb lgw4 li4 lodt sxb lgw4 li0 li1 sxb
+LB7004.CODE.out?.13bca5405d	lgw4 lib 10h lgw3 93h jbsc 04h lxb lgw4 lib 11h lxb lgw4 li0C li1 sxb li8 rol add
+LB7004.CODE.inp!.7b1df596d9	copt stot li8 ror stot lgw4 li0F lodt lgw3 93h jbsc 04h sxb lgw4 li0E lodt sxb lgw4 li0C li1 sxb

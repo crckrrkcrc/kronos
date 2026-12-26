@@ -1,0 +1,4 @@
+DEFINITION MODULE GameHost;
+PROCEDURE key(wait: INTEGER): CHAR;
+PROCEDURE tone(period: INTEGER);
+END GameHost.

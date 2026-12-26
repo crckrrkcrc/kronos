@@ -1,0 +1,107 @@
+{ Same two non-executed code images and calls as tests/loadedge.m. }
+function TProbe.edgeLookup(task: task_ptr; const name: string; var image: TBytes;
+                           var G: ADDRESS; var tags: Cardinal): Integer;
+  procedure wordAt(i,v: Integer);
+  begin PCardinal(@image[i*4])^ := NtoLE(Cardinal(v)) end;
+  procedure putName(i: Integer; const s: string);
+  begin Move(s[1],image[i*4],Length(s)) end;
+begin
+  Inc(calls);
+  G := 0;
+  if broken='old' then tags := 0 else tags := new_code;
+  image := nil;
+  if name='Unit' then begin
+    SetLength(image,23*4);
+    wordAt(7,4); wordAt(8,2); putName(16,name);
+    wordAt(20,stamp); putName(21,'Leaf');
+  end else begin
+    Assert(name='Leaf');
+    if broken='missing' then Exit(no_entry);
+    if broken='exception' then raise ELoadError.Create('lookup failed');
+    SetLength(image,20*4);
+    wordAt(7,3); wordAt(8,1);
+    if broken='name' then putName(16,'Else') else putName(16,name);
+  end;
+  wordAt(0,$102); wordAt(1,10); wordAt(2,impl);
+  wordAt(3,2); wordAt(4,2); wordAt(9,1); wordAt(14,8); wordAt(18,4);
+  Result := ok;
+end;
+
+procedure TProbe.edges;
+var t: task_ptr; c,g: ADDRESS; image: UNPACKED; initial,beforeRetry: Integer; previous: ADDRESS;
+    trace: TStringList;
+  procedure start;
+  begin calls := 0; Assert(k.create_task(t,k.task0)=ok) end;
+  procedure sample(const key: string; value: Integer);
+  begin trace.Add(key+' '+IntToStr(value)) end;
+begin
+  initial := k.memory.free_words;
+  trace := TStringList.Create;
+  try
+    stamp := 10; impl := 20; broken := ''; start;
+    sample('before',loader.load_codes(t,'Unit',@edgeLookup,msg));
+    sample('load',loader.load(t,'Unit',@edgeLookup,msg));
+    sample('calls',calls);
+    sample('user',t.mucode);
+    loader.lookupModule(t,'Unit',c,g);
+    loader.unpack(g,image);
+    sample('cmds',Length(image.cmds)); sample('pool',Length(image.pool));
+    sample('proc',image.proc[0]); sample('exts',Length(image.exts));
+    sample('again',loader.load(t,'Unit',@edgeLookup,msg));
+    kill(t);
+    broken := 'missing'; start;
+    sample('missing',loader.load(t,'Unit',@edgeLookup,msg));
+    sample('empty',Ord(msg=''));
+    kill(t);
+    broken := ''; stamp := 12; start;
+    sample('conflict',loader.load(t,'Unit',@edgeLookup,msg));
+    sample('caller',Ord(msg='recompile "Unit": time conflict with "Leaf"'));
+    kill(t);
+    impl := 11; start;
+    sample('conflict2',loader.load(t,'Unit',@edgeLookup,msg));
+    sample('callee',Ord(msg='recompile "Leaf": time conflict with "Unit"'));
+    kill(t);
+    broken := 'name'; start;
+    sample('wrong',loader.load(t,'Unit',@edgeLookup,msg));
+    sample('names',Ord(msg='"Leaf"#"Else"'));
+    kill(t);
+    broken := ''; stamp := 10; start;
+    Assert(loader.load(t,'Leaf',@edgeLookup,msg)=ok);
+    broken := 'old'; calls := 0;
+    sample('old',loader.load_codes(t,'Unit',@edgeLookup,msg));
+    sample('oldcalls',calls);
+    loader.lookupModule(t,'Unit',c,g); sample('skipped',Ord(c=0));
+    broken := 'missing'; calls := 0;
+    sample('rollback',loader.load_codes(t,'Unit',@edgeLookup,msg));
+    sample('failcalls',calls);
+    loader.lookupModule(t,'Unit',c,g); sample('removed',Ord(c=0));
+    loader.lookupModule(t,'Leaf',c,g); sample('kept',Ord(g<>0));
+    broken := ''; calls := 0;
+    sample('cache',loader.load_codes(t,'Unit',@edgeLookup,msg));
+    sample('cachecalls',calls);
+    loader.lookupModule(t,'Leaf',c,g); sample('shadow',Ord((c<>0) and (g=0)));
+    calls := 0;
+    sample('repeat',loader.load_codes(t,'Unit',@edgeLookup,msg));
+    sample('repeatcalls',calls);
+    loader.lookupModule(t,'Unit',previous,g);
+    beforeRetry := k.memory.free_words;
+    broken := 'missing'; calls := 0;
+    sample('retry',loader.load_codes(t,'Unit',@edgeLookup,msg));
+    sample('retrycalls',calls);
+    loader.lookupModule(t,'Unit',c,g); sample('retained',Ord((c<>0) and (g=0)));
+    Assert((previous=c) and (beforeRetry=k.memory.free_words));
+    broken := 'exception';
+    try
+      loader.load_codes(t,'Unit',@edgeLookup,msg);
+      Assert(False);
+    except
+      on ex: ELoadError do Assert(ex.Message='lookup failed');
+    end;
+    loader.lookupModule(t,'Unit',c,g);
+    Assert((previous=c) and (beforeRetry=k.memory.free_words));
+    kill(t);
+    trace.SaveToFile('build/osloader/loadedge.out');
+  finally trace.Free end;
+  Assert(k.memory.free_words=initial);
+  broken := '';
+end;

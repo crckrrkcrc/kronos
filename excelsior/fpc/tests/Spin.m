@@ -1,0 +1,12 @@
+IMPLEMENTATION MODULE Spin;
+PROCEDURE compute(VAR flag: INTEGER): INTEGER;
+  VAR n: INTEGER;
+BEGIN
+  n:=0;
+  WHILE flag=0 DO
+    INC(n);
+    IF n=100000000 THEN RETURN 0 END
+  END;
+  RETURN n
+END compute;
+END Spin.

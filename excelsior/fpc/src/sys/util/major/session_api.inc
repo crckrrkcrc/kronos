@@ -1,0 +1,11 @@
+    procedure local_log_in(var p_uc: TExInteger; var p_shell: RawByteString);
+    function local_comp(const p_patt: RawByteString; const p_sour: RawByteString; p_sf: TExInteger; p_st: TExInteger): Boolean;
+    procedure local_skip(const p_s: RawByteString; var p_p: TExInteger);
+    procedure local_skipn(const p_s: RawByteString; var p_p: TExInteger);
+    procedure local_command_file(const p_cmd: RawByteString);
+    procedure local_profile(const p_name: RawByteString);
+    procedure local_home(const p_dir: RawByteString);
+    procedure local_execute(var p_cmd: RawByteString; p_echo: RawByteString);
+    procedure local_monitor(p_sep: TExChar);
+    procedure local_submit();
+    procedure local_usage();

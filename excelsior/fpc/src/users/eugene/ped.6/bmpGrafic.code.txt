@@ -1,0 +1,4 @@
+bmpGrafic.CODE.Tag.34c9222805	0 mcd . lxb
+bmpGrafic.CODE.bitmove.64c592bcc9	0F9h 02h
+bmpGrafic.CODE.crf.731ee31c50	0F9h 009h
+bmpGrafic.CODE.trf.b974bb7758	0F9h 008h

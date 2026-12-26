@@ -1,0 +1,14 @@
+-n1 /sys/os/osF*
+-n1r /sys/os/osF*
+-n1s /sys/os/osF*
+-nf /sys/*/osFiles.m
+-n1 /sys/os/osFile?.m
+-n1 /sys/os//osF*
+-nliy /sys/os/osFiles.m
+-nucy /sys/os/osFiles.m
+-nty /sys/os/osF*
+-nly /sys/os/osF* after=01/03/92 before=01/03/92
+-n1D /sys/
+-ntry /sys/os/osF*
+-n1s /
+-n1 /sys/os

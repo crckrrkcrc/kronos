@@ -1,0 +1,5 @@
+memGD.CODE.MySelf.75f69d0c65	mcd . li0 mcd . lsw0
+memGD.CODE.GETM.30891d1675	mcd . getm
+memGD.CODE.TRANSFER.44a41caa8b	mcd . tra
+memGD.CODE.out.4e87382601	mcd . swap mcd . li2 mcd . ror mcd . swap 93h
+memGD.CODE.inp.33e13eec7b	mcd . li2 mcd . ror 92h

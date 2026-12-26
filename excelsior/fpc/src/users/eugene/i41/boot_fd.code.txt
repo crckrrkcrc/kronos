@@ -1,0 +1,4 @@
+bootDSK.CODE.SETM.f6f1f148ad	mcd . setm
+bootDSK.CODE.GETM.30891d1675	mcd . getm
+bootDSK.CODE.out0.3bb4221452	93h
+bootDSK.CODE.inp0.c9a459984f	92h

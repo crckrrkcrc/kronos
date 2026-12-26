@@ -1,0 +1,4 @@
+DEFINITION MODULE Clock;
+PROCEDURE miliClock(): INTEGER;
+PROCEDURE SystemClock(): INTEGER;
+END Clock.

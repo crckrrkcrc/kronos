@@ -1,0 +1,5 @@
+pedMouse.CODE.inp.b85a47dee8	mcd . inp
+pedMouse.CODE.out.7b49b0f06f	mcd . out
+pedMouse.CODE.setm.f6f1f148ad	mcd . setm
+pedMouse.CODE.getm.30891d1675	mcd . getm
+pedMouse.CODE.TRANSFER.44a41caa8b	mcd . tra

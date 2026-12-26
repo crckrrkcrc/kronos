@@ -1,0 +1,5 @@
+wdWStest.CODE.getm.a66b56f450	cod . getm
+wdWStest.CODE.setm.0b9ad13b44	cod . setm
+wdWStest.CODE.dt.bca2f71d8d	cod . getm cod . copt cod . li2 cod . bic cod . setm cod . slw 3
+wdWStest.CODE.et.1d0a735633	cod . llw 3 cod . setm
+wdWStest.CODE.vers.3db0d1673a	cod . sys cod . sys_vers

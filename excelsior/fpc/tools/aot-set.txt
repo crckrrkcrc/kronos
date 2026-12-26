@@ -1,0 +1,427 @@
+[support]
+defBMG.m sys/def/defBMG.m
+defFont.m sys/def/defFont.m
+defScreen.m sys/def/defScreen.m
+defCPD.m sys/def/defCPD.m
+defPrinter.m sys/def/defPrinter.m
+defPlotter.m sys/def/defPlotter.m
+CPD.m sys/lib/CPD.m
+Threads.m sys/lib/Threads.m
+realMath.m sys/api/realMath.m
+Sorts.m sys/api/Sorts.m
+fsWalk.m sys/api/fsWalk.m
+
+[sys/api]
+LZW0.m sys/api/LZW0.m
+PCX.m sys/api/PCX.m
+
+[sys/cool]
+coolSystem.m sys/cool/coolsyst.m
+visCode.m sys/cool/visCode.m
+
+[sys/drv]
+LD.m sys/drv/LD.m
+LEXICON.m sys/drv/LEXICON.m
+LPcanonLBP8A1.m sys/drv/LPcanonLBP8A1.m
+LPcm6329.m sys/drv/LPcm6329.m
+PLfokGIEM.m sys/drv/PLfokGIEM.m
+PLvgBM.m sys/drv/PLvgBM.m
+
+[sys/drv2]
+DKqMY.m sys/drv2/DKqMY.m
+DKqWD1002.m sys/drv2/DKqWD1002.m
+SIOqqBUS.m sys/drv2/SIOqqBUS.m
+TT2VT52.m sys/drv2/TT2VT52.m
+boot2MY.m sys/drv2/boot2MY.m
+boot2WD1002.m sys/drv2/boot2WD1002.m
+
+[sys/drv5]
+DK5ZDC.m sys/drv5/DK5ZDC.m
+SIOmBUS.d sys/drv5/SIOmBUS.d
+SIOmBUS.m sys/drv5/SIOmBUS.m
+TT5LBXT.m sys/drv5/TT5LBXT.m
+labtam.m sys/drv5/labtam.m
+mem25tst.m sys/drv5/mem25tst.m
+spo25boo.m sys/drv5/spo25boo.m
+sys25boo.m sys/drv5/sys25boo.m
+
+[sys/drv6]
+DK6qSCSI.m sys/drv6/DK6qSCSI.m
+DKqMSCP.m sys/drv6/DKqMSCP.m
+DKqRX02.m sys/drv6/DKqRX02.m
+SIOqBUS.d sys/drv6/SIOqBUS.d
+SIOqBUS.m sys/drv6/SIOqBUS.m
+TTqFCT.m sys/drv6/TTqFCT.m
+TTqLBXT.m sys/drv6/TTqLBXT.m
+bootQ6mscp.m sys/drv6/bootQ6mscp.m
+booter.m sys/drv6/booter6.m
+
+[sys/drv_leo]
+TT2ANSI.m sys/drv_leo/TT2ANSI.m
+
+[sys/drv_sem]
+XD.m sys/drv_sem/XD.m
+booter.m sys/drv_sem/booter.m
+
+[sys/drvvm]
+IGD480.m sys/drvvm/IGD480.m
+booXD.m sys/drvvm/booXD.m
+
+[sys/drvws]
+DKwsFD.m sys/drvws/DKwsFD.m
+DKwsScsi.m sys/drvws/DKwsScsi.m
+DKwsWD.m sys/drvws/DKwsWD.m
+IGD480.m sys/drvws/IGD480.m
+KTV480.d sys/drvws/KTV480.d
+KTV480.m sys/drvws/KTV480.m
+KTVcm.d sys/drvws/KTVcm.d
+KTVcm.m sys/drvws/KTVcm.m
+SIOws.d sys/drvws/SIOws.d
+MOUSEwsi.m sys/drvws/MOUSEwsi.m
+PRwsIO.m sys/drvws/PRwsIO.m
+SIOcm.d sys/drvws/SIOcm.d
+SIOcm.m sys/drvws/SIOcm.m
+SIOws.m sys/drvws/SIOws.m
+TTwsBM.m sys/drvws/TTwsBM.m
+TTwsCMat.m sys/drvws/TTwsCMat.m
+TTwsMKBat0.m sys/drvws/TTwsMKBat0.m
+bootWS.m sys/drvws/bootWS.m
+romSCSI.m sys/drvws/romSCSI.m
+
+[sys/graph]
+BMG.m sys/graph/BMG.m
+Fonts.m sys/graph/Fonts.m
+Screen.m sys/graph/Screen.m
+pmCrs.m sys/graph/pmCrs.m
+pmPUP.m sys/graph/pmPUP.m
+pmWM.m sys/graph/pmWM.m
+pmWnd.m sys/graph/pmWnd.m
+
+[sys/lib]
+Plotter.m sys/lib/Plotter.m
+Printer.m sys/lib/Printer.m
+
+[sys/net]
+MSDOS.m sys/net/MSDOS.m
+NETwsARC.m sys/net/NETwsARC.m
+ip.d sys/net/ip.d
+ip.m sys/net/ip.m
+ipecho.m sys/net/ipecho.m
+netKernel.m sys/net/netKernel.m
+netdrv.m sys/net/netdrv.m
+nfs.d sys/net/nfs.d
+rpc.d sys/net/rpc.d
+nfs.m sys/net/nfs.m
+pc.m sys/net/pc.m
+pcn.m sys/net/pcn.m
+udp.d sys/net/udp.d
+rpc.m sys/net/rpc.m
+tcp.d sys/net/tcp.d
+tcp.m sys/net/tcp.m
+udp.m sys/net/udp.m
+
+[sys/os]
+deBug.m sys/os/deBug2_5.m
+system.m sys/os/system.m
+
+[sys/test]
+SPOws.d sys/test/SPOws.d
+SPOws.m sys/test/SPOws.m
+dryStone.d sys/test/dryStone.d
+memTest.d sys/test/memTest.d
+arcWStest.m sys/test/arcWStest.m
+dryStone.m sys/test/dryStone.m
+krest.m sys/test/krest.m
+mainWStest.m sys/test/mainWStest.m
+memTest.m sys/test/memTest.m
+
+[sys/util/major]
+boo.m sys/util/major/boo.m
+config.m sys/util/major/config.m
+dry.m sys/util/major/dry.m
+dsu.m sys/util/major/dsu.m
+fschk.m sys/util/major/fschk.m
+fsdb.m sys/util/major/fsdb.m
+grep.m sys/util/major/grep.m
+hi.m sys/util/major/hi.m
+human.m sys/util/major/human.m
+kar.m sys/util/major/kar.m
+krest7.m sys/util/major/krest7.m
+link.m sys/util/major/link.m
+mas.m sys/util/major/mas.m
+msex.m sys/util/major/msex.m
+msflx.m sys/util/major/msflx.m
+mshell.m sys/util/major/mshell.m
+pkc.m sys/util/major/pkc.m
+pkr.m sys/util/major/pkr.m
+ptp.m sys/util/major/ptp.m
+vx.m sys/util/major/vx.m
+
+[sys/util/major/#]
+find.m sys/util/major/#/find.m
+
+[sys/util/mx]
+mxScan.m sys/util/mx/mxscan.cyr.m
+pm.m sys/util/mx/pm.m
+sv.m sys/util/mx/sv.m
+
+[turbo]
+turbo2x.m sys/util/mx/turbo2x.m
+
+[users/bCad]
+bcDef.d users/bCad/bcDef.d
+bcObj.d users/bCad/bcObj.d
+bcText.d users/bCad/bcText.d
+bcMath.d users/bCad/bcMath.d
+bcBase.d users/bCad/bcBase.d
+bcPM.d users/bCad/bcPM.d
+bcSet.d users/bCad/bcSet.d
+bcBase.m users/bCad/bcBase.m
+bcDef.m users/bCad/bcDef.m
+bcDim.d users/bCad/bcDim.d
+bcDraft.d users/bCad/bcDraft.d
+bcTool.d users/bCad/bcTool.d
+bcDim.m users/bCad/bcDim.m
+bcDraft.m users/bCad/bcDraft.m
+bcFile.d users/bCad/bcFile.d
+bcFile.m users/bCad/bcFile.m
+bcMath.m users/bCad/bcMath.m
+bcObj.m users/bCad/bcObj.m
+bcPM.m users/bCad/bcPM.m
+bcSet.m users/bCad/bcSet.m
+bcText.m users/bCad/bcText.m
+bcTool.m users/bCad/bcTool.m
+bcad.m users/bCad/bcad.m
+f.m users/bCad/f.m
+pf.m users/bCad/pf.m
+pfe.m users/bCad/pfe.m
+t.m users/bCad/t.m
+
+[users/cds/lib]
+libBIO.d users/cds/lib/libBIO.d
+libCrash.d users/cds/lib/libCrash.d
+libBIO.m users/cds/lib/libBIO.m
+libCrash.m users/cds/lib/libCrash.m
+libHeap.d users/cds/lib/libHeap.d
+libHeap.m users/cds/lib/libHeap.m
+MouseDrv.d users/cds/lib/MouseDrv.d
+
+[users/eugene/abc_new]
+abcBuf.d users/eugene/abc_new/abcBuf.d
+abcVoc.d users/eugene/abc_new/abcVoc.d
+abcTT.d users/eugene/abc_new/abcTT.d
+abcSLE.d users/eugene/abc_new/abcSLE.d
+dicFile.d users/eugene/abc_new/dicFile.d
+dicFile.m users/eugene/abc_new/dicFile.m
+
+[users/eugene/lib286p]
+BIO.d users/eugene/lib286p/BIO.d
+lowLevel.d users/eugene/lib286p/lowLevel.d
+Lexicon.m users/eugene/lib286p/Lexicon.m
+Terminal.d users/eugene/lib286p/Terminal.d
+Time.d users/eugene/lib286p/Time.d
+coolIO.m users/eugene/lib286p/coolIO.m
+tskEnv.d users/eugene/lib286p/tskEnv.d
+
+[users/eugene/m86a]
+coDefs.d users/eugene/m86a/coDefs.d
+coIO.d users/eugene/m86a/coIO.d
+coIO.m users/eugene/m86a/coIO.m
+inAsm.d users/eugene/m86a/inAsm.d
+inCmd.d users/eugene/m86a/inCmd.d
+pcTab.d users/eugene/m86a/pcTab.d
+inSym.d users/eugene/m86a/inSym.d
+inVars.d users/eugene/m86a/inVars.d
+coErrors.d users/eugene/m86a/coErrors.d
+pcSystem.d users/eugene/m86a/pcSystem.d
+inAsm.m users/eugene/m86a/inAsm.m
+inCmds.d users/eugene/m86a/inCmds.d
+inEmul.d users/eugene/m86a/inEmul.d
+inFPP.d users/eugene/m86a/inFPP.d
+inFlow.d users/eugene/m86a/inFlow.d
+inDesig.d users/eugene/m86a/inDesig.d
+inCmds.m users/eugene/m86a/inCmds.m
+inConst.d users/eugene/m86a/inConst.d
+inConst.m users/eugene/m86a/inConst.m
+inDesig.m users/eugene/m86a/inDesig.m
+inEmul.m users/eugene/m86a/inEmul.m
+inExpr.d users/eugene/m86a/inExpr.d
+inExpr.m users/eugene/m86a/inExpr.m
+inFPP.m users/eugene/m86a/inFPP.m
+inFlow.m users/eugene/m86a/inFlow.m
+inGen.d users/eugene/m86a/inGen.d
+inNum.d users/eugene/m86a/inNum.d
+inStat.d users/eugene/m86a/inStat.d
+inGen.m users/eugene/m86a/inGen.m
+inNum.m users/eugene/m86a/inNum.m
+inStat.m users/eugene/m86a/inStat.m
+inVars.m users/eugene/m86a/inVars.m
+l86.m users/eugene/m86a/l86.m
+lvme.m users/eugene/m86a/lvme.m
+mcPars.d users/eugene/m86a/mcPars.d
+m86.m users/eugene/m86a/m86.m
+mcObj.d users/eugene/m86a/mcObj.d
+mcGen.d users/eugene/m86a/mcGen.d
+mcScan.d users/eugene/m86a/mcScan.d
+mcGen.m users/eugene/m86a/mcGen.m
+mcObj.m users/eugene/m86a/mcObj.m
+mcSym.d users/eugene/m86a/mcSym.d
+mcVis.d users/eugene/m86a/mcVis.d
+mcPars.m users/eugene/m86a/mcPars.m
+mcScan.m users/eugene/m86a/mcScan.m
+coSym.d users/eugene/m86a/coSym.d
+mcSym.m users/eugene/m86a/mcSym.m
+mcVis.m users/eugene/m86a/mcVis.m
+pcSystem.m users/eugene/m86a/pcSystem.m
+pcTab.m users/eugene/m86a/pcTab.m
+re.m users/eugene/m86a/re.m
+run.m users/eugene/m86a/run.m
+sk86.m users/eugene/m86a/sk86.m
+coDefs.m users/eugene/m86a/coDefs.m
+inCmd.m users/eugene/m86a/inCmd.m
+inSym.m users/eugene/m86a/inSym.m
+coErrors.m users/eugene/m86a/coErrors.m
+coSym.m users/eugene/m86a/coSym.m
+
+[users/eugene/msex]
+ttyWindows.d users/eugene/msex/ttyWindows.d
+ttyWindows.m users/eugene/msex/ttyWindows.m
+
+[users/eugene/ns]
+nsSym.d users/eugene/ns/nsSym.d
+nsCmd.d users/eugene/ns/nsCmd.d
+nsGen.d users/eugene/ns/nsGen.d
+ns_bcb.d users/eugene/ns/ns_bcb.d
+visNS.d users/eugene/ns/visNS.d
+visNS.m users/eugene/ns/visNS.m
+
+[users/eugene/pc_test]
+IO.d users/eugene/pc_test/IO.d
+IO.m users/eugene/pc_test/IO.m
+InOut.d users/eugene/pc_test/InOut.d
+InOut.m users/eugene/pc_test/InOut.m
+
+[users/eugene/ped]
+Model.d users/eugene/ped/Model.d
+Chain.d users/eugene/ped/Chain.d
+ModelPbl.d users/eugene/ped/ModelPbl.d
+ModelIO.d users/eugene/ped/ModelIO.d
+Chain.m users/eugene/ped/Chain.m
+DWS.d users/eugene/ped/DWS.d
+ModelMisc.d users/eugene/ped/ModelMisc.d
+cdsHeap.d users/eugene/ped/cdsHeap.d
+pedTools.d users/eugene/ped/pedTools.d
+Windows.d users/eugene/ped/Windows.d
+pedEditor.d users/eugene/ped/pedEditor.d
+pedTopology.d users/eugene/ped/pedTopology.d
+Layout.d users/eugene/ped/Layout.d
+pedScreen.d users/eugene/ped/pedScreen.d
+Points.d users/eugene/ped/Points.d
+cdsImp.d users/eugene/ped/cdsImp.d
+Menu.d users/eugene/ped/Menu.d
+pedMouse.d users/eugene/ped/pedMouse.d
+pedVG.d users/eugene/ped/pedVG.d
+SCRtty.d users/eugene/ped/SCRtty.d
+Model.m users/eugene/ped/Model.m
+ModelFS.d users/eugene/ped/ModelFS.d
+ModelFS.m users/eugene/ped/ModelFS.m
+ModelIO.m users/eugene/ped/ModelIO.m
+ModelMisc.m users/eugene/ped/ModelMisc.m
+ModelPbl.m users/eugene/ped/ModelPbl.m
+VF.d users/eugene/ped/VF.d
+VF.m users/eugene/ped/VF.m
+VG.d users/eugene/ped/VG.d
+VG.m users/eugene/ped/VG.m
+cdsHeap.m users/eugene/ped/cdsHeap.m
+cdsSeq.d users/eugene/ped/cdsSeq.d
+pedChipType.d users/eugene/ped/pedChipType.d
+pedChipType.m users/eugene/ped/pedChipType.m
+pedChips.d users/eugene/ped/pedChips.d
+pedEdit.d users/eugene/ped/pedEdit.d
+pedMacro.d users/eugene/ped/pedMacro.d
+
+[users/eugene/soft]
+Gtek.d users/eugene/soft/Gtek.d
+cpm.m users/eugene/soft/cpm.m
+
+[users/filippov/adds]
+LPlx800.m users/filippov/adds/LPlx800.m
+LPp1351.m users/filippov/adds/LPp1351.m
+Gtek.d users/filippov/adds/Gtek.d
+rtflx.m users/filippov/adds/rtflx.m
+
+[users/int]
+intRAM.d users/int/intRAM.d
+intConsol.d users/int/intConsol.d
+intMemory.d users/int/intMemory.d
+intRAM.m users/int/intRAM.m
+
+[users/leo/3d3]
+CGA88.d users/leo/3d3/CGA88.d
+CGA88.m users/leo/3d3/CGA88.m
+Foto.d users/leo/3d3/Foto.d
+LZW12.d users/leo/3d3/LZW12.d
+Foto.m users/leo/3d3/Foto.m
+LZW12.m users/leo/3d3/LZW12.m
+Vectors.d users/leo/3d3/Vectors.d
+Vectors.m users/leo/3d3/Vectors.m
+def31dg.d users/leo/3d3/def31dg.d
+gc11.m users/leo/3d3/gc11.m
+gcVideo.d users/leo/3d3/gcVideo.d
+gcVideo.m users/leo/3d3/gcVideo.m
+def31dg.m users/leo/3d3/def31dg.m
+
+[users/leo/fed]
+fedBase.d users/leo/fed/fedBase.d
+fedBase.m users/leo/fed/fedBase.m
+fedFont.d users/leo/fed/fedFont.d
+fedFont.m users/leo/fed/fedFont.m
+fedImage.d users/leo/fed/fedImage.d
+fedImage.m users/leo/fed/fedImage.m
+fedMenus.d users/leo/fed/fedMenus.d
+fedMenus.m users/leo/fed/fedMenus.m
+fedScreen.d users/leo/fed/fedScreen.d
+fedScreen.m users/leo/fed/fedScreen.m
+
+[users/leo/game]
+GameBoard.d users/leo/game/GameBoard.d
+LabtamVDU.d users/leo/game/LabtamVDU.d
+LabtamVDU.m users/leo/game/LabtamVDU.m
+chessBoard.d users/leo/game/chessBoard.d
+chess.m users/leo/game/chess.m
+videoGames.d users/leo/game/videoGames.d
+chessBoard.m users/leo/game/chessBoard.m
+Random.d users/leo/game/Random.d
+videoGames.m users/leo/game/videoGames.m
+
+[users/leo/pwb]
+pwbWorld.d users/leo/pwb/pwbWorld.d
+pwb.m users/leo/pwb/pwb.m
+pwbWorld.m users/leo/pwb/pwbWorld.m
+
+[users/math]
+Complex.d users/math/Complex.d
+Complex.m users/math/Complex.m
+Poly.d users/math/Poly.d
+RealMath.d users/math/RealMath.d
+
+[users/misc/box]
+teED.d users/misc/box/teED.d
+teModel.d users/misc/box/teModel.d
+teMS.d users/misc/box/teMS.d
+teED.m users/misc/box/teED.m
+teMN.d users/misc/box/teMN.d
+teMN.m users/misc/box/teMN.m
+teMS.m users/misc/box/teMS.m
+tile.d users/misc/box/tile.d
+teModel.m users/misc/box/teModel.m
+tile.m users/misc/box/tile.m
+
+[usr/util]
+kcScreens.d usr/util/kcScreens.d
+kc.m usr/util/kc.m
+kcScreens.m usr/util/kcScreens.m
+remind.m usr/util/remind.m
+setkb.m usr/util/setkb.m
+sort.m usr/util/sort.m
+

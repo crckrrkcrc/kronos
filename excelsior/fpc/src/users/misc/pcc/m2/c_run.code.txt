@@ -1,0 +1,6 @@
+c_run.CODE.DROP.6178747895	mcd . drop
+c_run.CODE.DeRef.2d8f14b408	mcd . lsw0
+c_run.CODE.LGA00.27e541251e	mcd . lga 00
+c_run.CODE.LLA00.3987054629	mcd . lla 00
+c_run.CODE.lla03.e22dff280f	mcd . lla 03
+c_run.CODE.getm.30891d1675	mcd . getm

@@ -1,0 +1,88 @@
+/sys/os/
+osFiles.m
+osFiles.d
+osFileSystem.m
+osFileSystem.d
+/sys/os/
+osFileSystem.d
+osFileSystem.m
+osFiles.d
+osFiles.m
+/sys/os/
+osFileSystem.d
+osFileSystem.m
+osFiles.d
+osFiles.m
+/sys/os/osFiles.m
+/sys/os/
+osFiles.m
+/sys/os/
+osFiles.m
+osFiles.d
+osFileSystem.m
+osFileSystem.d
+--rwxr-x---  1      8,339  Mar  1 92  21:30.16  i5083    /sys/os/osFiles.m
+  8,339 bytes in 1 file on /sys/os/
+
+--rwxr-x---  1 su    root       8,339  Mar  1 92  21:30.16   /sys/os/osFiles.m
+  8,339 bytes in 1 file on /sys/os/
+
+--rwxr-x---  1      4,208  Feb 25 92  18:50.22   /sys/os/osFiles.d
+--rwxr-x---  1      8,339  Mar  1 92  21:30.16   /sys/os/osFiles.m
+--rwxr-x---  1      5,865  Mar  6 92  23:56.56   /sys/os/osFileSystem.d
+--rwxr-x---  1    108,665  Feb 11 101   0:05.34   /sys/os/osFileSystem.m
+127,077 bytes in 4 files on /sys/os/
+
+--rwxr-x---  1      8,339  Mar  1 92  21:30.16   /sys/os/osFiles.m
+  8,339 bytes in 1 file on /sys/os/
+
+/sys/
+util/
+test/
+pure/
+os/
+net/
+lib/
+graph/
+drvws/
+drv_sem/
+drv_leo/
+drvVM/
+drv6/
+drv5/
+drv2/
+drv/
+def/
+cool/
+api/
+--rwxr-x---  1    108,665  Feb 11 101   0:05.34   /sys/os/osFileSystem.m
+--rwxr-x---  1      5,865  Mar  6 92  23:56.56   /sys/os/osFileSystem.d
+--rwxr-x---  1      8,339  Mar  1 92  21:30.16   /sys/os/osFiles.m
+--rwxr-x---  1      4,208  Feb 25 92  18:50.22   /sys/os/osFiles.d
+127,077 bytes in 4 files on /sys/os/
+
+/
+apps/
+arch/
+bin/
+def/
+dev/
+doc/
+etc/
+fnt/
+host-exchange/
+ipr/
+lib/
+mnt/
+mnt1/
+mnt2/
+mnt3/
+ref/
+sym/
+sys/
+tmp/
+usr/
+usr1/
+profile.@
+/sys/
+os/

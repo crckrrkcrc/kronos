@@ -1,0 +1,3 @@
+Time.CODE.get_code.23a21feb20	pushf cli mov ah , 02h int 1Ah mov rt_sec , dh mov rt_min , cl mov rt_hor , ch mov ah , 04h int 1Ah mov rt_date , dl mov rt_month , dh mov rt_year , cl popf
+Time.CODE.bcb_integer.21ce7f0ec3	pop ax mov ah , 0 mov bx , ax shr ax , 1 shr ax , 1 shr ax , 1 shr ax , 1 mov cx , 10 mul cx and bx , 0Fh add ax , bx
+Time.CODE.get_ticker.8bda324f90	mov ah , 00 int 1Ah mov ax , dx mov dx , cx

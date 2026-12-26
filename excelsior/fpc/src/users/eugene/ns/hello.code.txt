@@ -1,0 +1,5 @@
+cold_lab.CODE.wait.7f0cf99230	copt li0 swap 094h 02h jbsc 07h drop
+cold_lab.CODE.QUIT.8577da2ea5	quit
+cold_lab.CODE.OUT.3bb4221452	93h
+cold_lab.CODE.start.269fec4cd0	1 1 85h
+cold_lab.CODE.di.a35f36f5d4	mCodeMnem . li0 mCodeMnem . setm

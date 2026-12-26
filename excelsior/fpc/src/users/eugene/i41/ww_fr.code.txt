@@ -1,0 +1,4 @@
+ww_fr.CODE.SETM.f6f1f148ad	mcd . setm
+ww_fr.CODE.GETM.30891d1675	mcd . getm
+ww_fr.CODE.inp.c9a459984f	92h
+ww_fr.CODE.out.3bb4221452	93h

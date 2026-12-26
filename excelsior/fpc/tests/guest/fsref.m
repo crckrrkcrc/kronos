@@ -1,0 +1,156 @@
+MODULE fsref;
+IMPORT SYSTEM;
+IMPORT fs: osFiles;
+IMPORT io: StdIO;
+(* Enabled only in the VM harness copy with a disposable xd3. *)
+CONST formatTest=FALSE;
+VAR d,f,g,x,y: fs.FILE;
+    n,v,base: INTEGER;
+    b: ARRAY [0..31] OF CHAR;
+PROCEDURE record(value: INTEGER);
+BEGIN io.print("FREF %d\n",value) END record;
+PROCEDURE handles;
+  VAR key: fs.FHANDLE; a,h: fs.FILE;
+  PROCEDURE sample(code: INTEGER);
+  BEGIN io.print("HREF %d\n",code) END sample;
+BEGIN
+  ASSERT(fs.create(d,a,0,{})=0);
+  ASSERT(fs.link(d,a,"bykey",FALSE)=0);
+  fs.getfhandle(a,key);
+  sample(fs.openfh(h,key));
+  ASSERT(h=a);
+  ASSERT(fs.reopen(a)=0);
+  ASSERT(fs.close(a)=0);
+  ASSERT(fs.close(h)=0);
+  ASSERT(fs.close(a)=0);
+  sample(fs.openfh(a,key));
+  fs.getattr(a,fs.a_links,v); sample(v);
+  ASSERT(fs.unlink(d,"bykey")=0);
+  sample(fs.openfh(h,key));
+  ASSERT(h=a);
+  fs.getattr(h,fs.a_links,v); sample(v);
+  ASSERT(fs.close(h)=0);
+  ASSERT(fs.close(a)=0);
+  key.fsys:="BAD";
+  sample(fs.openfh(h,key))
+END handles;
+PROCEDURE newfs;
+  VAR bad: DYNARR OF INTEGER; tmp,dev,h: fs.FILE; lab: ARRAY [0..31] OF CHAR;
+BEGIN
+  ASSERT(fs.open(fs.root(),tmp,"dev",{})=0);
+  ASSERT(fs.open(tmp,dev,"xd3",{})=0);
+  ASSERT(fs.close(tmp)=0);
+  ASSERT(fs.make_fs(dev,"EXC","TEST",bad)=0);
+  ASSERT(fs.mount(d,"nested",dev,"EXC","",lab,TRUE)=0);
+  ASSERT(fs.close(dev)=0);
+  ASSERT(fs.open(d,h,"nested",{})=0);
+  ASSERT(fs.du(h,n,v)=0);
+  io.print("NEWFS %s %d %d\n",lab,n,v);
+  ASSERT(fs.close(h)=0);
+  ASSERT(fs.unmount(d,"nested",0)=0)
+END newfs;
+PROCEDURE mounts;
+  VAR key: fs.FHANDLE; dev,h,up,tmp: fs.FILE; lab: ARRAY [0..31] OF CHAR;
+  PROCEDURE sample(code: INTEGER);
+  BEGIN io.print("MREF %d\n",code) END sample;
+BEGIN
+  ASSERT(fs.make_dir(h,d)=0);
+  ASSERT(fs.link(d,h,"nested",FALSE)=0);
+  (* opendev in the archive returns NIL. Use the device node. *)
+  ASSERT(fs.open(fs.root(),tmp,"dev",{})=0);
+  sample(fs.open(tmp,dev,"xd3",{}));
+  ASSERT(fs.close(tmp)=0);
+  sample(fs.mount(d,"nested",dev,"EXC","",lab,TRUE));
+  fs.getfhandle(h,key);
+  ASSERT(fs.close(h)=0);
+  sample(fs.mount(d,"nested",dev,"EXC","",lab,TRUE));
+  sample(fs.unmount(d,"nested",0));
+  ASSERT(fs.close(dev)=0);
+  ASSERT(fs.openfh(tmp,key)=0);
+  fs.getattr(tmp,fs.a_inode,n);
+  ASSERT(n=0);
+  ASSERT(fs.close(tmp)=0);
+  sample(fs.open(d,h,"nested",{}));
+  sample(fs.open(h,up,"..",{}));
+  fs.getattr(up,fs.a_inode,n); fs.getattr(d,fs.a_inode,v);
+  ASSERT(n=v);
+  ASSERT(fs.close(up)=0);
+  sample(fs.create(h,tmp,0,{}));
+  sample(fs.unmount(d,"nested",0));
+  ASSERT(fs.close(h)=0);
+  sample(fs.unmount(d,"nested",0));
+  IF formatTest THEN newfs END;
+  ASSERT(fs.unlink(d,"nested")=0)
+END mounts;
+PROCEDURE slots;
+  VAR a: SYSTEM.ADDRESS; sz: INTEGER;
+      t: POINTER TO ARRAY [0..63] OF fs.dnode;
+BEGIN
+  ASSERT(fs.read_dir(x,a,sz)=0);
+  t:=a;
+  io.print("DREF %d %d %d %d %d\n",sz,ORD(t^[3].name[0]),
+           ORD(t^[3].name[31]),INTEGER(t^[3].kind),ORD(t^[4].name[0]))
+END slots;
+BEGIN
+  record(fs.copy_fname(b,".."));
+  record(fs.copy_fname(b,"bad/name"));
+  record(fs.open(fs.root(),d,"usr1",{}));
+  record(fs.create(d,f,0,{}));
+  b:="___Kronos"; n:=6;
+  record(fs.write(f,4094,SYSTEM.ADR(b),3,n));
+  record(n);
+  fs.getattr(f,fs.a_eof,v); record(v);
+  record(fs.link(d,f,"probe",FALSE));
+  record(fs.flush(f));
+  record(fs.extend(f,12288));
+  record(fs.cut(f,4100));
+  fs.getattr(f,fs.a_eof,v); record(v);
+  record(fs.close(f));
+  record(fs.open(d,f,"probe",{}));
+  n:=10;
+  record(fs.read(f,4090,SYSTEM.ADR(b),1,n));
+  record(n); record(ORD(b[5])); record(ORD(b[10]));
+  record(fs.close(f));
+  record(fs.unlink(d,"probe"));
+  ASSERT(fs.du(d,n,base)=0);
+  ASSERT(fs.create(d,f,0,{})=0);
+  record(fs.link(d,f,"inode1",FALSE));
+  record(fs.open(d,g,"inode1",{}));
+  b:="A"; n:=1;
+  record(fs.write(f,0,SYSTEM.ADR(b),0,n));
+  fs.getattr(g,fs.a_eof,v); record(v);
+  record(fs.unlink(d,"inode1"));
+  fs.getattr(g,fs.a_links,v); record(v);
+  record(fs.close(f));
+  ASSERT(fs.du(d,n,v)=0); record(v-base);
+  b:="B"; n:=1;
+  record(fs.read(g,0,SYSTEM.ADR(b),0,n)); record(ORD(b[0]));
+  record(fs.close(g));
+  ASSERT(fs.du(d,n,v)=0); record(v-base);
+  ASSERT(fs.make_dir(x,d)=0);
+  ASSERT(fs.link(d,x,"testdir",FALSE)=0);
+  ASSERT(fs.create(x,f,0,{})=0);
+  ASSERT(fs.create(x,g,0,{})=0);
+  ASSERT(fs.link(x,f,"a",FALSE)=0);
+  ASSERT(fs.link(x,f,"b",TRUE)=0); slots;
+  ASSERT(fs.unlink(x,"a")=0); slots;
+  ASSERT(fs.link(x,g,"A?",FALSE)=0); slots;
+  ASSERT(fs.link(x,g,"b",FALSE)=0);
+  fs.getattr(f,fs.a_links,n); fs.getattr(g,fs.a_links,v);
+  io.print("LREF %d %d\n",n,v);
+  ASSERT(fs.close(f)=0); ASSERT(fs.close(g)=0);
+  ASSERT(fs.unlink(x,"b")=0); ASSERT(fs.unlink(x,"A?")=0);
+  ASSERT(fs.make_dir(y,d)=0);
+  ASSERT(fs.link(d,y,"child",FALSE)=0); ASSERT(fs.close(y)=0);
+  ASSERT(fs.move_dir(d,"child",x,"moved",TRUE)=0);
+  ASSERT(fs.open(x,y,"moved",{})=0);
+  ASSERT(fs.open(y,f,"..",{})=0);
+  fs.getattr(x,fs.a_inode,n); fs.getattr(f,fs.a_inode,v);
+  ASSERT(n=v);
+  ASSERT(fs.close(f)=0); ASSERT(fs.close(y)=0);
+  ASSERT(fs.unlink(x,"moved")=0);
+  ASSERT(fs.close(x)=0); ASSERT(fs.unlink(d,"testdir")=0);
+  handles; mounts;
+  record(fs.close(d));
+  io.print("FREF done\n")
+END fsref.

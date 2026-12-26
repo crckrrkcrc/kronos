@@ -1,0 +1,3 @@
+DEFINITION MODULE Random;
+PROCEDURE Rand(): INTEGER;
+END Random.

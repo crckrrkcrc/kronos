@@ -1,0 +1,13 @@
+runtime
+platform
+src/sys/def
+src/sys/pure
+src/sys/lib
+src/sys/os
+src/sys/api
+src/sys/drvvm
+src/sys/util/major
+src/sys/util/mx
+src/sys/util/ex
+src/sys/graph
+src/sys/net
