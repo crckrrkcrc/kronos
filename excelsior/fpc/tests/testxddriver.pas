@@ -1,6 +1,6 @@
 program TestXDDriver;
 {$mode objfpc}{$H+}
-uses SysUtils, ExXDDriver, ExFileSystem, ExFiles, ExBIO, ExDefErrors, ExUsers;
+uses Classes, SysUtils, ExXDDriver, ExFileSystem, ExFiles, ExBIO, ExDefErrors, ExUsers;
 
 procedure Check(OK: Boolean; const Msg: string);
 begin
@@ -29,6 +29,11 @@ begin
   Check((XDNumber('xd8')=-1) and (XDNumber('xd00')=-1),'unit limits');
   Disk := TXDFileSystem.Create(ParamStr(1));
   V := Disk;
+  { A failed optional image must not reserve the device or leave a partial disk. }
+  try
+    Disk.AddDevice('xd7',ParamStr(3),'',True);
+    Check(False,'missing medium accepted');
+  except on EFOpenError do ; end;
   Disk.AddDevice('xd7',ParamStr(2),ParamStr(3),True);
   Disk.AddDevice('xd0',ParamStr(2),'',True);
   Disk.AddDevice('xd3',ParamStr(1),'');

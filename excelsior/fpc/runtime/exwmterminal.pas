@@ -1,32 +1,29 @@
 unit ExWMTerminal;
 {$mode objfpc}{$H+}
 interface
-uses Termio, ExLoader, ExStdIO;
+uses ExTerminal, ExLoader, ExStdIO;
 
 function EditorChar(IO: TExStdIO): Integer;
 
 type
   TWMTerminal = record
     Active: Boolean;
-    Old: Termios;
+    Old: TTerminalState;
   end;
 procedure EnterEditor(T: TExTask; out State: TWMTerminal);
 procedure LeaveEditor(T: TExTask; const State: TWMTerminal);
 
 implementation
-uses BaseUnix, SysUtils, ExTerminal, ExFsWalk;
+uses {$ifndef ultibo}BaseUnix, Termio,{$endif} SysUtils, ExFsWalk;
 
 function EditorChar(IO: TExStdIO): Integer;
 var B: array[0..0] of Byte;
-    FD: TPollFD;
     S: UTF8String;
     Encoded: RawByteString;
     I,Count: Integer;
   function NextByte: Boolean;
   begin
-    FD:=Default(TPollFD);
-    FD.fd:=StdInputHandle; FD.events:=POLLIN;
-    Result:=(fpPoll(@FD,1,35)>0) and (FD.revents and POLLIN<>0) and (IO.Read(B)=1)
+    Result:=InputReady(35) and (IO.Read(B)=1)
   end;
 begin
   repeat
@@ -66,23 +63,31 @@ begin
 end;
 
 procedure EnterEditor(T: TExTask; out State: TWMTerminal);
-var Mode: Termios;
+{$ifndef ultibo}var Mode: Termios;{$endif}
 begin
   State.Active:=not T.Background and (T.IO.Input<>nil) and T.IO.Input.IsTty
     and TerminalHandle(StdInputHandle);
   if not State.Active then Exit;
+  {$ifdef ultibo}
+  BeginKeyInput(State.Old);
+  {$else}
   if TCGetAttr(StdInputHandle,State.Old)<>0 then RaiseLastOSError;
   Mode:=State.Old;
   Mode.c_lflag:=Mode.c_lflag and not (ICANON or ISIG or ECHO or ECHONL or IEXTEN);
   Mode.c_iflag:=Mode.c_iflag and not (ICRNL or IXON or IXOFF);
   Mode.c_cc[VMIN]:=1; Mode.c_cc[VTIME]:=0;
   if TCSetAttr(StdInputHandle,TCSANOW,Mode)<>0 then RaiseLastOSError
+  {$endif}
 end;
 
 procedure LeaveEditor(T: TExTask; const State: TWMTerminal);
 begin
   if not State.Active then Exit;
+  {$ifdef ultibo}
+  EndKeyInput(State.Old);
+  {$else}
   if TCSetAttr(StdInputHandle,TCSANOW,State.Old)<>0 then RaiseLastOSError;
+  {$endif}
   T.IO.WriteLn(#27'[0m'#27'[?1l')
 end;
 end.

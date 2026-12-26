@@ -123,22 +123,27 @@ begin
     if FDevices[I].Name = Name then raise EXDError.Create('duplicate device: '+Name);
   I := Length(FDevices);
   SetLength(FDevices,I+1);
-  FDevices[I].Name := Name;
-  FDevices[I].SaveAs := SaveAs;
-  if Raw then
-  begin
-    Kind:=mkXD;
-    if RawDiskNumber(Name)>=0 then
-      case Copy(Name,1,2) of
-        'fd': Kind:=mkFloppy;
-        'dk','do': Kind:=mkDisk
-      end;
-    FDevices[I].LockKey:=TInterfacedObject.Create;
-    FDevices[I].Driver.Define(RawDiskNumber(Name),Image,SaveAs<>'',Kind);
-    Exit;
+  try
+    FDevices[I].Name := Name;
+    FDevices[I].SaveAs := SaveAs;
+    if Raw then
+    begin
+      Kind:=mkXD;
+      if RawDiskNumber(Name)>=0 then
+        case Copy(Name,1,2) of
+          'fd': Kind:=mkFloppy;
+          'dk','do': Kind:=mkDisk
+        end;
+      FDevices[I].LockKey:=TInterfacedObject.Create;
+      FDevices[I].Driver.Define(RawDiskNumber(Name),Image,SaveAs<>'',Kind);
+      Exit;
+    end;
+    FDevices[I].Disk := TExcVolume.Create(Image);
+    FDevices[I].Ref := FDevices[I].Disk;
+  except
+    SetLength(FDevices,I);
+    raise;
   end;
-  FDevices[I].Disk := TExcVolume.Create(Image);
-  FDevices[I].Ref := FDevices[I].Disk;
 end;
 
 function TExcVolume.DoIO(const Name: string; var R: TXDRequest; var Bytes: array of Byte;
@@ -485,6 +490,26 @@ begin
   except
     on EXDError do Result := K_io_error;
   end;
+end;
+
+function TExcVolume.InodeUsage(out Available,Total: Cardinal): Cardinal;
+var I,Bits: Cardinal;
+begin
+  if FDisk.FFat<>nil then Exit(K_unsuitable);
+  Total := FDisk.InodeCount;
+  Available := 0;
+  try
+    for I := 0 to CeilDiv(Total,32)-1 do begin
+      FDisk.cached_read(FDisk.FInodeMap+Int64(I)*4,Bits,4);
+      Bits := LEtoN(Bits);
+      if (I=Total div 32) and (Total mod 32<>0) then
+        Bits := Bits and ((Cardinal(1) shl (Total mod 32))-1);
+      Inc(Available,PopCnt(Bits));
+    end;
+    Result := K_ok
+  except
+    on EXDError do Result := K_io_error;
+  end
 end;
 
 function TExcVolume.Writable: Boolean;

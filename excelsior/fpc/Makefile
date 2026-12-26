@@ -424,12 +424,31 @@ RPI_FPC ?= ppcrossarm
 RPI_FLAGS ?=
 RPI_BOARD ?= RPIA
 RPI_DIR = build/rpi1/$(RPI_BOARD)
+ifeq ($(filter -dEX_RPI_UART,$(RPI_FLAGS)),)
+RPI_CAD = -dEX_RPI_CAD -dEX_AOT -dEX_STATIC_UNITS -dEX_HOSTED_APPS -Fi. -Fu. \
+          -Fu../../../apps -Fu../../../src/users/leo/game $(addprefix -Fu../../../,$(shell find src -type d)) -Fu../../../tests
+endif
 RPI_CORE = $(addprefix -Fu../../../,$(CORE_DIRS)) $(addprefix -Fi../../../,$(CORE_DIRS))
 
-.PHONY: rpi1 rpi1-gui run-rpi1-uart test-rpi1
+.PHONY: rpi1 rpi1-gui run-rpi1-uart test-rpi1 test-rpi1-apps
+test-rpi1-apps:
+	$(PYTHON) tests/testrpiapps.py
+	mkdir -p build/rpi1/host
+	$(FPC) $(FLAGS) -Fiapps -FUbuild/rpi1/host -FEbuild/rpi1/host tests/testrpiarchive.pas
+	$(PYTHON) tests/testrpiarchive.py build/rpi1/host/testrpiarchive
+	$(PYTHON) -c 'from pathlib import Path; import sys; sys.path.insert(0,"tools"); import rpi_extra; rpi_extra.build(Path("build/rpi1/host"))'
+	$(FPC) $(FLAGS) -Fibuild/rpi1/host -FUbuild/rpi1/host -FEbuild/rpi1/host tests/testrpiextra.pas
+	$(PYTHON) tests/test_rpi_extra.py build/rpi1/host/testrpiextra
+	$(FPC) $(FLAGS) -FUbuild/rpi1/host -FEbuild/rpi1/host tests/testrpilrk.pas
+	$(PYTHON) tests/testrpilrk.py build/rpi1/host/testrpilrk
+
 rpi1:
 	mkdir -p $(RPI_DIR)
-	cd $(RPI_DIR) && $(RPI_FPC) -B -Sc -Tultibo -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi- -Wp$(RPI_BOARD) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
+ifdef RPI_CAD
+	$(PYTHON) tools/rpi_cad.py $(RPI_DIR)
+	$(PYTHON) tools/rpi_resources.py $(RPI_DIR)
+endif
+	cd $(RPI_DIR) && $(RPI_FPC) -B -Sc -Tultibo -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi- -Wp$(RPI_BOARD) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CAD) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
 
 rpi1-gui:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA

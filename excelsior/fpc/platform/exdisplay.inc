@@ -1,6 +1,44 @@
 var
   Display: TWindowHandle;
   Pending: ShortString;
+  DefaultInk,DefaultPaper: LongWord;
+
+procedure InstallConsoleFont;
+const
+  Header: TFontHeader = (Width:8;Height:16;Count:256;Mode:FONT_MODE_PIXEL;
+    Flags:FONT_FLAG_NONE;Mask:0;CodePage:0;Name:('Excelsior8x16');
+    Description:('Ultibo ASCII and Kronos KOI8-R'));
+var Source: ICell; Face: TFontCell;
+    Base,Loaded: TFontHandle;
+    Cells: TFontData8x16;
+    C,X,Y: Integer;
+begin
+  Base:=ConsoleWindowGetFont(Display);
+  if (Base=INVALID_HANDLE_VALUE) or (FontGetWidth(Base)<>8) or
+     (FontGetHeight(Base)<>16) or (PFontEntry(Base)^.FontMode<>FONT_MODE_PIXEL) or
+     (PFontEntry(Base)^.CharCount<256) then
+    raise EInOutError.Create('Expected an 8x16 console font');
+  { Keep the boot font for ASCII and use the same KOI8-R font as the
+    Excelsior graphics programs. Ink has its origin at the bottom left. }
+  Move(PFontEntry(Base)^.CharData^,Cells,SizeOf(Cells));
+  Source:=ExFonts.DefaultFont;
+  Face:=FontOf(Source);
+  for C:=$C0 to $FF do begin
+    FillChar(Cells.Data[C],16,0);
+    for Y:=0 to 13 do
+      for X:=0 to 5 do
+        if Face.Ink(C,X,Y) then Cells.Data[C,14-Y]:=Cells.Data[C,14-Y] or (1 shl (6-X))
+  end;
+  { The archived font has box drawing characters in the two Yo slots. }
+  Cells.Data[$A3]:=Cells.Data[$C5]; Cells.Data[$A3,3]:=$28;
+  Cells.Data[$B3]:=Cells.Data[$E5]; Cells.Data[$B3,1]:=$28;
+  Loaded:=FontLoad(@Header,@Cells,SizeOf(Cells));
+  if Loaded=INVALID_HANDLE_VALUE then raise EInOutError.Create('Cannot load console font');
+  if ConsoleWindowSetFont(Display,Loaded)<>ERROR_SUCCESS then begin
+    FontUnload(Loaded);
+    raise EInOutError.Create('Cannot select console font')
+  end
+end;
 
 procedure OpenTerminal;
 begin
@@ -9,6 +47,9 @@ begin
     raise EInOutError.Create('Cannot open framebuffer console');
   if not ConsoleWindowRedirectOutput(Display) then
     raise EInOutError.Create('Cannot redirect console output');
+  InstallConsoleFont;
+  DefaultInk := ConsoleWindowGetForecolor(Display);
+  DefaultPaper := ConsoleWindowGetBackcolor(Display);
   ConsoleWindowCursorOn(Display);
   ExRpiMouse.InitMouse;
 end;
@@ -91,8 +132,29 @@ begin
   until False;
 end;
 
-{ Echo can split one UTF-8 character across several writes. }
-var Continuations: Byte;
+{$I exdisplayansi.inc}
+
+{ Echo can split one UTF-8 character across several writes. All Russian
+  letters fit in two bytes. Other non-ASCII characters occupy one cell. }
+var Continuations,Lead: Byte;
+
+function DisplayChar(First,Last: Byte): Byte;
+const
+  Upper: array[0..31] of Byte = (
+    $E1,$E2,$F7,$E7,$E4,$E5,$F6,$FA,$E9,$EA,$EB,$EC,$ED,$EE,$EF,$F0,
+    $F2,$F3,$F4,$F5,$E6,$E8,$E3,$FE,$FB,$FD,$FF,$F9,$F8,$FC,$E0,$F1);
+var Code: Integer;
+begin
+  Code:=((First and $1F) shl 6) or (Last and $3F);
+  case Code of
+    $0401: Result:=$B3;
+    $0451: Result:=$A3;
+    $0410..$044F: begin
+      Result:=Upper[(Code-$0410) mod 32];
+      if Code>=$0430 then Dec(Result,32)
+    end
+  else Result:=Ord('?') end
+end;
 
 procedure DisplayByte(C: Byte);
 var X,Y: LongWord;
@@ -100,17 +162,20 @@ begin
   if (Continuations>0) and (C in [$80..$BF]) then
   begin
     Dec(Continuations);
-    Exit;
-  end;
-  Continuations := 0;
-  if C >= $80 then
-  begin
-    case C of
-      $C2..$DF: Continuations := 1;
-      $E0..$EF: Continuations := 2;
-      $F0..$F4: Continuations := 3;
+    if Continuations<>0 then Exit;
+    if Lead<$E0 then C:=DisplayChar(Lead,C) else C:=Ord('?')
+  end else begin
+    Continuations := 0;
+    if ConsumeEscape(C) then Exit;
+    if C>=$80 then begin
+      Lead:=C;
+      case C of
+        $C2..$DF: Continuations := 1;
+        $E0..$EF: Continuations := 2;
+        $F0..$F4: Continuations := 3;
+      else C:=Ord('?') end;
+      if Continuations>0 then Exit
     end;
-    C := Ord('?');
   end;
   case C of
     8:
@@ -120,7 +185,11 @@ begin
         else if Y>1 then ConsoleWindowSetXY(Display,ConsoleWindowGetCols(Display),Y-1);
       end;
     9: repeat ConsoleWindowWriteChr(Display,' ') until (ConsoleWindowGetX(Display)-1) mod 8=0;
-    10,32..127: ConsoleWindowWriteChr(Display,AnsiChar(C));
+    10,32..255:
+      if NoWrap and (C>=32) and (ConsoleWindowGetX(Display)=ConsoleWindowGetCols(Display)) then
+        ConsoleWindowWriteChrEx(Display,AnsiChar(C),ConsoleWindowGetX(Display),
+          ConsoleWindowGetY(Display),ConsoleWindowGetForecolor(Display),ConsoleWindowGetBackcolor(Display))
+      else ConsoleWindowWriteChr(Display,AnsiChar(C));
     13: ConsoleWindowSetXY(Display,1,ConsoleWindowGetY(Display));
   end;
 end;

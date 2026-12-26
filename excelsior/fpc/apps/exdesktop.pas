@@ -1,8 +1,15 @@
-program ExDesktop;
 {$mode objfpc}{$H+}{$B-}
-uses SysUtils, Math, ExValues, ExScreen, ExBMG, ExFonts, ExPmWM, ExSDLGraph;
+{$ifdef ultibo}
+unit ExDesktop;
+interface
+procedure ShowDesktop;
+implementation
+{$else}
+program ExDesktop;
+{$endif}
+uses SysUtils, Math, ExValues, ExScreen, ExBMG, ExFonts, ExPmWM, {$ifdef ultibo}ExRpiGraph{$else}ExSDLGraph{$endif};
 
-var Screen: TGraphScreen; D: TDesktop; Host: TSDLGraph;
+var Screen: TGraphScreen; D: TDesktop; Host: {$ifdef ultibo}TRpiGraph{$else}TSDLGraph{$endif};
     Win,Font: ICell;
 
 procedure Draw;
@@ -31,6 +38,7 @@ begin
   Host.Present;
 end;
 
+{$ifndef ultibo}
 procedure Click(X,Y: Integer; Down: Boolean);
 var I: Integer;
 begin
@@ -42,6 +50,7 @@ begin
   raise Exception.Create('SDL mouse timeout');
 end;
 
+{$endif}
 procedure Run;
 begin
   Win:=Scalar('pmWnd.WINDOW'); Font:=DefaultFont;
@@ -53,6 +62,7 @@ begin
   D.WMCall('print',[Win,Num(1),Font],'CHANGE COLOR');
   D.Call('open',[Win]); Draw;
   D.Cursor.Toggle(True); Host.Present;
+  {$ifndef ultibo}
   if ParamStr(1)='--smoke' then begin
     Click(110,298,True);
     if not D.WMCall('pressed',[Win,Num(1)]).V.Truth then raise Exception.Create('Button state');
@@ -75,12 +85,16 @@ begin
     if not Win.V.Deref.V.Field('closed').V.Truth then raise Exception.Create('Close');
     WriteLn('SDL mouse, button, menu, move, resize notification and close OK');
   end else
+  {$endif}
     while not Host.Quit and not Win.V.Deref.V.Field('closed').V.Truth do
-      if Host.Pump(30) then Step else Host.Present;
+      if Host.Pump(30) then Step{$ifndef ultibo} else Host.Present{$endif};
   D.Cursor.Toggle(False);
   D.WMCall('dispose',[Win]);
 end;
 
+{$ifdef ultibo}
+procedure ShowDesktop;
+{$endif}
 begin
   {$ifdef Darwin}
   SetExceptionMask([exInvalidOp,exDenormalized,exZeroDivide,exOverflow,exUnderflow,exPrecision]);
@@ -89,8 +103,9 @@ begin
   try
     D:=TDesktop.Create(Screen);
     try
-      Host:=TSDLGraph.Create(D);
+      Host:={$ifdef ultibo}TRpiGraph.CreateDesktop(D){$else}TSDLGraph.Create(D){$endif};
       try Run finally Host.Free end;
     finally D.Free end;
   finally Screen.Free end;
+{$ifdef ultibo}end;{$endif}
 end.

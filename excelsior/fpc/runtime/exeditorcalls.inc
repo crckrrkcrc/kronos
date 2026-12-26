@@ -172,9 +172,14 @@
   var N,W,X,Y,Keys,Op,Last: Integer;
       Pressed: Cardinal;
       Info: TPointerState;
+      {$ifdef EX_RPI_CAD}GraphTimeout: Boolean;{$endif}
     procedure PollGraph(Timeout: Integer);
     var DX,DY,Buttons,Ch: Integer;
     begin
+      {$ifdef EX_RPI_CAD}
+      { Leave subsequent USB keys queued until Keyboard.read consumes this one. }
+      if GraphKey<>0 then Exit;
+      {$endif}
       if not Assigned(GraphPump) or (GraphBitmap=0) or (NextInit<InitCount) or (Mouse.Ready>0) then Exit;
       Buttons:=-1;
       if not GraphPump(Mem,GraphBitmap,GraphPalette,GraphCursor,Timeout,DX,DY,Buttons,Ch) then begin
@@ -207,6 +212,7 @@
     end;
   begin
     N := NativeEntry;
+    {$ifdef EX_RPI_CAD}GraphTimeout:=False;{$endif}
     case N of
       0: begin
         Mouse := TMouseQQ.Create(Task.Kernel);
@@ -222,6 +228,13 @@
       2: begin PollGraph(0); Push(PointerDevice.Ready) end;
       3: begin
         W:=Pop; PollGraph(W);
+        {$ifdef EX_RPI_CAD}
+        { Poll has already waited for USB input. Ready checks the injected
+          event without blocking and preserves device startup errors. }
+        if Assigned(GraphPump) and (GraphBitmap<>0) and (NextInit>=InitCount) then
+          GraphTimeout:=not Finished and (PointerDevice.Ready=0) and PointerDevice.Done and (GraphKey=0)
+        else
+        {$endif}
         if not Finished then PointerDevice.Wait(W);
       end;
       4: begin
@@ -242,6 +255,12 @@
     else Trap('CPD private procedure') end;
     Mem[Global(2)] := Ord((N<>0) and PointerDevice.Done);
     Mem[Global(3)] := LongInt(PointerDevice.Error);
+    {$ifdef EX_RPI_CAD}
+    if GraphTimeout then begin
+      Mem[Global(2)]:=0;
+      Mem[Global(3)]:=LongInt(K_time_out);
+    end;
+    {$endif}
     ExportState(Mem[Global(4)],PointerDevice.State);
     ReturnFrame;
   end;

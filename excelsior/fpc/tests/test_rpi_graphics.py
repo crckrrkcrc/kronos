@@ -1,0 +1,100 @@
+"""Check the Ultibo graphics adapters through native Windows QEMU."""
+
+import time
+
+from PIL import ImageChops
+
+
+def check_graphics(key, move, click, wait_for, row, boot):
+    prompt = row(boot, 1).tobytes()
+
+    def start(command, predicate):
+        for char in command:
+            key({'.': 'dot', ' ': 'spc'}.get(char, char))
+        key('ret')
+        return wait_for(predicate, command + ' frame', 125)
+
+    def back(line):
+        key('f12')
+        wait_for(lambda frame: row(frame, line).tobytes() == prompt,
+                 'prompt after F12', 15)
+
+    # Launch before any other application installs fonts. Chess must load FONT10.fnt itself.
+    def chess(frame):
+        colors = frame.crop((0, 150, 800, 450)).getcolors(16)
+        return frame.getpixel((0, 0)) == (0, 0, 0) and colors and len(colors) >= 3
+
+    start('chess.268.pas', chess)
+    back(3)
+    def xonix(frame):
+        colors = frame.crop((0, 160, 800, 440)).getcolors(4)
+        return colors and len(colors) == 2 and min(count for count, _ in colors) > 400
+
+    first = start('xonix', xonix)
+    key('right')
+    wait_for(lambda frame: xonix(frame) and ImageChops.difference(
+        first, frame).getbbox(), 'Xonix starts and moves', 15)
+    back(5)
+
+    def window(frame):
+        return frame.getpixel((0, 0)) == (0, 0, 0) and len(frame.crop((230,180,550,385)).getcolors(256) or ()) >= 4
+
+    first = start('desktop', window)
+    # Match the entire frame, including the background under the old cursor.
+    arrow = first.crop((399, 300, 413, 314))
+    arrow.putdata([rgb if rgb == (170, 0, 0) else (0, 0, 0)
+                   for rgb in arrow.getdata()])
+    if not arrow.getbbox():
+        raise AssertionError('No red desktop cursor')
+    background = first.copy()
+    # The covered outline runs across row 305. Sample the tile four periods
+    # of 12 pixels above the cursor, outside all ellipses.
+    background.paste(first.crop((399, 252, 413, 266)), (399, 300))
+    for x in range(399, 413):
+        background.putpixel((x, 305), (0, 255, 255))
+
+    def at(x):
+        expected = background.copy()
+        width = min(arrow.width, 640 - (x - 1))
+        expected.paste(arrow.crop((0, 0, width, arrow.height)), (x - 1, 300))
+        return lambda frame: ImageChops.difference(expected, frame).getbbox() is None
+
+    started = time.monotonic()
+    for _ in range(24):
+        move(8, 0, 0.02)
+    wait_for(at(592), 'desktop cursor after 24 steps', 3)
+    elapsed = time.monotonic() - started
+    if elapsed >= 3:
+        raise AssertionError(f'desktop cursor took {elapsed:.3f}s')
+    print(f'desktop cursor: 24 steps in {elapsed:.3f}s')
+
+    move(50, 0)
+    wait_for(at(633), 'clipped desktop cursor')
+    move(-233, 0)
+    wait_for(lambda frame: not ImageChops.difference(first, frame).getbbox(),
+             'restored desktop after overlapping moves')
+
+    ellipses = (320, 270, 480, 375)
+    original = background.crop(ellipses)
+    pressed = original.copy()
+    pressed.putdata([(0, 255, 0) if rgb == (0, 255, 255) else rgb
+                     for rgb in original.getdata()])
+    click(-130, -120)
+    wait_for(lambda frame: not ImageChops.difference(
+        pressed, frame.crop(ellipses)).getbbox(), 'green desktop ellipses', 30)
+    click(0, 0)
+    wait_for(lambda frame: not ImageChops.difference(
+        original, frame.crop(ellipses)).getbbox(),
+        'restored desktop ellipses', 30)
+    back(7)
+
+    def board(frame):
+        return frame.getpixel((0, 0)) == (0, 0, 0) and len(frame.crop((590,120,720,480)).getcolors(256) or ()) >= 5
+
+    first = start('ped', board)
+    key('2')
+    wait_for(lambda frame: board(frame) and ImageChops.difference(
+        first.crop((596, 220, 715, 250)), frame.crop((596, 220, 715, 250))).getbbox(),
+        'PED layer change', 15)
+    back(9)
+    print('RPi graphics: Xonix, desktop, chess, PED, input and F12 OK')

@@ -24,7 +24,8 @@ function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: In
 
 implementation
 uses {$ifdef ultibo}GlobalConst,
-       {$ifdef EX_RPI_UART}Serial,{$else}GlobalTypes, Console, Keyboard, ExRpiMouse,{$endif}
+       {$ifdef EX_RPI_UART}Serial,{$else}GlobalTypes, Console, Keyboard, ExRpiMouse,
+         Math, Font, ExFonts, ExValues,{$endif}
      {$else}BaseUnix,{$endif} ExDefErrors;
 
 { ANSI CSI/SS3 sequence following ESC. Codes from Keyboard.d. }

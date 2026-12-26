@@ -182,12 +182,18 @@
       Key: ICell;
       Device: RawByteString;
       ErrorCode: Cardinal;
-    procedure PollWindow(WaitForKey: Boolean);
+    function HasWindow: Boolean;
+    begin
+      Result := Assigned(GraphPump) and (GraphBitmap<>0) and
+                ((EntryIndex>=0){$ifdef EX_RPI_CAD} or (EntryName='bcad'){$endif});
+    end;
+    procedure PollWindow(WaitForKey: Boolean; Timeout: Integer = 0);
     var DX,DY,Buttons,Code: Integer;
     begin
-      if (EntryIndex<0) or not Assigned(GraphPump) or (GraphBitmap=0) then Exit;
+      if not HasWindow then Exit;
+      if WaitForKey then Timeout:=16;
       while (GraphKey=0) and not Finished do begin
-        if not GraphPump(Mem,GraphBitmap,GraphPalette,GraphCursor,Ord(WaitForKey)*16,
+        if not GraphPump(Mem,GraphBitmap,GraphPalette,GraphCursor,Timeout,
                          DX,DY,Buttons,Code) then begin Finished:=True; Exit end;
         if (Buttons>=0) and (Mouse<>nil) then Mouse.Inject(DX,DY,Buttons);
         if (EntryName='lr') or (EntryName='tetris') then begin
@@ -222,7 +228,7 @@
       Mem[W+15] := 0;
       { A monitor may enqueue input while the terminal is idle. In raw
         mode ReadKey first configures the descriptor for single bytes. }
-      if not (Assigned(GraphPump) and (GraphBitmap<>0) and (EntryIndex>=0)) and
+      if not HasWindow and
          (Serial<>nil) and (Mem[W+11]=0) and not Ready and
          (IO.Input<>nil) and IO.Input.IsTty then begin
         ErrorCode := Serial.Wait(0,True);
@@ -322,6 +328,12 @@
           Ticks := Pop;
           if (Ticks>0) and not Ready and not Task.Background and
              ((IO.Input=nil) or IO.Input.IsTty) then begin
+            {$ifdef EX_RPI_CAD}
+            { The USB events belong to the graphics window until it closes.
+              A serial wait would move the next key into the shell buffer. }
+            if HasWindow then PollWindow(False,Ticks)
+            else
+            {$endif}
             if Serial<>nil then ErrorCode := Serial.Wait(Ticks,True)
             else Task.Kernel.WaitIODel(StdInputHandle,ioReadable,
               (Int64(Ticks)+TickMilliseconds-1) div TickMilliseconds);

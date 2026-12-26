@@ -137,8 +137,10 @@ def check_shell(master):
             os.write(master, command + b'\r')
         suffix = b'su ' + directory + b' ! '
         receive(start, suffix, count)
-        if expected is not None and expected not in log[start:-len(suffix)].splitlines():
+        output = log[start:-len(suffix)]
+        if expected is not None and expected not in output.splitlines():
             raise AssertionError(f'Expected {expected!r} after {command!r}')
+        return output
 
     try:
         # The first command is already queued while make is still compiling.
@@ -165,6 +167,12 @@ def check_shell(master):
         pasted = b'echo ' + b'x' * 995
         key(pasted, pasted)
         prompt(b'/', b'', pasted[5:])
+        for device, name in ((b'xd2', b'xd.txt'), (b'fd0', b'fd.txt')):
+            prompt(b'/', b'mount /mnt ' + device)
+            prompt(b'/', b'ls /mnt', name)
+            prompt(b'/', b'unmount /mnt')
+            if b'read-only' not in prompt(b'/', b'mount -rw /mnt ' + device):
+                raise AssertionError(f'Expected write protection on {device!r}')
         prompt(b'/sys/os', b'cd /sys/os')
         prompt(b'/sys/os', b'pwd', b'/sys/os')
         prompt(b'/sys/os', b'ls /bin', b'shell.cod')
@@ -224,12 +232,55 @@ def prepare_sd(sd, disk):
     subprocess.run(['mcopy', '-i', str(sd), str(disk), '::xd1.dsk'], check=True)
 
 
+def add_test_media(sd):
+    """Keep disposable media out of production SD templates and user cards."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+    import mkxd
+
+    xd = sd.with_name('xd2.dsk')
+    volume = mkxd.Volume.blank(4, 'test', 0)
+    volume._extend_root([('xd.txt', volume.store_file(b'XD', 0, 0), mkxd.D_FILE)])
+    volume.save(xd)
+    fd = sd.with_name('fd0.img')
+    subprocess.run(['mkfs.fat', '-C', '-F', '12', str(fd), '360'], check=True)
+    subprocess.run(['mcopy', '-i', str(fd), '-', '::FD.TXT'], input=b'FD', check=True)
+    subprocess.run(['mcopy', '-i', str(sd), str(xd), str(fd), '::'], check=True)
+
+
+def check_arc(kernel, disk):
+    """Run the full GUI kernel against a disposable card without snapshot mode."""
+    from test_rpi1_gui import run
+
+    def frame(src, dst):
+        return bytes([src, dst, 5, 0]) + b'hello'.ljust(508, b'\0')
+
+    with tempfile.TemporaryDirectory() as tmp:
+        sd = Path(tmp) / 'sd.img'
+        prepare_sd(sd, disk)
+        seeded = {'arc0.img': frame(1, 200), 'dk5.img': b'A'*512, 'dos0.img': b'B'*512,
+                  'dk5.out': b'previous output', 'dos0.out.part': b'unfinished copy'}
+        for name, data in seeded.items():
+            subprocess.run(['mcopy', '-i', str(sd), '-', '::'+name], input=data, check=True)
+        run(['qemu-system-arm', '-M', 'raspi1ap', '-kernel', str(kernel.resolve()),
+             '-icount', 'shift=4,sleep=off', '-display', 'none', '-serial', 'none',
+             '-device', 'usb-kbd', '-device', 'usb-mouse', '-monitor', 'none',
+             '-drive', f'if=sd,format=raw,file={sd}', '-qmp', 'stdio'], 'arc', False)
+        for name, expected in {**seeded, 'arc0.out': frame(200, 1)}.items():
+            actual = subprocess.check_output(['mcopy', '-i', str(sd), '::'+name, '-'])
+            if actual != expected:
+                raise AssertionError(f'Unexpected sector in {name}')
+        listing = subprocess.check_output(['mdir', '-b', '-i', str(sd), '::']).decode().lower()
+        if '::/dos0.out' in listing.splitlines():
+            raise AssertionError('Published an existing partial image')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('kernel', type=Path)
     parser.add_argument('disk', type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--interactive', action='store_true')
+    mode.add_argument('--test-arc', action='store_true')
     mode.add_argument('--prepare-sd', type=Path)
     args = parser.parse_args()
     if args.prepare_sd:
@@ -243,8 +294,12 @@ def main():
             sd.replace(args.prepare_sd)
         return
     if not args.interactive:
+        if args.test_arc:
+            check_arc(args.kernel, args.disk)
+            print('RPi 1 offline echo reply OK')
+            return
         check_terminal(args.kernel, args.disk)
-        print('RPi 1: early ls, pwd, cd, ls /bin and hi.cod OK')
+        print('RPi 1: early ls, pwd, read-only XD2 and FD0, cd, ls /bin and hi.cod OK')
         return
     with tempfile.TemporaryDirectory() as tmp:
         sd = Path(tmp) / 'sd.img'
@@ -256,6 +311,7 @@ def main():
         trace = Path(tmp) / 'timer.trace'
         tracing = os.environ.get('EXCELSIOR_TEST_RPI1') == '1'
         if tracing:
+            add_test_media(sd)
             command.extend(['-trace', f'enable=bcm2835_systmr_run,file={trace}'])
         interactive(command)
         if tracing:

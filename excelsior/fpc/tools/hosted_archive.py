@@ -46,7 +46,7 @@ def build(target):
     data.update({p.name:p.read_bytes() for p in box.glob('*.top')})
     data['te.setup']=(box/'te.set').read_text().replace('/usr1/igo/te/','').replace('\n','\x1e').encode()
     data['vvv.abc']=(src/'users/eugene/abc_new/vvv.abc').read_bytes()
-    data['pyramid.3db']=(ROOT/'tools/pyramid.3db').read_bytes().replace(b'\n',b'\x1e')
+    data['pyramid.3db']=(ROOT/'tools/pyramid.3db').read_bytes().replace(b'\r\n',b'\n').replace(b'\n',b'\x1e')
     data['mbus.mdl']=(src/'users/eugene/ped/mbus.mdl').read_bytes()
     disk=mkxd.Volume.blank(4,'archive',0)
     disk._extend_root([(n,disk.store_file(b,0,0),mkxd.D_FILE) for n,b in data.items()])

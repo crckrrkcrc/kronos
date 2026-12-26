@@ -7,7 +7,8 @@ type
   TAttachDevices = procedure(disk: TExcVolume);
   TNativeShell = procedure(const volume: IExVolume; user: Word; kernel: TKernel; loader: TLoader);
 
-procedure BootShell(const image,saveAs: string; entry: TNativeShell; trace: Boolean; attach: TAttachDevices = nil);
+procedure BootShell(const image,saveAs: string; entry: TNativeShell; trace: Boolean; attach: TAttachDevices = nil;
+                    allowVolatileWrites: Boolean = False);
 
 implementation
 uses osFileLookup;
@@ -104,7 +105,8 @@ begin
   log('shell stopped, root flushed');
 end;
 
-procedure BootShell(const image,saveAs: string; entry: TNativeShell; trace: Boolean; attach: TAttachDevices);
+procedure BootShell(const image,saveAs: string; entry: TNativeShell; trace: Boolean; attach: TAttachDevices;
+                    allowVolatileWrites: Boolean);
 var boot: TBoot; disk: TExcVolume;
 begin
   if not Assigned(entry) then raise Exception.Create('No native shell entry');
@@ -116,7 +118,7 @@ begin
     boot.shell := entry;
     boot.kernel := TKernel.Create;
     boot.log('osKernel ready');
-    disk := TExcVolume.Create(image,saveAs<>'');
+    disk := TExcVolume.Create(image,(saveAs<>'') or allowVolatileWrites);
     boot.volume := disk;
     if Assigned(attach) then attach(disk);
     boot.files := TFiles.Create(boot.kernel,boot.volume);
