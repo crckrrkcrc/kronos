@@ -97,13 +97,16 @@ begin
   Create(TXDImage.Create(Image),AllowWrites);
 end;
 
-constructor TExcVolume.Create(const Device: IBlockDevice; AllowWrites: Boolean; slots: Integer);
+constructor TExcVolume.Create(const Device: IBlockDevice; AllowWrites: Boolean; slots: Integer;
+                              WriteThrough: Boolean);
 begin
   inherited Create;
   FDisk := TExcDisk.Create(Device,slots);
   Inc(LastGeneration);
   FGeneration := LastGeneration;
   FWritable := AllowWrites;
+  FWriteThrough := WriteThrough and AllowWrites;
+  if FWriteThrough then FDisk.FWriteSlots := slots;
 end;
 
 constructor TExcVolume.CreateFat(const bytes: TBytes; writableAccess: Boolean);
@@ -543,6 +546,7 @@ var held: TOpenState;
     if state<>nil then TFatImage(FDisk.FFat).inode(id,state.i)
   end;
 begin
+  Change.Applied := False;
   if not FWritable then Exit(K_write_pro);
   held := nil;
   if (Change.DstRows<>nil) and (Change.Replaced.Number<>0) then begin
@@ -565,9 +569,20 @@ begin
       Exit
     end;
     FDisk.Apply(Change);
+    Change.Applied := True;
     if held<>nil then held.unlinked := held.i.links=0;
+    if FWriteThrough then begin
+      { A failed flush must not repeat a committed discard on the next close.
+        The inode number is already available for reuse. }
+      if Change.Kind=ckDiscard then begin
+        held := FDisk.OpenInodes.find(Change.Source.Number);
+        if held<>nil then held.discarded := True;
+      end;
+      Exit(FlushVolume);
+    end;
     Result := K_ok;
   except
+    on EOutOfMemory do Result := K_no_memory;
     on EXDNoSpace do Result := K_no_space;
     on EXDNoInodes do Result := K_fsys_full;
     on EXDDuplicate do Result := K_duplicate;

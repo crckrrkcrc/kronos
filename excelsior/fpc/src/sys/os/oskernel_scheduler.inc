@@ -601,6 +601,10 @@ begin
   current := p;
   try
     Inc(p.ticks);
+    {$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+    if Assigned(OnIdle) then p.context.FallbackClock := nil
+    else p.context.FallbackClock := @Clock;
+    {$endif}
     p.context.RunSlice;
     if p.context.Done then begin
       if p.context.Error<>'' then p.failure := p.context.Error;

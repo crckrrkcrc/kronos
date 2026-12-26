@@ -1,5 +1,8 @@
 unit ExContext;
 {$mode objfpc}{$H+}
+{$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+  {$define EX_ARM_CONTEXT}
+{$endif}
 interface
 
 uses Classes, SysUtils;
@@ -8,16 +11,44 @@ const ProcessStackBytes = 512*1024;
 
 type
   EContextClosed = class(Exception);
+{$ifdef EX_ARM_CONTEXT}
+  TExContext = class(TObject)
+  private
+  type
+      TContextState = record
+        Registers: array[4..11] of LongWord;
+        SP, LR, FPSCR: LongWord;
+        TLS: Pointer;
+        VFP: array[8..15] of QWord;
+      end;
+  private
+    FHost, FProcess: TContextState;
+    FStack: Pointer;
+    FSize, FOwner: SizeUInt;
+    FPreemptState: LongWord;
+    FStarted, FRunning, FTerminated: Boolean;
+{$else}
   { One host stack per process. Only the dispatcher or the selected stack runs
     user code. Both events are auto-reset and carry a single handoff. }
   TExContext = class(TThread)
   private
     FEnter, FReturn: PRTLEvent;
+{$endif}
     FBody: TThreadMethod;
     FDone: Boolean;
     FError: string;
+{$ifdef EX_ARM_CONTEXT}
+    procedure RunBody;
+{$endif}
   protected
+{$ifdef EX_ARM_CONTEXT}
+    procedure Execute;
+  public
+    FallbackClock: TThreadMethod;
+    procedure Terminate;
+{$else}
     procedure Execute; override;
+{$endif}
   public
     constructor Create(Body: TThreadMethod; StackWords: Integer = 0);
     destructor Destroy; override;
@@ -28,6 +59,9 @@ type
   end;
 
 implementation
+{$ifdef EX_ARM_CONTEXT}
+{$i excontext_arm.inc}
+{$else}
 
 
 constructor TExContext.Create(Body: TThreadMethod; StackWords: Integer = 0);
@@ -79,4 +113,5 @@ begin
   if Terminated then raise EContextClosed.Create('Process stopped');
 end;
 
+{$endif}
 end.

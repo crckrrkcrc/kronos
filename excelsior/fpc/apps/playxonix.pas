@@ -205,8 +205,14 @@ end;
 {$ifdef ultibo}
 procedure StartGame;
 begin
+  if Host<>nil then Exit;
   Host:=TRpiGraph.CreatePanel(Width,Height);
-  try Play finally Host.Free end
+  try
+    Play
+  finally
+    Host.Free;
+    Host:=nil
+  end
 end;
 {$else}
 begin

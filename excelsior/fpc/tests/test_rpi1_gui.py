@@ -1,6 +1,8 @@
 """Exercise the Windows launcher through a private QMP pipe. Requires Pillow."""
+import hashlib
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -116,24 +118,48 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         check_graphics(key, move, click, wait_for, row, boot)
         request('quit')
         return
-    if mode in ('editor', 'apps', 'arc'):
+    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove'):
         def type_line(line):
             for char in line:
-                key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8'}.get(
+                key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot'}.get(
                     char, 'shift-' + char.lower() if char.isupper() else char))
             key('ret')
 
         def shell(frame, number):
             return row(frame, number).tobytes() == row(boot, 1).tobytes()
 
-        if mode == 'arc':
+        if mode == 'create':
+            type_line('echo original > /sdtest')
+            wait_for(lambda frame: shell(frame, 2), 'XD1 file creation', 45)
+            # Quit at the prompt, before the shell's final flush.
+        elif mode in ('replace', 'remove'):
+            value = 'original' if mode == 'replace' else 'new'
+            type_line('echo ' + value)
+            reference = wait_for(lambda frame: shell(frame, 3), 'reference text', 20)
+            expected = row(reference, 2, len(value) + 1).tobytes()
+            type_line('cat /sdtest')
+            wait_for(lambda frame: shell(frame, 5) and
+                     row(frame, 4, len(value) + 1).tobytes() == expected,
+                     'XD1 content after reboot: ' + value, 30)
+            type_line('echo new > /sdtest' if mode == 'replace' else 'rm /sdtest')
+            wait_for(lambda frame: shell(frame, 6), 'XD1 file ' + mode, 45)
+            # Match both words of "Excelsior stopped", including the success suffix.
+            type_line('echo stopped')
+            reference = wait_for(lambda frame: shell(frame, 8), 'exit reference', 20)
+            prefix = row(boot, 0, 10).tobytes()
+            suffix = row(reference, 7, 7).tobytes()
+            type_line('exit')
+            wait_for(lambda frame: row(frame, 9, 10).tobytes() == prefix and
+                     row(frame, 9, 17).crop((80, 0, 136, 16)).tobytes() == suffix,
+                     'Excelsior stopped', 45)
+        elif mode == 'arc':
             type_line('ipecho.140.pas')
             wait_for(lambda frame: shell(frame, 2), 'offline echo completion', 45)
             type_line('exit')
             wait_for(lambda frame: row(frame, 3).tobytes() == row(boot, 0).tobytes(),
                      'volume flush and shell exit', 45)
         elif mode == 'editor':
-            # Use a new document in the private XD overlay. WordMaker uses
+            # Use a new document on the private SD card. WordMaker uses
             # green text. Compare its glyphs to the shell's grey echo.
             def glyphs(frame, line):
                 return row(frame, line, 3).convert('L').point(
@@ -222,13 +248,55 @@ def run(command, mode, reopen):
                     process.kill()
 
 
+def check_write(command, card):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+    import mkxd
+
+    # Use the original XD1 boundaries for every check, even if a write corrupts the MBR.
+    with card.open('rb') as image:
+        mbr = image.read(512)
+        kind, start, count = struct.unpack_from('<B3xII', mbr, 466)
+        if mbr[510:] != b'\x55\xaa' or kind != 0xda or start != 133120 or not count:
+            raise ValueError('Unexpected XD1 layout in SD template')
+        first, end = start * 512, (start + count) * 512
+        if end > card.stat().st_size:
+            raise ValueError('XD1 exceeds SD template')
+
+    def inspect():
+        with card.open('rb') as image:
+            outside = hashlib.sha256(image.read(first))
+            volume = mkxd.Volume(image.read(end - first))
+            outside.update(image.read())
+        files = {name: inode for name, inode, _ in volume.read_dir(volume.inode(0))}
+        data = volume.read_file(volume.inode(files['sdtest'])) if 'sdtest' in files else None
+        return outside.digest(), data
+
+    baseline, existing = inspect()
+    if existing is not None:
+        raise AssertionError('/sdtest already exists on the template')
+    for mode, expected in [('create', b'original\n'), ('replace', b'new\n'), ('remove', None)]:
+        run(command, mode, False)
+        outside, data = inspect()
+        if outside != baseline:
+            raise AssertionError(f'Write outside XD1 after {mode}')
+        if data != expected:
+            raise AssertionError(f'XD1 after {mode}: expected {expected!r}, got {data!r}')
+    print('RPi 1 XD1: create, reboot, overwrite, reboot, delete and partition bounds OK')
+
+
 if __name__ == '__main__':
-    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--graphics', '--editor', '--apps') else 'gui'
+    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--graphics', '--editor', '--apps', '--write') else 'gui'
     args = sys.argv[2:] if mode != 'gui' else sys.argv[1:]
+    if mode == 'write':
+        card = Path(args[0])
+        args = args[1:]
     command = [str(Path(args[0]).resolve()), *args[1:], '-qmp', 'stdio']
+    if mode == 'write':
+        check_write(command, card)
+        sys.exit(0)
     run(command, mode, False)
     if mode == 'cad':
-        # Start a new VM with the same private SD to rule out the in-memory XD overlay.
+        # Reopen the drawing in a new VM with the same private SD card.
         run(command, mode, True)
         print('RPi 1 bCad: draw, save, reopen after reboot, F12 and pwd OK')
     elif mode == 'gui':

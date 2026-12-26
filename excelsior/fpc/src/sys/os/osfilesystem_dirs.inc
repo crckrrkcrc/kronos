@@ -149,7 +149,7 @@ begin
   Result := insert_entry(dest,change);
   if Result<>K_ok then Exit;
   Result := commit_dir(change);
-  if Result=K_ok then table.MarkLinked(h,decode_name(dest.raw),hidden);
+  if (Result=K_ok) or change.Applied then table.MarkLinked(h,decode_name(dest.raw),hidden);
 end;
 
 function TFileSystem.unlink_entry(dir: _FILE; const name: RawByteString): Cardinal;

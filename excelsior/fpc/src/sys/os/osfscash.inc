@@ -1,9 +1,9 @@
 { One cache per volume. A driver call can yield to another task.
   Keep the selected slot pinned until the write completes. }
-function TExcDisk.cash_find(blk: Cardinal): PCashItem;
+function TExcDisk.cash_find(blk: Cardinal; limit: Integer): PCashItem;
 var i: Integer;
 begin
-  for i:=0 to High(FCache) do
+  for i:=0 to limit-1 do
     if (FCache[i].age<>0) and (FCache[i].number=blk) then Exit(@FCache[i]);
   Result := nil;
 end;
@@ -84,13 +84,13 @@ begin
   end;
 end;
 
-function TExcDisk.cash_lock(blk: Cardinal): PCashItem;
+function TExcDisk.cash_lock(blk: Cardinal; publishing: Boolean): PCashItem;
 var i: Integer; waitFor: PCashItem;
 begin
   repeat
     if (blk>=1) and (blk<=Cardinal(Length(FSuper))) then
       Result := @FSuper[blk-1]
-    else Result := cash_find(blk);
+    else Result := cash_find(blk,Length(FCache));
     if Result<>nil then begin
       if not Result^.locked then Break;
       wait_slot(Result);
@@ -101,7 +101,8 @@ begin
       if FCache[i].locked then begin
         if (cacheKernel<>nil) and (FCache[i].holder<>cacheKernel.active) then
           waitFor := @FCache[i];
-      end else if (Result=nil) or (FCache[i].age<Result^.age) then
+      end else if (not publishing or (FCache[i].dirty=[])) and
+                  ((Result=nil) or (FCache[i].age<Result^.age)) then
         Result := @FCache[i];
     if Result=nil then begin
       if waitFor=nil then raise EXDBusy.Create('No free XD cache slot');
@@ -160,14 +161,34 @@ end;
 procedure TExcDisk.Flush;
 var i: Integer;
 begin
-  for i:=0 to High(FCache) do update_dirty_block(@FCache[i]);
-  update_super;
+  { A waiting flush may retain a slot pointer even after its holder returns. }
+  if FWriteSlots>0 then Inc(FActiveFlushes);
+  try
+    for i:=0 to High(FCache) do update_dirty_block(@FCache[i]);
+    update_super;
+  finally
+    if FWriteSlots>0 then Dec(FActiveFlushes);
+  end;
+  if (FWriteSlots>0) and (FActiveFlushes=0) and (Length(FCache)>FWriteSlots) then begin
+    for i:=0 to High(FCache) do
+      if FCache[i].locked or FCache[i].writing or (FCache[i].dirty<>[]) then Exit;
+    SetLength(FCache,FWriteSlots);
+  end;
 end;
 
-procedure TExcDisk.cash_write(blk: Cardinal; const original,data: TBytes);
+procedure TExcDisk.cash_write(blk: Cardinal; const original,data: TBytes; prior: Integer; var slot: Integer);
 var c: PCashItem; s: Integer;
 begin
-  c := cash_lock(blk);
+  { Each edit page occurs once. Newly appended slots cannot hold this block. }
+  if (slot<Length(FCache)) and ((blk=0) or (blk>Cardinal(Length(FSuper)))) and
+     (cash_find(blk,prior)=nil) then begin
+    c := @FCache[slot];
+    Inc(slot);
+    c^.number := blk;
+    pin_slot(c);
+    Inc(FClock);
+    c^.age := FClock;
+  end else c := cash_lock(blk,FWriteSlots>0);
   try
     for s:=0 to 7 do
       if not CompareMem(@original[s*512],@data[s*512],512) then Include(c^.dirty,s);

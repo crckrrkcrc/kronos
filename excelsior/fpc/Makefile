@@ -422,6 +422,9 @@ test-hosted: test-boot test-kernel test-loader test-files test-serviceedge test-
 # Ultibo emits the board image in the current directory.
 RPI_FPC ?= ppcrossarm
 RPI_FLAGS ?=
+ifeq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)
+RPI_APP_LINK = -k-Texapps.ld
+endif
 RPI_BOARD ?= RPIA
 RPI_DIR = build/rpi1/$(RPI_BOARD)
 ifeq ($(filter -dEX_RPI_UART,$(RPI_FLAGS)),)
@@ -430,7 +433,14 @@ RPI_CAD = -dEX_RPI_CAD -dEX_AOT -dEX_STATIC_UNITS -dEX_HOSTED_APPS -Fi. -Fu. \
 endif
 RPI_CORE = $(addprefix -Fu../../../,$(CORE_DIRS)) $(addprefix -Fi../../../,$(CORE_DIRS))
 
-.PHONY: rpi1 rpi1-gui run-rpi1-uart test-rpi1 test-rpi1-apps
+.PHONY: rpi1 rpi1-gui run-rpi1-uart test-rpi1 test-rpi1-sd test-rpi1-context test-rpi1-apps
+test-rpi1-sd:
+	mkdir -p build/rpi1/sd-host
+	$(FPC) $(FLAGS) -FUbuild/rpi1/sd-host -FEbuild/rpi1/sd-host tests/testrpisd.pas
+	./build/rpi1/sd-host/testrpisd
+
+test-rpi1: test-rpi1-sd
+
 test-rpi1-apps:
 	$(PYTHON) tests/testrpiapps.py
 	mkdir -p build/rpi1/host
@@ -448,11 +458,26 @@ ifdef RPI_CAD
 	$(PYTHON) tools/rpi_cad.py $(RPI_DIR)
 	$(PYTHON) tools/rpi_resources.py $(RPI_DIR)
 endif
-	cd $(RPI_DIR) && $(RPI_FPC) -B -Sc -Tultibo -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi- -Wp$(RPI_BOARD) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CAD) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
+ifdef RPI_APP_LINK
+	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) $(if $(RPI_CAD),--cad)
+endif
+	cd $(RPI_DIR) && $(RPI_FPC) -B -Sc -Tultibo -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi- -Wp$(RPI_BOARD) $(RPI_APP_LINK) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CAD) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
+
+ifdef RPI_APP_LINK
+	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) --patch $(if $(filter QEMURPIA,$(RPI_BOARD)),kernel.qimg,kernel.img)
+endif
 
 rpi1-gui:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA
 	$(PYTHON) tests/test_rpi1.py build/rpi1/QEMURPIA/kernel.qimg "$(BOOT_IMAGE)" --prepare-sd build/rpi1/QEMURPIA/sd.img
+
+test-rpi1-context:
+ifneq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)
+	$(error test-rpi1-context requires application preemption)
+endif
+	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=build/rpi1/QEMURPIA-context RPI_FLAGS="$(RPI_FLAGS) -dEX_RPI_UART -dEX_RPI_TEST_CONTEXT -Fu../../../tests -Fu../../../apps"
+	$(PYTHON) tests/test_rpi_sections.py build/rpi1/QEMURPIA-context/excelsior_rpi1.elf
+	$(PYTHON) tests/test_rpi1.py build/rpi1/QEMURPIA-context/kernel.qimg "$(BOOT_IMAGE)" --test-context
 
 test-rpi1 run-rpi1-uart:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=build/rpi1/QEMURPIA-uart RPI_FLAGS="$(RPI_FLAGS) -dEX_RPI_UART"

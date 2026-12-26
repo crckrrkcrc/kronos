@@ -1,7 +1,7 @@
 unit osBoot;
 {$mode objfpc}{$H+}
 interface
-uses SysUtils, osKernel, osFiles, osFileSystem, osLoader, ExWordArena;
+uses SysUtils, osKernel, osFiles, osFileSystem, osLoader, ExWordArena, osBlockDevice;
 
 type
   TAttachDevices = procedure(disk: TExcVolume);
@@ -9,6 +9,8 @@ type
 
 procedure BootShell(const image,saveAs: string; entry: TNativeShell; trace: Boolean; attach: TAttachDevices = nil;
                     allowVolatileWrites: Boolean = False);
+procedure BootShellDevice(const device: IBlockDevice; entry: TNativeShell; attach: TAttachDevices = nil;
+                          allowWrites: Boolean = False);
 
 implementation
 uses osFileLookup;
@@ -105,8 +107,8 @@ begin
   log('shell stopped, root flushed');
 end;
 
-procedure BootShell(const image,saveAs: string; entry: TNativeShell; trace: Boolean; attach: TAttachDevices;
-                    allowVolatileWrites: Boolean);
+procedure RunShell(const device: IBlockDevice; const image,saveAs: string; entry: TNativeShell; trace: Boolean;
+                   attach: TAttachDevices; allowWrites: Boolean);
 var boot: TBoot; disk: TExcVolume;
 begin
   if not Assigned(entry) then raise Exception.Create('No native shell entry');
@@ -118,7 +120,8 @@ begin
     boot.shell := entry;
     boot.kernel := TKernel.Create;
     boot.log('osKernel ready');
-    disk := TExcVolume.Create(image,(saveAs<>'') or allowVolatileWrites);
+    if device<>nil then disk := TExcVolume.Create(device,allowWrites,16,allowWrites)
+    else disk := TExcVolume.Create(image,(saveAs<>'') or allowWrites);
     boot.volume := disk;
     if Assigned(attach) then attach(disk);
     boot.files := TFiles.Create(boot.kernel,boot.volume);
@@ -135,5 +138,18 @@ begin
     boot.kernel.Free;
     boot.Free;
   end;
+end;
+
+procedure BootShell(const image,saveAs: string; entry: TNativeShell; trace: Boolean; attach: TAttachDevices;
+                    allowVolatileWrites: Boolean);
+begin
+  RunShell(nil,image,saveAs,entry,trace,attach,allowVolatileWrites);
+end;
+
+procedure BootShellDevice(const device: IBlockDevice; entry: TNativeShell; attach: TAttachDevices;
+                          allowWrites: Boolean);
+begin
+  if device=nil then raise EBlockDevice.Create('Missing boot device');
+  RunShell(device,'xd1','',entry,False,attach,allowWrites);
 end;
 end.

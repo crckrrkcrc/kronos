@@ -46,7 +46,10 @@ type
   end;
 
 implementation
-uses ExFonts, ExValues, Console, GlobalConst, GlobalConfig, Keyboard, ExRpiMouse, ExTerminal, SysUtils, Math;
+{$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+{$define EX_RPI_TIMER}
+{$endif}
+uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} ExFonts, ExValues, Console, GlobalConst, GlobalConfig, Keyboard, ExRpiMouse, ExTerminal, SysUtils, Math;
 
 constructor TRpiGraph.Create;
 begin
@@ -120,6 +123,7 @@ var
   Bits: array[0..ScreenDepth-1] of Cardinal;
   I,J,Row,Col,P,Index,First,Last: Integer;
   RGB: Cardinal;
+  {$ifdef EX_RPI_TIMER}Opened: Boolean;{$endif}
   Repaint: Boolean;
 begin
   if (Bitmap>0) and (Bitmap<=Length(Memory)-8) and (Memory[Bitmap]<>512) then begin
@@ -157,14 +161,28 @@ begin
     Last:=Row;
     for I:=0 to High(Planes) do
       Move(Memory[Planes[I]+P],OldPlanes[I,Row],RowWords*4);
-    for Col:=0 to RowWords-1 do begin
-      for I:=0 to High(Planes) do Bits[I]:=Cardinal(OldPlanes[I,Row,Col]);
-      for J:=0 to 31 do begin
-        Index:=((Bits[0] shr J) and 1) or (((Bits[1] shr J) and 1) shl 1)
-           or (((Bits[2] shr J) and 1) shl 2) or (((Bits[3] shr J) and 1) shl 3);
-        Pixels[Row*ScreenWidth+Col*32+J]:=Colors[Index];
+    {$ifdef EX_RPI_TIMER}
+    Opened:=False;
+    try
+      Opened:=EnterCompute;
+    {$endif}
+      for Col:=0 to RowWords-1 do begin
+        for I:=0 to High(Planes) do Bits[I]:=Cardinal(OldPlanes[I,Row,Col]);
+        for J:=0 to 31 do begin
+          Index:=((Bits[0] shr J) and 1) or (((Bits[1] shr J) and 1) shl 1)
+             or (((Bits[2] shr J) and 1) shl 2) or (((Bits[3] shr J) and 1) shl 3);
+          Pixels[Row*ScreenWidth+Col*32+J]:=Colors[Index];
+        end;
       end;
+    {$ifdef EX_RPI_TIMER}
+      if Opened then begin
+        LeaveCompute;
+        Opened:=False
+      end;
+    finally
+      if Opened then LeaveCompute;
     end;
+    {$endif}
   end;
   if not Hidden then EnterGraphics;
   if (Last>=First) and (FramebufferDevicePutRect(Display,Left,Top+First,@Pixels[First*ScreenWidth],
@@ -189,6 +207,7 @@ var
   Bits: array[0..3] of Cardinal;
   I,J,Row,Col,Depth,Stride,Index: Integer;
   RGB: Cardinal;
+  {$ifdef EX_RPI_TIMER}Opened: Boolean;{$endif}
 begin
   case Memory[Bitmap] of
     480: begin Depth:=4; Stride:=16 end;
@@ -226,6 +245,11 @@ begin
   SetLength(Previous,Depth*Index);
   Move(Colors,LastColors,(1 shl Depth)*4);
   for I:=0 to Depth-1 do Move(Memory[Base[I]],Previous[I*Index],Index*4);
+  {$ifdef EX_RPI_TIMER}
+  Opened:=False;
+  try
+    Opened:=EnterCompute;
+  {$endif}
   for Row:=0 to Height-1 do for Col:=0 to Width div 32-1 do begin
     for I:=0 to Depth-1 do Bits[I]:=Cardinal(Memory[Base[I]+Row*Stride+Col]);
     for J:=0 to 31 do begin
@@ -234,6 +258,15 @@ begin
       Frame[Row*Width+Col*32+J]:=Colors[Index]
     end
   end;
+  {$ifdef EX_RPI_TIMER}
+    if Opened then begin
+      LeaveCompute;
+      Opened:=False
+    end;
+  finally
+    if Opened then LeaveCompute;
+  end;
+  {$endif}
   PutFrame
 end;
 

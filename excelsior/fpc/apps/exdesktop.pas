@@ -99,6 +99,7 @@ begin
   {$ifdef Darwin}
   SetExceptionMask([exInvalidOp,exDenormalized,exZeroDivide,exOverflow,exUnderflow,exPrecision]);
   {$endif}
+  {$ifdef ultibo}if Screen<>nil then Exit;{$endif}
   Screen:=TGraphScreen.Create;
   try
     D:=TDesktop.Create(Screen);
@@ -106,6 +107,9 @@ begin
       Host:={$ifdef ultibo}TRpiGraph.CreateDesktop(D){$else}TSDLGraph.Create(D){$endif};
       try Run finally Host.Free end;
     finally D.Free end;
-  finally Screen.Free end;
+  finally
+    Screen.Free;
+    {$ifdef ultibo}Screen:=nil;{$endif}
+  end;
 {$ifdef ultibo}end;{$endif}
 end.

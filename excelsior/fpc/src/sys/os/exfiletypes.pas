@@ -27,6 +27,7 @@ type
     FromDir, ToDir, Protection: Cardinal;
     NewName: UTF8String;
     Hidden,Unlinked: Boolean;
+    Applied: Boolean; { Published in cache even if a subsequent flush fails. }
     CopyOptions: TCopyOptions;
     Created,Modified: Cardinal;
     Data: TBytes;

@@ -10,6 +10,7 @@ type
     overlay: array of TBytes;
   public
     constructor Create(const path: string);
+    constructor CreateOwned(stream: TStream);
     destructor Destroy; override;
     function GetSize: Int64;
     procedure ReadAt(offset: Int64; var buf; count: Integer);
@@ -28,6 +29,13 @@ constructor TXDImage.Create(const path: string);
 begin
   inherited Create;
   source := TFileStream.Create(path,fmOpenRead or fmShareDenyWrite);
+end;
+
+constructor TXDImage.CreateOwned(stream: TStream);
+begin
+  inherited Create;
+  if stream=nil then raise EBlockDevice.Create('Missing XD image stream');
+  source := stream;
 end;
 
 destructor TXDImage.Destroy;

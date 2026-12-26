@@ -1342,8 +1342,10 @@ end;
 
 procedure memoryDeviceTest;
 var mem: TMemoryDevice; dev: IBlockDevice; source: TFileStream;
-    volume: IExVolume; files: TFileTable; h: TExHandle; disk: TExcDisk;
-    data,got: TBytes; n: Integer; node: TFileNode;
+    volume: IExVolume; files: TFileTable; h,h2: TExHandle; disk: TExcDisk;
+    data,got,payload: TBytes; n: Integer; node,node2: TFileNode;
+    root: TExHandle; blocks,avail,inodes,free,prevBlocks,prevInodes: Cardinal;
+    cold: TFileTable; revision: QWord; kernel: TKernel; service: TFiles;
 begin
   mem := TMemoryDevice.Create;
   dev := mem;
@@ -1385,6 +1387,129 @@ begin
     Assert((Length(got)=Length(data)) and CompareMem(@got[0],@data[0],Length(data)));
   finally disk.Free end;
   WriteLn('osFileSystem: memory device format, sector retry and cold remount OK');
+
+  { Remount the backing sectors while the original cache and handles are live. }
+  volume := TExcVolume.Create(dev,True,16,True);
+  files := TFileTable.Create(volume);
+  try
+    files.SetPrivilege(True);
+    check(files.OpenDir('/',root),'durable root');
+    check(files.VolumeUsage('/',blocks,prevBlocks,inodes,prevInodes),'initial free space');
+    mem.failWrite := True;
+    Assert(files.CreateAnonymous(root,nkFile,8192,0,'',h)=K_io_error);
+    Assert(h=0);
+    mem.failWrite := False;
+    check(volume.FlushVolume,'retry anonymous cleanup');
+    cold := TFileTable.Create(TExcVolume.Create(dev));
+    try
+      cold.SetPrivilege(True);
+      check(cold.VolumeUsage('/',blocks,avail,inodes,free),'anonymous cleanup on disk');
+      Assert((avail=prevBlocks) and (free=prevInodes),'failed create leaked blocks or inode');
+    finally cold.Free end;
+    check(files.CreateAnonymous(root,nkFile,0,0,'',h),'new unlinked file');
+    mem.failWrite := True;
+    Assert(files.LinkOpen(h,'/linked',False)=K_io_error);
+    mem.failWrite := False;
+    check(volume.FlushVolume,'retry link');
+    check(files.Close(h),'close published inode');
+    check(files.Close(root),'close durable root');
+    disk := TExcDisk.Create(dev);
+    try Assert(disk.Find('/linked').Links=1) finally disk.Free end;
+    check(files.Change(ckRemove,'/linked',''),'remove linked inode');
+
+    { Force eviction during publication with more pages than the cache. }
+    SetLength(got,40*4096);
+    FillChar(got[0],Length(got),73);
+    mem.failWrite := True;
+    Assert(files.CreateData('/large',got,Length(got))=K_io_error);
+    mem.failWrite := False;
+    check(volume.FlushVolume,'retry oversized edit');
+    Assert(volume.DiskStats.CacheWords=16*1024,'temporary cache retained');
+    disk := TExcDisk.Create(dev);
+    try
+      node := disk.Find('/large');
+      payload := disk.ReadFile(node.Number);
+      Assert((Length(payload)=Length(got)) and CompareMem(@payload[0],@got[0],Length(got)));
+    finally disk.Free end;
+    check(files.Change(ckRemove,'/large',''),'remove large test file');
+    check(files.VolumeUsage('/',blocks,avail,inodes,free),'space after large edit');
+    Assert((avail=prevBlocks) and (free=prevInodes),'large edit leaked blocks or inode');
+
+    check(files.CreateData('/before',data,Length(data)),'durable create');
+    disk := TExcDisk.Create(dev);
+    try
+      node := disk.Find('/before');
+      got := disk.ReadFile(node.Number);
+      Assert((Length(got)=Length(data)) and CompareMem(@got[0],@data[0],Length(data)));
+    finally disk.Free end;
+    check(files.Change(ckRename,'/before','/after'),'durable rename');
+    disk := TExcDisk.Create(dev);
+    try Assert(disk.Find('/after').Number=node.Number) finally disk.Free end;
+    check(files.Open('/after',h),'durable pin');
+    check(files.Unlink('/after'),'durable unlink');
+    disk := TExcDisk.Create(dev);
+    try
+      try
+        disk.Find('/after');
+        Assert(False,'deleted file survived remount');
+      except on EXDNotFound do ; end;
+    finally disk.Free end;
+    mem.failWrite := True;
+    Assert(files.Close(h)=K_io_error,'discard flush failure not reported');
+    Assert(files.State(h) and badFile<>0,'pending discard not marked bad');
+    mem.failWrite := False;
+    check(files.CreateData('/reused',data,Length(data)),'reuse discarded inode');
+    check(files.Open('/reused',h2),'open reused inode');
+    check(files.Describe(h2,node2),'describe reused inode');
+    Assert((node2.Number=node.Number) and (node2.Generation<>node.Generation));
+    Assert(files.Describe(h,node2)=K_bad_desc,'discarded handle reached replacement');
+    check(files.Close(h),'retry final sector flush');
+    check(files.Close(h2),'close reused inode');
+    check(files.OpenWriter('/reused',h),'open writer after reuse');
+    revision := files.Revision(h);
+    mem.failWrite := True;
+    Assert(files.Rewrite(h,data,Length(data)-1)=K_io_error);
+    Assert((files.Revision(h)=revision+1) and (files.PinnedInode(h).Reserved=Length(data)));
+    mem.failWrite := False;
+    check(volume.FlushVolume,'retry rewrite');
+    check(files.Close(h),'close writer');
+    check(files.Open('/reused',h),'open for patch');
+    revision := files.Revision(h);
+    mem.failWrite := True;
+    Assert(files.WriteAt(h,0,data)=K_io_error);
+    Assert((files.Revision(h)=revision+1) and (files.PinnedInode(h).Reserved=Length(data)));
+    mem.failWrite := False;
+    check(volume.FlushVolume,'retry patch');
+    mem.failWrite := True;
+    Assert(files.ResizeFile(h,4096,rsCut)=K_io_error);
+    Assert((files.Revision(h)=revision+2) and (files.PinnedInode(h).Reserved=4096));
+    mem.failWrite := False;
+    check(volume.FlushVolume,'retry cut');
+    check(files.WriteAt(h,0,data),'restore test bytes');
+    check(files.Close(h),'close patched inode');
+    disk := TExcDisk.Create(dev);
+    try
+      node := disk.Find('/reused');
+      got := disk.ReadFile(node.Number);
+      Assert((Length(got)=Length(data)) and CompareMem(@got[0],@data[0],Length(data)));
+    finally disk.Free end;
+  finally files.Free end;
+  { Mounting the root selects the kernel cache size instead of 16 slots. }
+  kernel := TKernel.Create;
+  try
+    service := TFiles.Create(kernel,volume);
+    try
+      n := volume.DiskStats.CacheWords;
+      Assert(n=4*1024);
+      files := TFileTable.Create(volume);
+      try
+        files.SetPrivilege(True);
+        check(files.CreateData('/mounted',payload,Length(payload)),'mounted write');
+      finally files.Free end;
+      Assert(volume.DiskStats.CacheWords=n,'mount cache size lost after flush');
+    finally service.Free end;
+  finally kernel.Free end;
+  WriteLn('osFileSystem: write-through changes, failed discard flush and inode reuse OK');
 end;
 
 procedure cacheTest;

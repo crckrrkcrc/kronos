@@ -18,7 +18,7 @@ type
   public
     i: TInode;
     number,opens,reserved: Cardinal;
-    writer,unlinked: Boolean;
+    writer,unlinked,discarded: Boolean;
     revision: QWord;
     portSizeKnown: Boolean;
     { Attribute updates are shared by every open of this inode. }
@@ -134,7 +134,7 @@ begin
   Result := Flist;
   if Result=nil then Exit;
   repeat
-    if Result.number=number then Exit;
+    if (Result.number=number) and not Result.discarded then Exit;
     Result := Result.fwd;
   until Result=Flist;
   Result := nil;
@@ -176,7 +176,7 @@ begin
   f := Flist;
   if f=nil then Exit;
   repeat
-    if (f.number>=first) and (f.number-first<Length(data) div SizeOf(TInode)) then begin
+    if not f.discarded and (f.number>=first) and (f.number-first<Length(data) div SizeOf(TInode)) then begin
       offset := (f.number-first)*SizeOf(TInode);
       Move(data[offset],f.i,SizeOf(TInode));
     end;

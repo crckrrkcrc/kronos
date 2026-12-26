@@ -182,7 +182,19 @@ type
 function CurrentCommand: TCommandTask;
 
 implementation
-uses {$ifdef ultibo}ExTerminal{$else}BaseUnix{$endif};
+{$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+{$define EX_RPI_TIMER}
+{$endif}
+uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} {$ifdef ultibo}ExTerminal{$else}BaseUnix{$endif};
+
+function KernelClockMS: QWord; inline;
+begin
+  {$ifdef EX_RPI_TIMER}
+  Result := RpiClockMS;
+  {$else}
+  Result := GetTickCount64;
+  {$endif}
+end;
 
 threadvar ActiveCommand: TCommandTask;
 
@@ -467,7 +479,7 @@ begin
   for I:=0 to High(KeyboardMap) do KeyboardMap[I]:=I;
   FClock := Clock;
   TimeBase := Trunc((Now-EncodeDate(1986,1,1))*86400);
-  FEpoch := GetTickCount64;
+  FEpoch := KernelClockMS;
   FReady := TFPList.Create;
   FTimers := TFPList.Create;
   FLive := TFPList.Create;
@@ -999,7 +1011,7 @@ procedure TExKernel.SyncClock;
 var NowTick,Elapsed: Int64;
 begin
   if FClosing or (FClock <> clockHost) then Exit;
-  NowTick := (GetTickCount64 - FEpoch) div TickMilliseconds;
+  NowTick := (KernelClockMS - FEpoch) div TickMilliseconds;
   if NowTick <= FTicks then Exit;
   Elapsed := NowTick-FTicks;
   FTicks := NowTick;
@@ -1025,7 +1037,7 @@ begin
   end;
   while FTicks < Deadline do
   begin
-    Remaining := Deadline * TickMilliseconds - Int64(GetTickCount64 - FEpoch);
+    Remaining := Deadline * TickMilliseconds - Int64(KernelClockMS - FEpoch);
     if Remaining > 1000 then Remaining := 1000;
     if Remaining > 0 then
     begin

@@ -302,7 +302,7 @@ begin
   for j:=files.Count-1 downto 0 do begin
     d := TDescriptor(files[j]);
     if d.port<>nil then Continue;
-    i := table.Find(d.h);
+    i := table.Find(d.h,True);
     if (i<0) or (table.FOpen[i].Node.Device<>device) or
        (table.FOpen[i].Flags and badFile=0) then Continue;
     if (flush=0) or (table.FOpen[i].Opens>1) or (d.pending<>0) or

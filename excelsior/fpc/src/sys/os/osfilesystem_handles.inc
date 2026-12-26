@@ -1,7 +1,7 @@
-function TFileTable.Find(H: TExHandle): Integer;
+function TFileTable.Find(H: TExHandle; Closing: Boolean): Integer;
 begin
   for Result := 0 to High(FOpen) do
-    if FOpen[Result].Handle = H then Exit;
+    if (FOpen[Result].Handle=H) and (Closing or not FOpen[Result].State.discarded) then Exit;
   Result := -1;
 end;
 
@@ -68,7 +68,7 @@ end;
 function TFileTable.State(H: TExHandle): Cardinal;
 var I: Integer;
 begin
-  I := Find(H);
+  I := Find(H,True);
   if I<0 then Exit(0);
   Result := FOpen[I].Flags;
   with FOpen[I].State do
@@ -95,7 +95,7 @@ function TFileTable.Close(H: TExHandle): Cardinal;
 var I: Integer;
     C: TFileChange;
 begin
-  I := Find(H);
+  I := Find(H,True);
   if I < 0 then Exit(K_bad_desc);
   if FOpen[I].Opens>1 then begin
     Dec(FOpen[I].Opens);
@@ -105,11 +105,15 @@ begin
   Result := K_ok;
   if FOpen[I].State.Unlinked and (FOpen[I].State.opens=1) then
   begin
-    C := Default(TFileChange);
-    C.Kind := ckDiscard;
-    C.Source := FOpen[I].Node;
-    Result := ApplyChange(FVolume.Device(C.Source.Device),C);
-    I := Find(H);
+    if FOpen[I].State.discarded then
+      Result := FVolume.Device(FOpen[I].Node.Device).FlushVolume
+    else begin
+      C := Default(TFileChange);
+      C.Kind := ckDiscard;
+      C.Source := FOpen[I].Node;
+      Result := ApplyChange(FVolume.Device(C.Source.Device),C);
+    end;
+    I := Find(H,True);
     if I<0 then Exit(K_bad_desc);
     if Result<>K_ok then begin
       if Result=K_io_error then FOpen[I].Flags := FOpen[I].Flags or badFile;
@@ -267,6 +271,7 @@ begin
   if (FVolume=nil) or (Key.Driver<>'XD') then Exit(K_no_entry);
   { A live pin keeps its volume mounted, even after the last unlink. }
   for I := 0 to High(FOpen) do begin
+    if FOpen[I].State.discarded then Continue;
     Node := FOpen[I].Node;
     if (Node.Device<>Key.Device) or (Node.Number<>Key.Inode) then Continue;
     if (Node.Generation<>Key.InodeGeneration) or
