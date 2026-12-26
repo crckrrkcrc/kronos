@@ -137,6 +137,7 @@ type
     function DiskStats: TDiskStats;
     function FlushVolume: Cardinal;
     function DiskUsage(out Available,Used: Integer): Cardinal;
+    function InodeUsage(out Available,Total: Cardinal): Cardinal;
     function Writable: Boolean;
     function Pin(const Node: TFileNode; Writer: Boolean; out State: TOpenState): Cardinal;
     procedure Unpin(State: TOpenState; Writer: Boolean);
@@ -234,6 +235,7 @@ type
     function Stat(const Path: UTF8String; out Node: TFileNode): Cardinal;
     function Flush(H: TExHandle): Cardinal;
     function DiskUsage(H: TExHandle; out Available,Used: Integer): Cardinal;
+    function VolumeUsage(const Name: string; out Blocks,FreeBlocks,Files,FreeFiles: Cardinal): Cardinal;
     function OpenDir(const Path: UTF8String; out H: TExHandle): Cardinal;
     function ReadDirBytes(H: TExHandle; out Data: TBytes): Cardinal;
     function ReadDir(H: TExHandle; out Entries: TDirectory): Cardinal;
@@ -327,6 +329,7 @@ type
     function DiskStats: TDiskStats;
     function FlushVolume: Cardinal;
     function DiskUsage(out Available,Used: Integer): Cardinal;
+    function InodeUsage(out Available,Total: Cardinal): Cardinal;
     function Writable: Boolean;
     function Pin(const Node: TFileNode; Writer: Boolean; out State: TOpenState): Cardinal;
     procedure Unpin(State: TOpenState; Writer: Boolean);

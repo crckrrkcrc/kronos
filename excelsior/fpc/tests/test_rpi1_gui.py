@@ -46,7 +46,7 @@ def check_cad(key, click, wait_for, reopen):
     key('f12')
 
 
-def check_gui(vm, filename, cad=False, reopen=False):
+def check_gui(vm, filename, mode='gui', reopen=False):
     def request(command, **arguments):
         vm.stdin.write(json.dumps(dict(execute=command, arguments=arguments)) + '\n')
         vm.stdin.flush()
@@ -81,7 +81,7 @@ def check_gui(vm, filename, cad=False, reopen=False):
         request('input-send-event', events=[
             dict(type='btn', data=dict(button='left', down=down))])
 
-    def click(dx, dy):
+    def move(dx, dy, delay=0.12):
         # QEMU's USB mouse reports a signed byte per axis.
         while dx or dy:
             x, y = (max(-110, min(110, d)) for d in (dx, dy))
@@ -90,7 +90,10 @@ def check_gui(vm, filename, cad=False, reopen=False):
                 for axis, value in [('x', x), ('y', y)]])
             dx -= x
             dy -= y
-            time.sleep(0.12)
+            time.sleep(delay)
+
+    def click(dx, dy):
+        move(dx, dy)
         button(True)
         time.sleep(0.35)
         button(False)
@@ -108,7 +111,68 @@ def check_gui(vm, filename, cad=False, reopen=False):
         return bounds and 40 <= bounds[2] <= 64
 
     boot = wait_for(prompt, 'shell prompt', 90)
-    if cad:
+    if mode == 'graphics':
+        from test_rpi_graphics import check_graphics
+        check_graphics(key, move, click, wait_for, row, boot)
+        request('quit')
+        return
+    if mode in ('editor', 'apps', 'arc'):
+        def type_line(line):
+            for char in line:
+                key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8'}.get(
+                    char, 'shift-' + char.lower() if char.isupper() else char))
+            key('ret')
+
+        def shell(frame, number):
+            return row(frame, number).tobytes() == row(boot, 1).tobytes()
+
+        if mode == 'arc':
+            type_line('ipecho.140.pas')
+            wait_for(lambda frame: shell(frame, 2), 'offline echo completion', 45)
+            type_line('exit')
+            wait_for(lambda frame: row(frame, 3).tobytes() == row(boot, 0).tobytes(),
+                     'volume flush and shell exit', 45)
+        elif mode == 'editor':
+            # Use a new document in the private XD overlay. WordMaker uses
+            # green text. Compare its glyphs to the shell's grey echo.
+            def glyphs(frame, line):
+                return row(frame, line, 3).convert('L').point(
+                    lambda value: 255 if value < 190 else 0).tobytes()
+
+            type_line('echo axb')
+            reference = wait_for(lambda frame: shell(frame, 3), 'reference text', 20)
+            expected = glyphs(reference, 2)
+            type_line('wm.789.pas axb')
+            wait_for(lambda frame: glyphs(frame, 23) == expected, 'WordMaker create prompt', 45)
+            for name in ('y', 'a', 'b', 'left', 'x', 'ctrl-k', 'x'):
+                key(name)
+            wait_for(lambda frame: shell(frame, 24) and glyphs(frame, 8) == expected,
+                     'edited text and exit', 60)
+            type_line('wm.789.pas axb')
+            wait_for(lambda frame: not shell(frame, 24) and glyphs(frame, 8) == expected,
+                     'WordMaker reopened text', 45)
+            key('ctrl-k')
+            key('x')
+            wait_for(lambda frame: shell(frame, 24), 'second WordMaker exit', 60)
+        else:
+            type_line('echo Hello World')
+            reference = wait_for(lambda frame: shell(frame, 3), 'reference text', 20)
+            type_line('hello.pas')
+            wait_for(lambda frame: shell(frame, 5) and
+                     row(frame, 4, 11).tobytes() == row(reference, 2, 11).tobytes(),
+                     'hello.pas output', 30)
+            type_line('find.177.pas /sys/os/osF*')
+
+            def matches(frame):
+                # The four osFiles and osFileSystem paths start with the typed prefix.
+                prefix = row(frame, 5, 31).crop((20 * 8, 0, 31 * 8, 16)).tobytes()
+                return shell(frame, 10) and all(row(frame, n, 11).tobytes() == prefix
+                                                for n in range(6, 10))
+
+            wait_for(matches, 'four matching source files', 45)
+        request('quit')
+        return
+    if mode == 'cad':
         check_cad(key, click, wait_for, reopen)
         wait_for(lambda frame: row(frame, 3).tobytes() == row(boot, 1).tobytes(),
                  'shell prompt after F12', 15)
@@ -140,15 +204,15 @@ def check_gui(vm, filename, cad=False, reopen=False):
     request('quit')
 
 
-def run(command, cad, reopen):
+def run(command, mode, reopen):
     with tempfile.TemporaryDirectory() as tmp:
         with subprocess.Popen(command, cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               text=True, encoding='utf-8',
-                              creationflags=subprocess.CREATE_NO_WINDOW) as process:
-            watchdog = Timer(240 if cad else 120, process.kill)
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as process:
+            watchdog = Timer(120 if mode == 'gui' else 300, process.kill)
             watchdog.start()
             try:
-                check_gui(process, Path(tmp) / 'screen.ppm', cad, reopen)
+                check_gui(process, Path(tmp) / 'screen.ppm', mode, reopen)
                 process.wait(timeout=5)
                 if process.returncode:
                     raise subprocess.CalledProcessError(process.returncode, command)
@@ -159,13 +223,15 @@ def run(command, cad, reopen):
 
 
 if __name__ == '__main__':
-    cad = sys.argv[1] == '--cad'
-    args = sys.argv[2:] if cad else sys.argv[1:]
+    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--graphics', '--editor', '--apps') else 'gui'
+    args = sys.argv[2:] if mode != 'gui' else sys.argv[1:]
     command = [str(Path(args[0]).resolve()), *args[1:], '-qmp', 'stdio']
-    run(command, cad, False)
-    if cad:
+    run(command, mode, False)
+    if mode == 'cad':
         # Start a new VM with the same private SD to rule out the in-memory XD overlay.
-        run(command, cad, True)
+        run(command, mode, True)
         print('RPi 1 bCad: draw, save, reopen after reboot, F12 and pwd OK')
-    else:
+    elif mode == 'gui':
         print('RPi 1 GUI: pwd, pointer movement and left button OK')
+    else:
+        print(f'RPi 1 {mode} OK')

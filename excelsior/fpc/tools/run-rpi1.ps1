@@ -1,7 +1,10 @@
 param(
     [string]$Qemu,
     [switch]$TestGui,
-    [switch]$TestCad
+    [switch]$TestCad,
+    [switch]$TestApps,
+    [switch]$TestEditor,
+    [switch]$TestGraphics
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,8 +28,10 @@ if (-not $Qemu) {
 if (-not (Test-Path -LiteralPath $Qemu -PathType Leaf)) {
     throw 'Specify -Qemu with the path to qemu-system-arm.exe.'
 }
-if ($TestGui -and $TestCad) { throw 'Choose either -TestGui or -TestCad.' }
-$testing = $TestGui -or $TestCad
+$checks = @('TestGui', 'TestCad', 'TestApps', 'TestEditor', 'TestGraphics' |
+    Where-Object { $PSBoundParameters[$_] })
+if ($checks.Count -gt 1) { throw 'Choose only one test mode.' }
+$testing = $checks.Count -eq 1
 if ($testing) {
     $card = Join-Path ([IO.Path]::GetTempPath()) ("excelsior-" + [guid]::NewGuid() + ".img")
     [IO.File]::Copy($sd, $card)
@@ -46,7 +51,7 @@ if ($testing) {
 }
 try {
     $drive = 'if=sd,format=raw,file=' + $card.Replace(',', ',,')
-    $display = if ($TestCad) { 'none' } else { 'gtk' }
+    $display = if ($testing -and -not $TestGui) { 'none' } else { 'gtk' }
     $vmArgs = @(
         '-M', 'raspi1ap', '-kernel', $kernel, '-display', $display,
         '-device', 'usb-kbd', '-device', 'usb-mouse', '-serial', 'none',
@@ -54,11 +59,9 @@ try {
     )
     if ($testing) {
         $test = Join-Path $PSScriptRoot '..\tests\test_rpi1_gui.py'
-        if ($TestCad) {
-            & python $test --cad $Qemu @vmArgs
-        } else {
-            & python $test $Qemu @vmArgs
-        }
+        $options = @()
+        if (-not $TestGui) { $options += '--' + $checks[0].Substring(4).ToLowerInvariant() }
+        & python $test @options $Qemu @vmArgs
     } else {
         & $Qemu @vmArgs
     }

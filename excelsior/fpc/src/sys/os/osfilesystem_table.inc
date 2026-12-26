@@ -570,6 +570,26 @@ begin
   Result := FVolume.Device(FOpen[I].Node.Device).DiskUsage(Available,Used);
 end;
 
+function TFileTable.VolumeUsage(const Name: string; out Blocks,FreeBlocks,Files,FreeFiles: Cardinal): Cardinal;
+var H: TExHandle;
+    Available,Used: Integer;
+    Node: TFileNode;
+    Disk: IExVolume;
+begin
+  Result := OpenDir(Name,H);
+  if Result<>K_ok then Exit;
+  try
+    Result := Describe(H,Node);
+    if Result<>K_ok then Exit;
+    Disk := FVolume.Device(Node.Device);
+    Result := Disk.DiskUsage(Available,Used);
+    if Result<>K_ok then Exit;
+    FreeBlocks := Available div BlockSize;
+    Blocks := FreeBlocks+Cardinal(Used div BlockSize);
+    Result := Disk.InodeUsage(FreeFiles,Files);
+  finally Close(H) end;
+end;
+
 { osFiles.read_dir returns the on-disk dnode array, including deleted
   slots and the parent. ListDir is a filtered view for path resolution. }
 function TFileTable.ReadDirBytes(H: TExHandle; out Data: TBytes): Cardinal;

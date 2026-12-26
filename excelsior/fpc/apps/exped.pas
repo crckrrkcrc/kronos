@@ -1,7 +1,16 @@
-program ExPed;
 {$mode objfpc}{$H+}{$B-}
-uses cthreads, SysUtils, Math, Types, ExFileSystem, ExFiles, ExValues, ExFonts,
-  ExSDLGraph, ExPedBoard;
+{$ifdef ultibo}
+unit ExPed;
+interface
+uses ExFiles;
+procedure EditBoard(Files: TExFiles; const Model: string);
+implementation
+uses ExRpiGraph,
+{$else}
+program ExPed;
+uses cthreads, ExFileSystem, ExFiles, ExSDLGraph,
+{$endif}
+  SysUtils, Math, Types, ExValues, ExFonts, ExPedBoard;
 
 const
   W=640; H=360; View=506;
@@ -12,7 +21,8 @@ type
   TMode=(SelectMode,Moving,Routing);
   TEditor=class
     Board: TPedBoard;
-    Host: TSDLGraph;
+    Host: {$ifdef ultibo}TRpiGraph{$else}TSDLGraph{$endif};
+    ModelName: string;
     Font: ICell;
     Frame: array[0..W*H-1] of Cardinal;
     Scale: Double;
@@ -36,7 +46,7 @@ type
     procedure Pick;
     procedure Click;
     procedure Key(K: Integer);
-    procedure TestEvents;
+    {$ifndef ultibo}procedure TestEvents;{$endif}
     procedure Run;
   end;
 
@@ -166,7 +176,7 @@ begin
   end;
   if Mode=Routing then Stroke(Screen(Active.A),Screen(RouteTarget(False)),
     EnsureRange(Round(Board.Tools[Tool].Radius*Scale),0,12),Mint);
-  LabelAt(12,8,'PED  /  '+ParamStr(2),Mint);
+  LabelAt(12,8,'PED  /  '+ModelName,Mint);
   LabelAt(12,H-22,Status,Paper);
   for I:=View to W-1 do for J:=0 to H-1 do Dot(I,J,Panel);
   LabelAt(518,9,'EXCELSIOR   PED',Paper);
@@ -196,6 +206,12 @@ begin
   LabelAt(518,296,'E / Del Set / cut',Paper);
   LabelAt(518,311,'S    Save and exit',Gold);
   LabelAt(518,326,'F12  Discard',Muted);
+  {$ifdef ultibo}
+  for I:=-5 to 5 do begin
+    Dot(Mouse.X+I,H-1-Mouse.Y,Gold);
+    Dot(Mouse.X,H-1-Mouse.Y+I,Gold)
+  end;
+  {$endif}
   Host.Draw(Frame)
 end;
 
@@ -262,6 +278,7 @@ begin
   Step:=Max(1,Round(45/Scale));
   case K of
     27: begin Mode:=SelectMode; Status:='Select a component or a signal pad' end;
+    { Screen maps board X to downward rows and board Y to rightward columns. }
     128: Dec(Center.X,Step);
     129: Inc(Center.X,Step);
     130: Inc(Center.Y,Step);
@@ -306,6 +323,7 @@ begin
   end
 end;
 
+{$ifndef ultibo}
 procedure TEditor.TestEvents;
   procedure Hit(P: TPoint);
   begin
@@ -341,20 +359,26 @@ begin
   Hit(Point(360,1200)); Hit(Point(240,1360)); Host.PushKey(27); Host.PushKey(Ord('s'))
 end;
 
+{$endif}
 procedure TEditor.Run;
 var Old,Budget: Integer; Changed: Boolean;
 begin
   Font:=DefaultFont; Tool:=Board.DefaultTool; Active.Fixed:=True; Selected:=-1; Net:=-1;
   Mouse:=Point(W div 2,H-1-H div 2);
   Status:='Select a component or a signal pad';
-  Host:=TSDLGraph.CreatePanel('Excelsior | PED | '+ParamStr(2),W,H);
+  {$ifdef ultibo}
+  Host:=TRpiGraph.CreatePanel(W,H);
+  {$else}
+  Host:=TSDLGraph.CreatePanel('Excelsior | PED | '+ModelName,W,H);
+  {$endif}
   try
     Fit; Render;
-    if Smoke then TestEvents;
+    {$ifndef ultibo}if Smoke then TestEvents;{$endif}
     Budget:=100;
     while not Host.Quit do begin
       if Smoke then begin Dec(Budget); if Budget=0 then raise Exception.Create('SDL timeout') end;
       Changed:=Host.Pump(100);
+      if Host.Quit then Break;
       if Changed then begin
         Inc(Mouse.X,Host.DX); Dec(Mouse.Y,Host.DY);
         Old:=Buttons; Buttons:=Host.Buttons;
@@ -363,14 +387,29 @@ begin
       if Host.Key<>0 then begin Key(Host.Key); Host.Key:=0; Changed:=True end;
       if Changed and not Host.Quit then Render
     end;
+    {$ifndef ultibo}
     if Smoke and (ParamStr(4)='--smoke') and ((BlockedMoves<>1) or (BlockedRoutes<>3) or not Save) then
       raise Exception.CreateFmt('unexpected result: blocked moves=%d, blocked routes=%d, save=%d',
         [BlockedMoves,BlockedRoutes,Ord(Save)]);
     if Smoke then WriteLn('PED SDL parts=',Length(Board.State.Parts),
       ' nets=',Length(Board.Nets),' segments=',Length(Board.State.Tracks))
+    {$endif}
   finally Host.Free end
 end;
 
+{$ifdef ultibo}
+procedure EditBoard(Files: TExFiles; const Model: string);
+var Editor: TEditor;
+begin
+  Editor:=TEditor.Create;
+  try
+    Editor.ModelName:=Model;
+    Editor.Board:=TPedBoard.Create(Files,Model);
+    Editor.Run;
+    if Editor.Save then Editor.Board.WriteBoard
+  finally Editor.Board.Free; Editor.Free end
+end;
+{$else}
 procedure Main;
 var Disk: TXDFileSystem; Volume: IExVolume; Files: TExFiles; Editor: TEditor;
 begin
@@ -381,7 +420,8 @@ begin
   Files:=TExFiles.Create(Volume);
   Editor:=TEditor.Create;
   try
-    Editor.Board:=TPedBoard.Create(Files,ParamStr(2));
+    Editor.ModelName:=ParamStr(2);
+    Editor.Board:=TPedBoard.Create(Files,Editor.ModelName);
     Editor.Smoke:=(ParamStr(4)='--smoke') or (ParamStr(4)='--cut');
     Editor.Run;
     if Editor.Save then begin
@@ -399,4 +439,5 @@ begin
   try Main except
     on E: Exception do begin WriteLn(StdErr,'exped: ',E.Message); ExitCode:=1 end
   end
+{$endif}
 end.

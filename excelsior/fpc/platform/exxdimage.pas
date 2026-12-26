@@ -124,9 +124,25 @@ end;
 {$endif}
 
 procedure SaveNewImage(Stream: TStream; const Path: string);
+{$ifdef ultibo}
+var Temp: string; F: TFileStream;
+begin
+  Temp:=Path+'.part';
+  if FileExists(Path) or DirectoryExists(Path) or FileExists(Temp) or DirectoryExists(Temp) then
+    raise EBlockDevice.Create('Image already exists: '+Path);
+  F:=TFileStream.Create(Temp,fmCreate);
+  try
+    Stream.Position:=0;
+    F.CopyFrom(Stream,Stream.Size)
+  finally F.Free end;
+  if FileExists(Path) or not RenameFile(Temp,Path) then
+    raise EBlockDevice.Create('Cannot publish image: '+Path)
+end;
+{$else}
 begin
   PublishImage(Stream,Path,[]);
 end;
+{$endif}
 
 procedure TXDImage.SaveNew(const path: string);
 begin

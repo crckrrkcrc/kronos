@@ -8,7 +8,8 @@ procedure Cat(T: TExTask);
 procedure List(T: TExTask);
 
 implementation
-uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$if defined(EX_RPI_CAD)}ExRpiCAD,{$elseif defined(EX_AOT)}ExCode,{$endif} ExCopy, ExProgramImports, ExTimeCmd, ExStdIO, ExFileCommands, ExFileTypes, ExMxCat, ExMxEcho, ExMxDu, ExMxMkdir, ExMxLs;
+uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$ifdef EX_RPI_CAD}ExRpiCAD,ExRpiArchive,ExRpiExtra,ExRpiSK,ExRpiLRK,{$endif}
+  {$ifdef EX_AOT}ExCode,{$endif} ExCopy, ExProgramImports, ExTimeCmd, ExStdIO, ExFileCommands, ExFileTypes, ExMxCat, ExMxEcho, ExMxDu, ExMxMkdir, ExMxLs;
 
 procedure Cat(T: TExTask);
 begin
@@ -75,6 +76,7 @@ begin
     'help': begin
       T.IO.WriteLn('pwd   cd [DIR]   ls [-1arluDF] [DIR ...]   cat [PATH ...]   whoami   help   home [DIR]   bye   exit');
       {$ifdef EX_RPI_CAD}T.IO.WriteLn('bcad   drawing editor (F12 to return to the shell)');{$endif}
+      {$ifdef EX_HOSTED_APPS}T.IO.WriteLn('apps.pas [substring]   filter commands and source paths, e.g. apps.pas ped');{$endif}
       T.IO.WriteLn('ls.mx [-lart1fciuvynDFs] [PATTERN ...] [after=DATE] [before=DATE]');
       T.IO.WriteLn('find PATTERN [-qvfdzy] [after=DATE] [before=DATE] [cmd="echo %s"]');
       T.IO.WriteLn('cp.mx [-qvcdr] SOURCE ... DEST   copy trees, verify and preserve dates');
@@ -117,7 +119,7 @@ begin
   end;
 end;
 
-{$if defined(EX_AOT) and not defined(EX_RPI_CAD)}
+{$ifdef EX_AOT}
 procedure StaticProgram(T: TExTask);
 var Graph: TCodeGraph;
     Name: string;
@@ -126,17 +128,23 @@ begin
   Graph := TCodeGraph.Create(T.Files,T.Env,nil,nil);
   try
     T.Env.Get('NAME',Name);
-    if Name='mx.pas' then Graph.ExecuteStatic(T,'mx')
+    {$ifndef EX_RPI_CAD}
+    if Name='mx.pas' then Graph.ExecuteStatic(T,'mx') else
+    {$endif}
     {$ifdef EX_STATIC_UNITS}
-    else if Name='xxx.pas' then Graph.ExecuteStatic(T,'xxx')
-    else if Name='crc.pas' then Graph.ExecuteStatic(T,'crc')
+    if Name='xxx.pas' then Graph.ExecuteStatic(T,'xxx',704)
+    else if Name='crc.pas' then Graph.ExecuteStatic(T,'crc',594)
     else if Name='parity.pas' then begin
       if T.Args.Number('b',Bit) and ((Bit<0) or (Bit>63)) then
         raise ECommandError.Create('parity bit must be in 0..63');
-      Graph.ExecuteStatic(T,'parity')
-    end
+      Graph.ExecuteStatic(T,'parity',679)
+    end else
     {$endif}
-    else Graph.ExecuteStatic(T,'StaticProbe');
+    {$ifdef EX_RPI_CAD}
+    raise ECommandError.Create('unknown static program: '+Name);
+    {$else}
+    Graph.ExecuteStatic(T,'StaticProbe');
+    {$endif}
   finally Graph.Free end;
 end;
 {$endif}
@@ -147,14 +155,21 @@ begin
   {$ifdef EX_HOSTED_APPS}RegisterOptional(Loader);{$endif}
   {$if defined(EX_RPI_CAD)}
   Loader.RegisterModule('bcad',[],0,nil,nil,@RunCAD);
+  RegisterRpiApps(Loader);
+  RegisterArchiveApps(Loader);
+  RegisterExtraApps(Loader);
+  Loader.RegisterModule('sk.pas',[],0,nil,nil,@ExRpiSK.Run);
+  Loader.RegisterModule('lrk.pas',[],0,nil,nil,@ExRpiLRK.Run);
   {$elseif defined(EX_AOT)}
   Loader.RegisterModule('mx.pas',[],0,nil,nil,@StaticProgram);
+  Loader.RegisterModule('editor.probe',[],0,nil,nil,@StaticProgram);
+  {$endif}
+  {$ifdef EX_AOT}
   {$ifdef EX_STATIC_UNITS}
   Loader.RegisterModule('xxx.pas',[],0,nil,nil,@StaticProgram);
   Loader.RegisterModule('crc.pas',[],0,nil,nil,@StaticProgram);
   Loader.RegisterModule('parity.pas',[],0,nil,nil,@StaticProgram);
   {$endif}
-  Loader.RegisterModule('editor.probe',[],0,nil,nil,@StaticProgram);
   {$endif}
   Loader.RegisterModule('time',[],0,nil,nil,@ExTimeCmd.Run);
   Loader.RegisterModule('du',[],0,nil,nil,@ExMxDu.Run);

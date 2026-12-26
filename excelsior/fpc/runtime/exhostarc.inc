@@ -9,7 +9,11 @@
     Empty:=nil; R:=Default(TXDRequest); R.Op:=rqGetSpec;
     if Task.Files.DoIO('/dev/arc0',R,Empty)<>K_ok then Exit;
     if R.DMode and xdWriteProtected<>0 then
+      {$ifdef ultibo}
+      raise ECommandError.Create('arc0 read-only: check C:\arc0.out and C:\arc0.out.part');
+      {$else}
       raise ECommandError.Create('arc0 needs --save-device for replies');
+      {$endif}
     { Reserve the procedure cell, input sector, two callback parameters
       and one output sector below the task stack. }
     ArcBase:=S; Inc(S,1+128+2+128)
