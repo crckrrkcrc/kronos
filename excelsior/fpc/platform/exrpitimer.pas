@@ -10,6 +10,9 @@ uses Classes;
 type
   TComputeWindow = record
     Id, LowSP, HighSP: PtrUInt;
+    {$ifdef EX_RPI_BARE}
+    TextStart,TextEnd: PtrUInt;
+    {$endif}
     TLS: Pointer;
     State: PLongWord;
     FallbackClock: TThreadMethod;
@@ -20,6 +23,7 @@ procedure StartRpiTimer;
 procedure StopRpiTimer;
 {$ifdef EX_RPI_BARE}
 function WaitForRpiTick: Boolean;
+procedure ExchangeText(var First,Limit: PtrUInt);
 {$endif}
 function RpiClockMS: QWord;
 function EnterCompute: Boolean;
@@ -112,6 +116,24 @@ begin
   RestoreIRQ(Mask);
 end;
 
+{$ifdef EX_RPI_BARE}
+{ The active text belongs to this task. ExchangeWindow carries its bounds
+  through yields and restores the interrupted caller on a nested launch. }
+procedure ExchangeText(var First,Limit: PtrUInt);
+var Mask: TIRQMask;
+    SavedStart,SavedEnd: PtrUInt;
+begin
+  Mask := SaveIRQ;
+  SavedStart := Window.TextStart;
+  SavedEnd := Window.TextEnd;
+  Window.TextStart := First;
+  Window.TextEnd := Limit;
+  First := SavedStart;
+  Limit := SavedEnd;
+  RestoreIRQ(Mask);
+end;
+{$endif}
+
 procedure Checkpoint(Slot: PLongWord);
 begin
   try
@@ -170,13 +192,18 @@ begin
 end;
 
 function CanInterrupt(PC: PtrUInt; State: LongWord; Frame: PtrUInt): Boolean;
-var FP, Bottom, Depth: PtrUInt;
+var FP, Bottom, Depth, First: PtrUInt;
 begin
   Result := False;
   if (PC and 3)<>0 then Exit;
-  if (State=Automatic) and ((PC<PtrUInt(@AppsBegin)) or (PC>=PtrUInt(@AppsEnd))) then Exit;
+  First := PtrUInt(@AppsBegin);
+  {$ifdef EX_RPI_BARE}
+  if (PC>=Window.TextStart) and (PC<Window.TextEnd) then First := Window.TextStart
+  else
+  {$endif}
+  if (State=Automatic) and ((PC<First) or (PC>=PtrUInt(@AppsEnd))) then Exit;
   if (PC<4) or (PLongWord(PC)^=$E51FF004) or IsCall(PLongWord(PC)^) then Exit;
-  if ((State=Graphics) or (PC>PtrUInt(@AppsBegin))) and IsCall(PLongWord(PC-4)^) then Exit;
+  if ((State=Graphics) or (PC>First)) and IsCall(PLongWord(PC-4)^) then Exit;
   if Guarded(PC) or Guarded(PLongWord(Frame+52)^) then Exit;
   Bottom := Frame+64;
   FP := PLongWord(Frame+44)^;

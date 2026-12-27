@@ -1,11 +1,12 @@
 param(
     [Parameter(Mandatory)][string]$Template,
-    [Parameter(Mandatory)][string]$Folder
+    [Parameter(Mandatory)][string]$Folder,
+    [scriptblock]$InstallApps
 )
 
 $ErrorActionPreference = 'Stop'
 $card = Join-Path $Folder 'sd-partitions.img'
-if (Test-Path -LiteralPath $card -PathType Leaf) { return $card }
+if (-not $InstallApps -and (Test-Path -LiteralPath $card -PathType Leaf)) { return $card }
 
 $sector = 512
 $fatStart = 2048
@@ -31,8 +32,9 @@ function Confirm-SDTemplate([IO.Stream]$Stream) {
         $mbr[466] -ne 0xda -or [BitConverter]::ToUInt32($mbr, 470) -ne $xdStart -or
         $count -eq 0 -or $count -gt ($cardSize / $sector - $xdStart) -or
         $mbr[482] -ne 0 -or $mbr[498] -ne 0) {
-        throw "Invalid SD template $Template. Run make -C excelsior/fpc rpi1-gui."
+        throw 'Invalid SD template or partition table.'
     }
+    return $count * $sector
 }
 
 function Confirm-LegacyFat([IO.Stream]$Stream) {
@@ -58,13 +60,63 @@ function Confirm-LegacyFat([IO.Stream]$Stream) {
     }
 }
 
+function Update-Programs {
+    $session = $card + '.' + [guid]::NewGuid()
+    $before = $session + '.dsk'
+    $after = $session + '.new.dsk'
+    $staged = $session + '.img'
+    $backup = $session + '.bak'
+    $original = $copy = $null
+    try {
+        try {
+            # Keep writers out until Replace has made the backup.
+            $share = [IO.FileShare]::Read -bor [IO.FileShare]::Delete
+            $original = [IO.File]::Open($card, 'Open', 'Read', $share)
+        } catch [IO.IOException] {
+            throw "Cannot update $card. Close QEMU first. $_"
+        }
+        $size = Confirm-SDTemplate $original
+        $original.Position = $xdStart * $sector
+        $disk = [byte[]]::new($size)
+        $offset = 0
+        while ($offset -lt $size) {
+            $n = $original.Read($disk, $offset, $size - $offset)
+            if ($n -eq 0) { throw 'Short XD1 partition.' }
+            $offset += $n
+        }
+        [IO.File]::WriteAllBytes($before, $disk)
+        & $InstallApps $before $after | Out-Host
+        if ([IO.FileInfo]::new($after).Length -ne $size) { throw 'XD1 size changed during installation.' }
+        $copy = [IO.File]::Open($staged, 'CreateNew', 'Write', 'None')
+        $original.Position = 0
+        $original.CopyTo($copy)
+        $copy.Position = $xdStart * $sector
+        $disk = [IO.File]::ReadAllBytes($after)
+        $copy.Write($disk, 0, $size)
+        $copy.Flush($true)
+        $copy.Dispose()
+        [IO.File]::Replace($staged, $card, $backup)
+        Write-Host "Previous card saved as $backup"
+    } finally {
+        if ($copy) { $copy.Dispose() }
+        if ($original) { $original.Dispose() }
+        [IO.File]::Delete($before)
+        [IO.File]::Delete($after)
+        [IO.File]::Delete($staged)
+    }
+}
+
 [IO.Directory]::CreateDirectory($Folder) | Out-Null
+if (Test-Path -LiteralPath $card -PathType Leaf) {
+    Update-Programs
+    return $card
+}
 $legacy = Join-Path $Folder 'sd-user.img'
 $temp = $card + '.' + [guid]::NewGuid()
 $source = $old = $output = $null
 try {
     $source = [IO.File]::Open($Template, 'Open', 'Read', 'Read')
-    Confirm-SDTemplate $source
+    $null = Confirm-SDTemplate $source
     if (Test-Path -LiteralPath $legacy) {
         try {
             $old = [IO.File]::Open($legacy, 'Open', 'Read', 'Read')
@@ -95,4 +147,5 @@ try {
     if ($old) { $old.Dispose() }
     if ($source) { $source.Dispose() }
 }
+if ($InstallApps) { Update-Programs }
 return $card

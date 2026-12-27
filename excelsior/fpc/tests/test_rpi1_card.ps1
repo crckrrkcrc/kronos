@@ -80,6 +80,44 @@ try {
     $lock = [IO.File]::Open($legacy, 'Open', 'ReadWrite', 'None')
     try { & $prepare $template $folder | Out-Null } finally { $lock.Dispose() }
     Check-Byte $card ($start + 8192) 0x99
+    $currentHash = (Get-FileHash $card).Hash
+    $apply = {
+        param($Source, $Target)
+        if ([IO.FileInfo]::new($Source).Length -ne 64KB) { throw 'Incorrect XD1 extent' }
+        Check-Byte $Source 0 0x42
+        [IO.File]::Copy($Source, $Target)
+        Set-CardBytes $Target 512 0x45
+    }
+    $lock = [IO.File]::Open($card, 'Open', 'ReadWrite', 'ReadWrite')
+    try {
+        & $prepare $template $folder -InstallApps $apply | Out-Null
+        throw 'Updated a card held by QEMU'
+    } catch {
+        if ($_.Exception.Message -notmatch 'Close QEMU') { throw }
+    } finally { $lock.Dispose() }
+    try {
+        & $prepare $template $folder -InstallApps {
+            param($Source, $Target)
+            [IO.File]::WriteAllBytes($Target, @(0))
+        } | Out-Null
+        throw 'Accepted a short XD1 partition'
+    } catch {
+        if ($_.Exception.Message -notmatch 'XD1 size changed') { throw }
+    }
+    if ((Get-FileHash $card).Hash -ne $currentHash -or
+        @(Get-ChildItem -LiteralPath $folder | Where-Object { $_.Name -like 'sd-partitions.img.*' }).Count -ne 0) {
+        throw 'A failed update modified the card or left temporary files'
+    }
+    if ((& $prepare $template $folder -InstallApps $apply) -ne $card) {
+        throw 'Incorrect path after update'
+    }
+    $backup = @(Get-ChildItem -LiteralPath $folder -Filter 'sd-partitions.img.*.bak')
+    if ($backup.Count -ne 1 -or (Get-FileHash $backup[0].FullName).Hash -ne $currentHash) {
+        throw 'No exact backup of the old card'
+    }
+    Check-Byte $card ($start + 8192) 0x99
+    Check-Byte $card $xd 0x42
+    Check-Byte $card ($xd + 512) 0x45
     Write-Output 'RPi 1 SD: fresh copy, locked card, invalid MBR/BPB, FAT16 migration and reuse OK'
 } finally {
     [IO.Directory]::Delete($folder, $true)

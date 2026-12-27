@@ -1,7 +1,7 @@
 """Generate the Ultibo application registry, static dispatcher and bCad fonts."""
+import argparse
 import csv
 import re
-import sys
 from pathlib import Path
 from hosted_apps import build
 from hosted_audit import MAJOR, APPS, ROOT
@@ -117,7 +117,7 @@ def inventory(output, programs):
         raise ValueError(f'Applications missing from PORT-HOSTED.csv: {sorted(entries)}')
 
 
-def generate(directory):
+def generate(directory, bare=False):
     extras = [(path,cmd,index) for path,(cmd,index) in STATIC.items()]
     extras += [(path,cmd,'') for path,cmd in {**ARCHIVE,**NATIVE}.items()]
     extras += [('apps/exped.pas','ped',''),('apps/exdesktop.pas','desktop',''),
@@ -129,13 +129,13 @@ def generate(directory):
                    if row['status']=='alias']
     if aliases:
         build(directory, rpi=True, skip=COMPILERS | DEVICES, extra=extras+aliases)
-    cad_modules(directory, programs)
+    cad_modules(directory, programs, bare)
     build_extra(directory)
     fonts(directory)
     return programs
 
 
-def cad_modules(output, programs):
+def cad_modules(output, programs, bare=False):
     # Keep module IDs: generated Run procedures refer to the original slot numbers.
     static = Path('runtime/static')
     names = (static / 'exstaticuses.inc').read_text().split(',')
@@ -151,25 +151,48 @@ def cad_modules(output, programs):
     dispatcher = (static / 'exstatic.inc').read_text()
     services = set(map(int,re.findall(r"Modules\[(\d+)\]\.Name := '@",dispatcher)))
     used = set()
+    imported = set()
     while pending:
         index = pending.pop()
         if index in used or index in services:
             continue
         used.add(index)
         source = sources[units[index].lower()].read_text()
-        pending.extend(map(int, re.findall(r'Imports\[\d+\]\.Target := (\d+);', source)))
+        targets = set(map(int, re.findall(r'Imports\[\d+\]\.Target := (\d+);', source)))
+        imported.update(targets)
+        pending.extend(targets)
 
-    (output / 'exstaticuses.inc').write_text(''.join(f'  {units[n]},\n' for n in sorted(used)))
+    external = {}
+    if bare:
+        from rpi_arm import arm_roots
+        external = arm_roots()
+        commands = {n: cmd for _,cmd,n in programs if n != ''}
+        commands.update({n: cmd for cmd,n in STATIC.values()})
+        for n, root in external.items():
+            if n not in used or n in imported or commands[n].removesuffix('.pas') != root.command:
+                raise ValueError(f'Expected a registered leaf program for slot {n}')
+            if f'      {n}: Run{n}(PC, Direct);\n' not in dispatcher:
+                raise ValueError(f'Custom dispatcher for ARM slot {n}')
+    (output / 'exstaticuses.inc').write_text(
+        ''.join(f'  {units[n]},\n' for n in sorted(used - external.keys())))
     # Drop unused initializers and complete case arms including nested CAD handlers.
     lines = []
     keep = True
     for line in dispatcher.splitlines(keepends=True):
         match = re.match(r'^    Init(\d+)\(', line)
-        if match and int(match[1]) not in used:
-            continue
+        if match:
+            n = int(match[1])
+            if n not in used:
+                continue
+            if n in external:
+                root = external[n]
+                imports = ','.join(map(str, root.imports))
+                line = f"    LoadArmRoot({n},'{root.name}','{root.command}',Modules[{n}],[{imports}]);\n"
         arm = re.match(r'^      (\d+): ', line)
         if arm:
             keep = int(arm[1]) in used
+            if int(arm[1]) in external:
+                line = f'      {arm[1]}: RunArmRoot(PC, Direct);\n'
         elif line.startswith('    else Trap('):
             keep = True
         if keep:
@@ -192,6 +215,9 @@ def fonts(output):
 
 
 if __name__ == '__main__':
-    directory = Path(sys.argv[1])
-    directory.mkdir(parents=True, exist_ok=True)
-    generate(directory)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    parser.add_argument('--bare', action='store_true')
+    args = parser.parse_args()
+    args.directory.mkdir(parents=True, exist_ok=True)
+    generate(args.directory, args.bare)

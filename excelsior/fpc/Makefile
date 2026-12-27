@@ -480,23 +480,47 @@ test-rpi1-apps:
 RPI_BARE_DIR = build/rpi1/QEMURPIA-bare
 RPI_BARE_FLAGS = $(RPI_FLAGS) -dEX_RPI_BARE -dEX_RPI_UART
 RPI_BARE_SD_FLAGS = $(RPI_FLAGS) -dEX_RPI_BARE -dEX_BARE_SD
+RPI_INSTALL_DIR = build/rpi1/install
+RPI_INSTALL = $(RPI_INSTALL_DIR)/rpi_install
+
+# The installer publishes a new image. Stage the copy so that a full disk
+# leaves both the original and the previous build intact.
+define install-arm-disk
+	set -eu; target="$(1)/xd1-arm.dsk"; source="$(BOOT_IMAGE)"; \
+	  if test "$$source" -ef "$$target"; then echo "BOOT_IMAGE must differ from $$target" >&2; exit 1; fi; \
+	  work=$$(mktemp -d "$(1)/install.XXXXXXXX"); trap 'rm -rf "$$work"' EXIT; \
+	  $(if $(2),$(RPI_SEED_DIR)/rpi_seed "$$source" "$$work/seed.dsk"; source="$$work/seed.dsk";) \
+	  $(RPI_INSTALL) "$$source" "$$work/programs.dsk" "$(1)/bin-arm"; \
+	  mv -f "$$work/programs.dsk" "$$target"
+endef
+
+.PHONY: rpi1-bare-apps test-rpi1-bare-apps
+rpi1-bare-apps:
+	$(MAKE) rpi1-arm-bin RPI_DIR=$(RPI_BARE_DIR)-gui RPI_FLAGS="$(RPI_BARE_SD_FLAGS) -dEX_BARE_GUI"
+
+test-rpi1-bare-apps: rpi1-bare
+	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)/bin-arm
+	$(PYTHON) tests/test_rpi1_arm.py $(RPI_BARE_DIR)/kernel.qimg "$(BOOT_IMAGE)" $(RPI_INSTALL) $(RPI_BARE_DIR)/bin-arm
 
 rpi1-bare-sd:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR)-sd RPI_FLAGS="$(RPI_BARE_SD_FLAGS) -dEX_RPI_UART"
+	$(call install-arm-disk,$(RPI_BARE_DIR)-sd)
 
 test-rpi1-bare-sd: rpi1-bare-sd
-	$(PYTHON) tests/test_rpi1_bare_sd.py $(RPI_BARE_DIR)-sd/kernel.qimg "$(BOOT_IMAGE)"
+	$(PYTHON) tests/test_rpi1_bare_sd.py $(RPI_BARE_DIR)-sd/kernel.qimg "$(RPI_BARE_DIR)-sd/xd1-arm.dsk"
 
 rpi1-bare:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR) RPI_FLAGS="$(RPI_BARE_FLAGS)"
+	$(call install-arm-disk,$(RPI_BARE_DIR))
 
 test-rpi1-bare:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR)-test RPI_FLAGS="$(RPI_BARE_FLAGS) -dEX_RPI_TEST_CONTEXT -Fu../../../tests -Fu../../../apps"
+	$(call install-arm-disk,$(RPI_BARE_DIR)-test)
 	$(PYTHON) tests/test_rpi_sections.py $(RPI_BARE_DIR)-test/excelsior_rpi1.elf
-	$(PYTHON) tests/test_rpi1_bare.py $(RPI_BARE_DIR)-test/kernel.qimg "$(BOOT_IMAGE)"
+	$(PYTHON) tests/test_rpi1_bare.py $(RPI_BARE_DIR)-test/kernel.qimg "$(RPI_BARE_DIR)-test/xd1-arm.dsk"
 
 run-rpi1-bare: rpi1-bare
-	$(PYTHON) tests/test_rpi1_bare.py $(RPI_BARE_DIR)/kernel.qimg "$(BOOT_IMAGE)" --interactive
+	$(PYTHON) tests/test_rpi1_bare.py $(RPI_BARE_DIR)/kernel.qimg "$(RPI_BARE_DIR)/xd1-arm.dsk" --interactive
 
 ifneq ($(filter -dEX_RPI_BARE,$(RPI_FLAGS)),)
 ifneq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)
@@ -508,8 +532,13 @@ RPI_MSG ?= $(firstword $(wildcard $(RPI_FPCSRC)/compiler/msg/errore.msg /usr/lib
 RPI_EMBEDDED = $(abspath build/rpi1/arm-embedded)
 RPI_FPC = $(RPI_EMBEDDED)/ppcrossarm
 RPI_TARGET = -n -Sc -Tembedded $(RPI_ARM) -Fu$(RPI_EMBEDDED)/rtl -Fu../../../platform/bare -k-T../../../platform/bare/memory.ld
-.PHONY: rpi1-embedded-rtl
-rpi1: rpi1-embedded-rtl
+.PHONY: rpi1-embedded-rtl rpi1-arm-bin
+rpi1: rpi1-arm-bin
+
+rpi1-arm-bin: rpi1-embedded-rtl
+	mkdir -p $(RPI_INSTALL_DIR)
+	flock $(RPI_INSTALL_DIR)/.lock $(FPC) $(FLAGS) -FU$(RPI_INSTALL_DIR) -FE$(RPI_INSTALL_DIR) tools/rpi_install.pas
+	$(PYTHON) tools/rpi_arm.py --output $(RPI_DIR)/bin-arm --compiler "$(RPI_EMBEDDED)/ppcrossarm" --rtl "$(RPI_EMBEDDED)/rtl" $(if $(RPI_CAD),--cad)
 
 rpi1-embedded-rtl:
 	$(PYTHON) tools/rpi_embedded.py "$(RPI_EMBEDDED)" "$(RPI_FPCSRC)" "$(RPI_MSG)" "$(FPC)" $(RPI_ARM)
@@ -518,7 +547,7 @@ endif
 rpi1:
 	mkdir -p $(RPI_DIR)
 ifdef RPI_CAD
-	$(PYTHON) tools/rpi_cad.py $(RPI_DIR)
+	$(PYTHON) tools/rpi_cad.py $(RPI_DIR) $(if $(RPI_EMBEDDED),--bare)
 	$(PYTHON) tools/rpi_resources.py $(RPI_DIR)
 endif
 ifdef RPI_APP_LINK
@@ -543,13 +572,14 @@ endif
 endif
 endif
 
-# Custom boot disks keep their exact contents, including on nearly full volumes.
+# Seed graphical resources only on the stock XD1. Bare disks also need /bin/*.arm.
 ifeq ($(BOOT_IMAGE),../xd/xd1.dsk)
 ifdef RPI_CAD
 RPI_SEED_ARGS = --seed-resources $(RPI_SEED_DIR)/rpi_seed
 endif
 endif
 
+rpi1-bare-gui: RPI_GUI_DISK = $(RPI_GUI_DIR)/xd1-arm.dsk
 rpi1-bare-gui: RPI_SEED_DIR = build/rpi1/seed-bare
 rpi1-bare-gui: RPI_GUI_DIR = $(RPI_BARE_DIR)-gui
 rpi1-bare-gui: RPI_GUI_FLAGS = $(RPI_BARE_SD_FLAGS) -dEX_BARE_GUI
@@ -561,7 +591,8 @@ ifdef RPI_SEED_ARGS
 	mkdir -p $(RPI_SEED_DIR)
 	$(RPI_SEED) -Fi$(RPI_GUI_DIR) tools/rpi_seed.pas
 endif
-	$(PYTHON) tests/test_rpi1.py $(RPI_GUI_DIR)/kernel.qimg "$(BOOT_IMAGE)" --prepare-sd $(RPI_GUI_DIR)/sd.img $(RPI_SEED_ARGS)
+	$(if $(RPI_GUI_DISK),$(call install-arm-disk,$(RPI_GUI_DIR),$(RPI_SEED_ARGS)))
+	$(PYTHON) tests/test_rpi1.py $(RPI_GUI_DIR)/kernel.qimg "$(or $(RPI_GUI_DISK),$(BOOT_IMAGE))" --prepare-sd $(RPI_GUI_DIR)/sd.img $(if $(RPI_GUI_DISK),,$(RPI_SEED_ARGS))
 
 test-rpi1-context:
 ifneq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)

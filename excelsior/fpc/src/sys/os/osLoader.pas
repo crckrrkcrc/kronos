@@ -2,7 +2,8 @@ unit osLoader;
 {$mode objfpc}{$H+}{$B-}
 interface
 
-uses SysUtils, ExWordArena, osKernel, ExCodeTypes;
+uses SysUtils, ExWordArena, osKernel, ExCodeTypes
+  {$ifdef EX_RPI_BARE}, ExArmFormat{$endif};
 
 const
   unic = 1;
@@ -86,6 +87,21 @@ type
     native: Boolean;
     name,path: string;
   end;
+  {$ifdef EX_RPI_BARE}
+  TArmImage = class
+  private
+    Data: TBytes;
+    Header: ^TArmHeader;
+    MetaOffset: Integer;
+    procedure Relocate(Kind: Cardinal);
+  public
+    Entry: Pointer;
+    TextStart,TextEnd: PtrUInt;
+    function Bytes: Integer;
+    procedure InitModule(Slot: Integer; const Name: string; var M: TCodeModule;
+      const ExpectedImports: array of Integer);
+  end;
+  {$endif}
   TLoader = class
   private
     k: TKernel;
@@ -109,6 +125,9 @@ type
     OnNative: procedure(t: task_ptr; const name: string) of object;
     function load_native(t: task_ptr; const name: string; main: TEntry): Integer;
     class function select_program(const command: string; registered,aliased: Boolean): TProgramSelection; static;
+    {$ifdef EX_RPI_BARE}
+    class function load_arm(var image: TBytes; kind: Cardinal): TArmImage; static;
+    {$endif}
     constructor Create(kernel: TKernel);
     procedure lookupModule(task: task_ptr; const name: string; out c,G: ADDRESS);
     function load(task: task_ptr; const name: string; lookup: LOOKUP; var msg: string): Integer;
@@ -119,6 +138,10 @@ type
 
 implementation
 uses ExCodeFormat, ExDefCode, ExDefErrors;
+
+{$ifdef EX_RPI_BARE}
+{$I osloader_arm.inc}
+{$endif}
 
 { Word offsets of load_rec, entry_rec and node_rec in osKernel memory. }
 const

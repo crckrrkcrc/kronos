@@ -26,6 +26,9 @@ type
     FStack: Pointer;
     FSize, FOwner: SizeUInt;
     FPreemptState: LongWord;
+    {$ifdef EX_RPI_BARE}
+    FTextStart,FTextEnd: PtrUInt;
+    {$endif}
     FStarted, FRunning, FTerminated: Boolean;
 {$else}
   { One host stack per process. Only the dispatcher or the selected stack runs

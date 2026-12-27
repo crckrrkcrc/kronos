@@ -3,7 +3,7 @@ unit ExCode;
 {$ifdef EX_RPI_BARE}{$define EX_RPI_PORTS}{$endif}
 {$ifdef EX_STATIC_UNITS}{$modeswitch nestedprocvars}{$endif}
 interface
-uses ExLegacyVideo, ExBIO, ExCodeTypes, ExCodeFormat, SysUtils, ExFiles, ExStdIO, ExTskEnv;
+uses ExLegacyVideo, ExBIO, ExCodeTypes, ExCodeFormat, SysUtils, ExFiles, ExStdIO, ExTskEnv, osLoader;
 
 type
   TCodeImport = ExCodeTypes.TCodeImport;
@@ -20,6 +20,11 @@ type
     FBytes,PendingBytes: Integer;
     Embedded: TCodeModules;
     Owner: Word;
+    {$ifdef EX_RPI_BARE}
+    ArmImage: TArmImage;
+    ArmPath: string;
+    function OpenArm(const Name: string; Kind: Cardinal; Required: Boolean): Boolean;
+    {$endif}
     procedure DecodeProgram(var M: TCodeModule);
 
     function ReadModule(const Name,FileName: string; Root: Boolean): TCodeModule;
@@ -32,7 +37,7 @@ type
     function Find(const Name: string): Integer;
     constructor Create(FS: TExFiles; Env,Overrides: TExEnvironment; Base: TCodeGraph);
     destructor Destroy; override;
-    function Resolve(const Command: string; Native: Boolean): Boolean;
+    function Resolve(const Command: string; Native: Boolean; CodeOnly: Boolean = False): Boolean;
     function Report: TStringArray;
     procedure Execute(Context: TObject);
     {$ifdef EX_AOT}
@@ -51,7 +56,8 @@ uses
   ExWMTerminal, ExDirectApi, ExSIOqqBUS, ExTT2Keys, ExHeap, ExGuestHeap, ExLexicon, ExExMem, ExExMacro, ExExTex, ExCPD, ExMouseQQ, ExSorts, ExRegExp, ExRealMath, ExMyEditor, ExDebug,
   {$I exstaticuses.inc}
   {$endif}
-  ExFileTypes, ExStrings, ExProgramImports, ExValues, ExCommand, ExAccounts, osLoader, osFileLookup, ExFormats, ExSignals, ExASCII, ExXDDriver, ExKernel, ExMetrics, ExStatistics, ExLowLevel, ExDefCode, ExDefErrors, ExUsers, ExKronos, ExLoader, ExMxRuntime, ExMxListing, ExFsWalk, ExTime;
+  {$ifdef EX_RPI_BARE}ExArmFormat, ExArmHost, ExRpiTimer,{$endif}
+  ExFileTypes, ExStrings, ExProgramImports, ExValues, ExCommand, ExAccounts, osFileLookup, ExFormats, ExSignals, ExASCII, ExXDDriver, ExKernel, ExMetrics, ExStatistics, ExLowLevel, ExDefCode, ExDefErrors, ExUsers, ExKronos, ExLoader, ExMxRuntime, ExMxListing, ExFsWalk, ExTime;
 
 constructor TCodeGraph.Create(FS: TExFiles; Env,Overrides: TExEnvironment; Base: TCodeGraph);
 var S,T,Name,Rule: string;
@@ -93,6 +99,9 @@ end;
 
 destructor TCodeGraph.Destroy;
 begin
+  {$ifdef EX_RPI_BARE}
+  ArmImage.Free;
+  {$endif}
   Aliases.Free;
   inherited Destroy;
 end;
@@ -222,12 +231,27 @@ begin
       [Name,IntToHex(Stamp,8),IntToHex(Modules[Result].Stamp,8)]);
 end;
 
-function TCodeGraph.Resolve(const Command: string; Native: Boolean): Boolean;
+{$ifdef EX_RPI_BARE}
+{$I excode_arm.inc}
+{$endif}
+
+function TCodeGraph.Resolve(const Command: string; Native: Boolean; CodeOnly: Boolean): Boolean;
 var choice: TProgramSelection; rule: string;
+    Aliased: Boolean;
 begin
-  choice := osLoader.TLoader.select_program(Command,Native,Aliases.Get(ExtractFileName(Command),rule));
+  Aliased := Aliases.Get(ExtractFileName(Command),rule);
+  choice := osLoader.TLoader.select_program(Command,Native,Aliased);
   if choice.native then Exit(False);
   if choice.name='' then raise ECommandError.Create('empty module name');
+  {$ifdef EX_RPI_BARE}
+  if not CodeOnly and not Aliased and (Command=choice.name) and
+     OpenArm(Command,ArmCLI,RequiredArmCommand(Command)) then
+  begin
+    Files := nil;
+    Parent := nil;
+    Exit(True);
+  end;
+  {$endif}
   Link(choice.name,choice.path,0,0);
   Embedded := nil;
   PendingBytes := 0;
@@ -239,6 +263,14 @@ end;
 function TCodeGraph.Report: TStringArray;
 var I: Integer;
 begin
+  {$ifdef EX_RPI_BARE}
+  if ArmImage<>nil then
+  begin
+    SetLength(Result,1);
+    Result[0] := ArmPath+' code='+IntToStr(ArmImage.Bytes);
+    Exit;
+  end;
+  {$endif}
   Result := nil;
   SetLength(Result,Length(Modules));
   for I := 0 to High(Modules) do with Modules[I] do
