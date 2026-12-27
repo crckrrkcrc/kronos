@@ -433,11 +433,21 @@ RPI_CAD = -dEX_RPI_CAD -dEX_AOT -dEX_STATIC_UNITS -dEX_HOSTED_APPS -Fi. -Fu. \
 endif
 RPI_CORE = $(addprefix -Fu../../../,$(CORE_DIRS)) $(addprefix -Fi../../../,$(CORE_DIRS))
 
-.PHONY: rpi1 rpi1-gui run-rpi1-uart test-rpi1 test-rpi1-sd test-rpi1-context test-rpi1-apps
+.PHONY: rpi1 rpi1-gui run-rpi1-uart test-rpi1 test-rpi1-sd test-rpi1-context test-rpi1-apps test-rpi1-resources
 test-rpi1-sd:
 	mkdir -p build/rpi1/sd-host
 	$(FPC) $(FLAGS) -FUbuild/rpi1/sd-host -FEbuild/rpi1/sd-host tests/testrpisd.pas
 	./build/rpi1/sd-host/testrpisd
+	$(FPC) $(FLAGS) -Sa -FUbuild/rpi1/sd-host -FEbuild/rpi1/sd-host tests/testrpirecover.pas
+	./build/rpi1/sd-host/testrpirecover
+
+# Host units and ARM units have different ABIs. Only share the generated include.
+RPI_SEED = $(FPC) $(FLAGS) -FUbuild/rpi1/seed -FEbuild/rpi1/seed
+test-rpi1-resources:
+	mkdir -p build/rpi1/seed
+	$(PYTHON) tools/rpi_resources.py build/rpi1/seed
+	$(RPI_SEED) -Fibuild/rpi1/seed tools/rpi_seed.pas
+	$(PYTHON) tests/test_rpi_seed.py build/rpi1/seed/rpi_seed ../xd/xd1.dsk
 
 test-rpi1: test-rpi1-sd
 
@@ -467,9 +477,30 @@ ifdef RPI_APP_LINK
 	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) --patch $(if $(filter QEMURPIA,$(RPI_BOARD)),kernel.qimg,kernel.img)
 endif
 
+ifeq ($(RPI_BOARD),QEMURPIA)
+ifdef RPI_CAD
+ifneq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)
+	touch $(RPI_DIR)/kernel.qimg.icount
+else
+	rm -f $(RPI_DIR)/kernel.qimg.icount
+endif
+endif
+endif
+
+# Custom boot disks keep their exact contents, including on nearly full volumes.
+ifeq ($(BOOT_IMAGE),../xd/xd1.dsk)
+ifdef RPI_CAD
+RPI_SEED_ARGS = --seed-resources build/rpi1/seed/rpi_seed
+endif
+endif
+
 rpi1-gui:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA
-	$(PYTHON) tests/test_rpi1.py build/rpi1/QEMURPIA/kernel.qimg "$(BOOT_IMAGE)" --prepare-sd build/rpi1/QEMURPIA/sd.img
+ifdef RPI_SEED_ARGS
+	mkdir -p build/rpi1/seed
+	$(RPI_SEED) -Fibuild/rpi1/QEMURPIA tools/rpi_seed.pas
+endif
+	$(PYTHON) tests/test_rpi1.py build/rpi1/QEMURPIA/kernel.qimg "$(BOOT_IMAGE)" --prepare-sd build/rpi1/QEMURPIA/sd.img $(RPI_SEED_ARGS)
 
 test-rpi1-context:
 ifneq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)

@@ -228,6 +228,10 @@ begin
 end;
 {$pop}
 
+{$if defined(EX_QEMU) and defined(EX_RPI_CAD)}
+{$I exrpirecover.inc}
+{$endif}
+
 function Tick(CPU: LongWord; Id: TThreadHandle; Param: Pointer): TThreadHandle;
 begin
   Result := Id;
@@ -238,6 +242,10 @@ begin
   {$endif}
   DataMemoryBarrier;
   ArmNext;
+  {$if defined(EX_QEMU) and defined(EX_RPI_CAD)}
+  RecoverTimers(Timer^);
+  DataMemoryBarrier;
+  {$endif}
   if (Id<>0) and (Id=Owner) and (Id=Window.Id) and
      (PThreadEntry(Id)^.TlsPointer=Window.TLS) and (Window.State^<>Suspended) then
     Redirect(Window.State,Window.LowSP,Window.HighSP);

@@ -414,15 +414,25 @@ def main():
     mode.add_argument('--test-context', action='store_true')
     mode.add_argument('--test-arc', action='store_true')
     mode.add_argument('--prepare-sd', type=Path)
+    parser.add_argument('--seed-resources', type=Path, help='host installer for a fresh XD1 copy')
     args = parser.parse_args()
+    if args.seed_resources and not args.prepare_sd:
+        parser.error('--seed-resources requires --prepare-sd')
     if args.prepare_sd:
-        for source in (args.disk, args.kernel):
+        for source in (args.disk, args.kernel, args.seed_resources):
+            if source is None:
+                continue
             if (args.prepare_sd.resolve() == source.resolve() or
                     (args.prepare_sd.exists() and source.exists() and args.prepare_sd.samefile(source))):
-                parser.error('--prepare-sd must differ from the disk and kernel')
+                parser.error('--prepare-sd must differ from the disk and kernel' +
+                             (', and from the resource installer' if args.seed_resources else ''))
         with tempfile.TemporaryDirectory(dir=args.prepare_sd.parent) as tmp:
             sd = Path(tmp) / 'sd.img'
-            prepare_sd(sd, args.disk)
+            disk = args.disk
+            if args.seed_resources:
+                disk = Path(tmp) / 'seeded.dsk'
+                subprocess.run([args.seed_resources.resolve(), args.disk, disk], check=True)
+            prepare_sd(sd, disk)
             sd.replace(args.prepare_sd)
         return
     if not args.interactive:

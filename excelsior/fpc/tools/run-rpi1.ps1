@@ -1,5 +1,6 @@
 param(
     [string]$Qemu,
+    [switch]$ICount,
     [switch]$TestGui,
     [switch]$TestCad,
     [switch]$TestApps,
@@ -46,8 +47,12 @@ try {
     $vmArgs = @(
         '-M', 'raspi1ap', '-kernel', $kernel, '-display', $display,
         '-device', 'usb-kbd', '-device', 'usb-mouse', '-serial', 'none',
-        '-monitor', 'none', '-drive', $drive, '-icount', 'shift=4,sleep=off'
+        '-monitor', 'none', '-drive', $drive
     )
+    # The thread-context build has no C2 interrupt to recover a missed compare.
+    if ($ICount -or (Test-Path -LiteralPath "$kernel.icount" -PathType Leaf)) {
+        $vmArgs += @('-icount', 'shift=4,sleep=off')
+    }
     if ($testing) {
         $test = Join-Path $PSScriptRoot '..\tests\test_rpi1_gui.py'
         $options = @()

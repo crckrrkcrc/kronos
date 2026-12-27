@@ -105,6 +105,48 @@ end;
 procedure TWindowStack.Decorate(const Ref: ICell; const Area: TBox);
 begin end;
 
+{ Copy independent planes in mode 0. Keep the pixel path for aliased
+  bitmaps and descriptors whose bounds differ from the actual bitmap. }
+function CopyPlanes(const Src: TRaster; var Dst: TRaster;
+                    SX,SY,DX,DY,W,H,Layers: Integer): Boolean;
+var
+  I,J,Y,X,SrcRow,DstRow,SrcBit,DstBit,Span: Integer;
+  Bits,Mask: Cardinal;
+  Cell: ICell;
+begin
+  if (W<=0) or (H<=0) then Exit(True);
+  if (SX<0) or (SY<0) or (DX<0) or (DY<0) or
+     (SX>Src.W-W) or (SY>Src.H-H) or (DX>Dst.W-W) or (DY>Dst.H-H) then Exit(False);
+  Layers := Layers and Dst.Mask;
+  for I:=0 to High(Dst.Planes) do if Odd(Layers shr I) then
+    for J:=0 to High(Src.Planes) do
+      if Odd(Src.Mask shr J) and (Src.Planes[J]=Dst.Planes[I]) then Exit(False);
+
+  for I:=0 to High(Dst.Planes) do if Odd(Layers shr I) then begin
+    SrcRow := (Src.H-1-SY)*Src.Stride;
+    DstRow := (Dst.H-1-DY)*Dst.Stride;
+    for Y:=0 to H-1 do begin
+      X := 0;
+      while X<W do begin
+        { Stop at either word boundary. Bit zero is the leftmost pixel. }
+        SrcBit := (SX+X) and 31;
+        DstBit := (DX+X) and 31;
+        Span := Min(W-X,32-Max(SrcBit,DstBit));
+        Mask := (High(Cardinal) shr (32-Span)) shl DstBit;
+        Bits := 0;
+        if Odd(Src.Mask shr I) then
+          Bits := Cardinal(Src.Planes[I].V.Item(SrcRow+(SX+X) div 32).V.N) shr SrcBit;
+        Cell := Dst.Planes[I].V.Item(DstRow+(DX+X) div 32);
+        Cell.V.N := LongInt((Cardinal(Cell.V.N) and not Mask) or ((Bits shl DstBit) and Mask));
+        Inc(X,Span);
+      end;
+      Dec(SrcRow,Src.Stride);
+      Dec(DstRow,Dst.Stride);
+    end;
+  end;
+  Result := True;
+end;
+
 procedure TWindowStack.Refresh(const Area: TBox);
 var I,X,Y,Layers: Integer; R,B,Visible: TBox;
 begin
@@ -114,9 +156,11 @@ begin
     if not Items[I].Ref.V.Deref.V.Field('closed').V.Truth then begin
       B := Bounds(I); R := Cross(B,Visible);
       Layers:=Items[I].Ref.V.Deref.V.Field('mask').V.N;
-      for Y := R.Y to R.Y+R.H-1 do
-        for X := R.X to R.X+R.W-1 do
-          Display.Paint(X,Y,Layers,Items[I].Image.Pixel(X-B.X,Y-B.Y),0);
+      if (R.W>0) and not CopyPlanes(Items[I].Image,Display,R.X-B.X,R.Y-B.Y,
+                                   R.X,R.Y,R.W,R.H,Layers) then
+        for Y := R.Y to R.Y+R.H-1 do
+          for X := R.X to R.X+R.W-1 do
+            Display.Paint(X,Y,Layers,Items[I].Image.Pixel(X-B.X,Y-B.Y),0);
       if R.W>0 then Decorate(Items[I].Ref,R);
     end;
 end;
@@ -148,6 +192,13 @@ procedure TWindowStack.Transfer(I: Integer; R: TBox; var Map: TRaster; Save: Boo
 var B: TBox; X,Y,Layers: Integer;
 begin
   B:=Bounds(I); R:=Cross(Cross(B,R),Bounds(0));
+  if R.W=0 then Exit;
+  if I=High(Items) then begin
+    Layers := Items[I].Ref.V.Deref.V.Field('fore').V.N;
+    if Save then begin
+      if CopyPlanes(Display,Map,R.X,R.Y,R.X-B.X,R.Y-B.Y,R.W,R.H,Layers) then Exit;
+    end else if CopyPlanes(Map,Display,R.X-B.X,R.Y-B.Y,R.X,R.Y,R.W,R.H,Layers) then Exit;
+  end;
   for Y:=R.Y to R.Y+R.H-1 do
     for X:=R.X to R.X+R.W-1 do begin
       Layers:=VisibleMask(I,X,Y);
