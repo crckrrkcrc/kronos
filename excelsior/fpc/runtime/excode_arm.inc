@@ -1,0 +1,58 @@
+{ Commands moved out of the registry must fail visibly on a stale boot disk.
+  An explicit .cod path or an alias still selects the original module loader. }
+function RequiredArmCommand(const Name: string): Boolean;
+begin
+  Result := (Name='pwd') or (Name='whoami') or (Name='env') or
+            (Name='echo') or (Name='ls');
+end;
+
+function TCodeGraph.OpenArm(const Name: string; Kind: Cardinal; Required: Boolean): Boolean;
+var Path: string;
+    H: TExHandle;
+    Status: Cardinal;
+    Node: TFileNode;
+    Image: TBytes;
+    N,I: Integer;
+    Header: TArmHeader;
+begin
+  Result := False;
+  if (Name='') or (Length(Name)>255) then Exit;
+  for I := 1 to Length(Name) do
+    if not (Name[I] in ['a'..'z','A'..'Z','0'..'9','_','-','.']) then Exit;
+  if ArmImage<>nil then raise ECommandError.Create('duplicate ARM root');
+  Status := TFileLookup.open_program(Files,['/bin'],Name+'.arm',Path,H);
+  if Status=K_no_entry then
+  begin
+    if Required then raise ECommandError.Create('missing program: '+Path);
+    Exit;
+  end;
+  Check(Status,Path);
+  try
+    { Native code runs in the kernel address space. The installation volume
+      is trusted. Check the opened inode, including on privileged launches. }
+    Check(Files.Describe(H,Node),Path);
+    if (Node.Kind<>nkFile) or (Node.Protection shr 16<>0) or
+       (Node.Protection and $0333<>$0222) then Check(K_sec_vio,Path);
+    Check(Files.Size(H,N),Path);
+    if (N<SizeOf(TArmHeader)) or (N>MaxGraphBytes-FBytes) then
+      raise ECommandError.Create('invalid .arm size: '+Path);
+    SetLength(Image,N);
+    Check(Files.Read(H,0,Image,0,N),Path);
+    if N<>Length(Image) then raise ECommandError.Create('short read: '+Path);
+  finally
+    Files.Close(H);
+  end;
+  { AOT images are launched only by their registered slot. A command with
+    the same stem may still name an independent .cod program. }
+  System.Move(Image[0],Header,SizeOf(Header));
+  if not Required and (Kind=ArmCLI) and (Header.Magic=ArmMagic) and
+     (Header.ABI=ArmABI) and (Header.Kind=ArmAOT) then Exit;
+  try
+    ArmImage := osLoader.TLoader.load_arm(Image,Kind);
+  except
+    on E: ELoadError do raise ECommandError.Create(Path+': '+E.Message);
+  end;
+  ArmPath := Path;
+  Inc(FBytes,ArmImage.Bytes);
+  Result := True;
+end;

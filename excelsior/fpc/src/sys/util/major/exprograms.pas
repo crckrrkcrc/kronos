@@ -5,11 +5,14 @@ uses ExLoader;
 
 procedure RegisterPrograms(Loader: TExLoader);
 procedure Cat(T: TExTask);
+{$ifndef EX_RPI_BARE}
 procedure List(T: TExTask);
 
+{$endif}
 implementation
 uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$ifdef EX_RPI_CAD}ExRpiCAD,ExRpiArchive,ExRpiExtra,ExRpiSK,ExRpiLRK,{$endif}
-  {$ifdef EX_AOT}ExCode,{$endif} ExCopy, ExProgramImports, ExTimeCmd, ExStdIO, ExFileCommands, ExFileTypes, ExMxCat, ExMxEcho, ExMxDu, ExMxMkdir, ExMxLs;
+  {$ifdef EX_AOT}ExCode,{$endif} ExCopy, ExProgramImports, ExTimeCmd, ExStdIO, ExFileTypes, ExMxCat, ExMxDu, ExMxMkdir, ExMxLs
+  {$ifndef EX_RPI_BARE}, ExFileCommands, ExMxEcho{$endif};
 
 procedure Cat(T: TExTask);
 begin
@@ -18,6 +21,7 @@ begin
   ExMxCat.Run(T);
 end;
 
+{$ifndef EX_RPI_BARE}
 procedure List(T: TExTask);
 var S: string;
     I: Integer;
@@ -64,14 +68,18 @@ begin
   end;
 end;
 
+{$endif}
 procedure Info(T: TExTask);
-var Cmd,S: string;
+var Cmd: string;
+    {$ifndef EX_RPI_BARE}S: string;{$endif}
 begin
   T.Env.Get('NAME',Cmd);
   if Length(T.Args.Raw) <> 0 then raise ECommandError.Create(Cmd + ': unexpected argument');
   case Cmd of
+{$ifndef EX_RPI_BARE}
     'pwd': T.IO.WriteLn(T.Files.Cwd);
     'whoami': begin T.Env.Get('USER',S); T.IO.WriteLn(S) end;
+{$endif}
     'cd': T.IO.WriteLn('#current directory: ' + T.Files.Cwd);
     'help': begin
       T.IO.WriteLn('pwd   cd [DIR]   ls [-1arluDF] [DIR ...]   cat [PATH ...]   whoami   help   home [DIR]   bye   exit');
@@ -175,12 +183,16 @@ begin
   Loader.RegisterModule('du',[],0,nil,nil,@ExMxDu.Run);
   Loader.RegisterModule('cat',[],0,nil,nil,@Cat);
   Loader.RegisterModule('ls.mx',[],0,nil,nil,@ExMxLs.Run);
+{$ifndef EX_RPI_BARE}
   Loader.RegisterModule('ls',[],0,nil,nil,@List);
   Loader.RegisterModule('echo',[],0,nil,nil,@Echo);
   Loader.RegisterModule('env',[],0,nil,nil,@Environment);
   Loader.RegisterModule('pwd',[],0,nil,nil,@Info);
+{$endif}
   Loader.RegisterModule('cd',[],0,nil,nil,@Info);
+{$ifndef EX_RPI_BARE}
   Loader.RegisterModule('whoami',[],0,nil,nil,@Info);
+{$endif}
   Loader.RegisterModule('help',[],0,nil,nil,@Info);
   Loader.RegisterModule('mkdir',[],0,nil,nil,@ExMxMkdir.Run);
   Loader.RegisterModule('rm',[],0,nil,nil,@Modify);

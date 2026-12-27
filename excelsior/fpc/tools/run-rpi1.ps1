@@ -7,7 +7,8 @@ param(
     [switch]$TestEditor,
     [switch]$TestGraphics,
     [switch]$TestWrite,
-    [switch]$Bare
+    [switch]$Bare,
+    [switch]$UpdateApps
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,13 +38,37 @@ $checks = @('TestGui', 'TestCad', 'TestApps', 'TestEditor', 'TestGraphics', 'Tes
     Where-Object { $PSBoundParameters[$_] })
 if ($checks.Count -gt 1) { throw 'Choose only one test mode.' }
 $testing = $checks.Count -eq 1
+if ($UpdateApps -and (-not $Bare -or $testing)) {
+    throw 'Use -UpdateApps with -Bare and no test switch.'
+}
 if ($testing) {
     $card = Join-Path ([IO.Path]::GetTempPath()) ("excelsior-" + [guid]::NewGuid() + ".img")
     [IO.File]::Copy($sd, $card)
 } else {
     $folder = if ($Bare) { Join-Path $PSScriptRoot '..\drawings\rpi1-bare' }
               else { Join-Path $PSScriptRoot '..\drawings\rpi1' }
-    $card = & (Join-Path $PSScriptRoot 'rpi1-card.ps1') $sd $folder
+    $prepare = Join-Path $PSScriptRoot 'rpi1-card.ps1'
+    if ($UpdateApps) {
+        $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+        $installer = './build/rpi1/install/rpi_install'
+        $apps = "./build/rpi1/$profileDir/bin-arm"
+        if (-not (Test-Path -LiteralPath (Join-Path $root $installer) -PathType Leaf) -or
+            -not (Test-Path -LiteralPath (Join-Path $root "$apps/pwd.arm") -PathType Leaf)) {
+            throw 'Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first.'
+        }
+        $card = & $prepare $sd $folder -InstallApps {
+            param($Before, $After)
+            $source = './drawings/rpi1-bare/' + [IO.Path]::GetFileName($Before)
+            $updated = './drawings/rpi1-bare/' + [IO.Path]::GetFileName($After)
+            & wsl.exe -d Ubuntu --cd $root --exec $installer $source $updated $apps
+            if ($LASTEXITCODE -ne 0) { throw "rpi_install failed ($LASTEXITCODE)." }
+        }
+    } else {
+        if ($Bare -and (Test-Path -LiteralPath (Join-Path $folder 'sd-partitions.img'))) {
+            Write-Host 'If /bin/*.arm is missing on an older card, close QEMU and run with -Bare -UpdateApps.'
+        }
+        $card = & $prepare $sd $folder
+    }
 }
 try {
     $drive = 'if=sd,format=raw,file=' + $card.Replace(',', ',,')

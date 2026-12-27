@@ -212,7 +212,7 @@ var Graph: TCodeGraph;
 begin
   Graph := TCodeGraph.Create(FFiles,FEnv,Overrides,FLoaded);
   try
-    Graph.Resolve(Name,False);
+    Graph.Resolve(Name,False,True);
     if not Quiet then for Line in Graph.Report do FIO.WriteLn(Line);
     FLoaded.Free;
     FLoaded := Graph;

@@ -15,6 +15,9 @@ type TOutputStream = record
        Data: TBytes;
      end;
 var OpenFiles: array of TExBIO;
+    {$ifdef EX_RPI_BARE}
+    SavedTextStart,SavedTextEnd: PtrUInt;
+    {$endif}
     GuestPaths: array of TExPaths;
     GuestAPI: TImports;
     GuestKeys,WorkerFrame,WorkerSignal,WorkerId: Integer;
@@ -48,6 +51,9 @@ var OpenFiles: array of TExBIO;
     {$ifdef STATIC_BODY}
     Finished: Boolean;
     RootIndex: Integer;
+    {$ifdef EX_RPI_BARE}
+    ArmSlot: Integer;
+    {$endif}
     {$ifdef EX_STATIC_UNITS}
     Direct: TDirectContext;
     PedVideo,BusChannels,EditorRow: Integer;
@@ -598,12 +604,29 @@ var OpenFiles: array of TExBIO;
   end;
 
   {$ifdef STATIC_BODY}
+  {$ifdef EX_RPI_BARE}
+  {$I excpu_arm.inc}
+  {$endif}
   {$I exstaticops.inc}
   {$I exstatic.inc}
   {$ifdef EX_STATIC_UNITS}{$I exhostarc.inc}{$I exhostkernel.inc}{$I exbcad.inc}{$endif}
   {$endif}
 
 begin
+  {$if defined(EX_RPI_BARE) and not defined(STATIC_BODY)}
+  if ArmImage<>nil then
+  begin
+    SavedTextStart := ArmImage.TextStart;
+    SavedTextEnd := ArmImage.TextEnd;
+    ExchangeText(SavedTextStart,SavedTextEnd);
+    try
+      RunArmCommand(Context,ArmImage.Entry);
+    finally
+      ExchangeText(SavedTextStart,SavedTextEnd);
+    end;
+    Exit;
+  end;
+  {$endif}
   GuestAPI:=nil; ProcessCell:=False;
   Task := Context as TExTask;
   IO := Task.IO;
@@ -612,6 +635,12 @@ begin
   Macros := nil; Editor := nil; PointerDevice := nil; Mouse := nil;{$endif}
   {$ifdef EX_STATIC_UNITS}GraphBitmap:=0; GraphPalette:=0; GraphCursor:=0; GraphKey:=0;{$endif}
   InitModules;
+  {$ifdef EX_RPI_BARE}
+  if ArmImage<>nil then
+    for I := 0 to High(Modules[ArmSlot].Imports) do
+      if Modules[Modules[ArmSlot].Imports[I].Target].Name='' then
+        raise ECommandError.Create(ArmPath+': missing system module');
+  {$endif}
   {$ifdef EX_STATIC_UNITS}
   { A hosted command is already inside a running kernel. Never run the
     standalone kernel startup code against an application stack. }
@@ -709,6 +738,14 @@ begin
   StartModule;
   Written := 0;
   Host := TMxListing.Create(Task);
+  {$if defined(STATIC_BODY) and defined(EX_RPI_BARE)}
+  if ArmImage<>nil then
+  begin
+    SavedTextStart := ArmImage.TextStart;
+    SavedTextEnd := ArmImage.TextEnd;
+    ExchangeText(SavedTextStart,SavedTextEnd);
+  end;
+  {$endif}
   try
     {$if defined(STATIC_BODY) and defined(EX_STATIC_UNITS)}
     LegacyArg := 0; LegacyError := K_ok;
@@ -1069,6 +1106,9 @@ begin
     Trap('instruction limit');
   finally
     {$ifdef STATIC_BODY}
+    {$ifdef EX_RPI_BARE}
+    if ArmImage<>nil then ExchangeText(SavedTextStart,SavedTextEnd);
+    {$endif}
     {$ifdef EX_STATIC_UNITS}
     LegacyVideo.Free;
     for I := 0 to High(LegacyFiles) do LegacyFiles[I].Stream.Free;
