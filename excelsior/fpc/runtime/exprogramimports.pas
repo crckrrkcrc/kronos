@@ -1,5 +1,6 @@
 unit ExProgramImports;
 {$mode objfpc}{$H+}{$B-}
+{$ifdef EX_RPI_BARE}{$define EX_RPI_PORTS}{$endif}
 interface
 uses ExBIO, ExPmWM, ExSIOqqBUS, ExLoader, SysUtils, ExTskEnv, ExValues;
 type TEntry = function(H: TImports): Integer;
@@ -9,6 +10,11 @@ function TaskServices(T: TExTask; StaticConsole: Boolean=False; CreateOutput: TC
                       SingleKey: Boolean=False): TImports;
 function TaskDesktop(Services: TImports): TDesktop;
 function IsConsoleDevice(Services: TImports; Handle: Integer): Boolean;
+{$ifdef EX_RPI_PORTS}
+function IsGuestPort(Services: TImports; Handle: Integer): Boolean;
+function GuestPortRequest(Services: TImports; Handle: Integer; const Request: ICell;
+                          var Memory: array of LongInt; Stream: Boolean=False): Boolean;
+{$endif}
 procedure InstallTaskConsole(Services: TImports; Port: TSerialPort; UnitNo: Integer;
                              const Terminal,Keyboard: ICell);
 procedure RestoreTaskConsole(Services: TImports);
@@ -17,6 +23,7 @@ procedure RegisterTranslated(Loader: TExLoader);
 
 implementation
 uses ExFootprints, ExSVGPlotter, ExProgramSetHost, ExProgramConfigNet, ExScreen, ExBMG, ExFonts, ExPmWnd, ExDefScreen, ExFormats, ExRegExp, ExKernel, ExExecute, osInodes, ExTT2Keys, ExTasks, ExThreads, ExFiles, ExMetrics, ExProgramMknode, ExCommand, ExAccounts, ExUsers, ExProgramChmode, ExProgramLn, ExProgramMv, ExProgramMkfs, ExProgramRm, ExProgramTmspo, ExTaskEnv, ExPartsTerminal, ExStreams, ExHeap, ExProgramPatch, ExProgramFind, ExPartsKeyboard, ExShellLib, ExFsWalk, ExKronos, ExFileTypes,
+     {$ifdef EX_RPI_PORTS}ExRpiDrivers, osFiles,{$endif}
      {$if defined(EX_BARE_GUI) or (defined(ultibo) and not defined(EX_RPI_UART))}ExRpiMouse,{$endif}
      ExTskArgs, ExProgramLoad, ExTime, ExProgramDt, ExProgramDiff, ExTerminal, ExDefErrors, ExXDDriver, ExStdIO,
      ExMxRuntime, ExPartsTskArgs, ExPartsStrings, ExStrings, ExProgramAscii, ExProgramMou, ExProgramTxc, ExProgramUnpkr;
@@ -79,6 +86,9 @@ type
     Devices: array of record
       Name: string;
       Driver,Flags,Refs: Integer;
+      {$ifdef EX_RPI_PORTS}
+      Port: osFiles.TFile;
+      {$endif}
       RawFile: TExBIO;
       Attributes: TFileDesc;
     end;
@@ -88,6 +98,10 @@ type
     Dirs: array of Boolean;
     procedure RunTemplate(const Expanded: string);
     function DeviceIndex(H: Integer): Integer;
+    function ReleaseDevice(I: Integer): Cardinal;
+    {$ifdef EX_RPI_PORTS}
+    function PortRequest(I: Integer; Request: TCell; var Memory: array of LongInt; Stream: Boolean=False): Cardinal;
+    {$endif}
     function DriverIndex(const Name: string): Integer;
     function OpenDevice(const Name: string; Flags: Integer; out H: Integer): Cardinal;
     function DriverCall(const Name: string; const A: array of ICell): ICell;
@@ -252,10 +266,8 @@ begin
   ThreadGroup.Free;
   TaskAPI.Free;
   Executor.Free;
-  for I := 0 to High(Devices) do begin
-    Devices[I].RawFile.Free;
-    Devices[I].Attributes.Free;
-  end;
+  for I := 0 to High(Devices) do
+    if Devices[I].Refs<>0 then ReleaseDevice(I);
   for P in Search do P.Free;
   Environment.Free;
   Std.Free;
@@ -1356,6 +1368,7 @@ begin
 end;
 
 {$I exlegacybio.inc}
+{$ifdef EX_RPI_PORTS}{$I exprogramports.inc}{$endif}
 {$I exprogramdevices.inc}
 {$I exprogramfiles.inc}
 {$I exprogramwalk.inc}

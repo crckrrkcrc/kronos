@@ -7,7 +7,8 @@ type
   TMemoryDevice = class(TInterfacedObject,IBlockDevice)
     bytes: TBytes;
     failWrite: Boolean;
-    writes: Integer;
+    writes,reservations: Integer;
+    mounting: TFiles;
     nestedFlush: IExVolume;
     nestedResult: Cardinal;
     function GetSize: Int64;
@@ -1303,7 +1304,10 @@ function TMemoryDevice.GetSize: Int64;
 begin Result := Length(bytes) end;
 
 procedure TMemoryDevice.ReadAt(offset: Int64; var buf; count: Integer);
+var port: TFile;
 begin
+  if mounting<>nil then
+    Assert(mounting.open_dev(port,'xd1',0)=K_busy,'superblock read before XD1 registration');
   Assert((offset>=0) and (offset+count<=GetSize));
   Assert(offset mod PageBytes+count<=PageBytes);
   Move(bytes[offset],buf,count);
@@ -1312,6 +1316,7 @@ end;
 procedure TMemoryDevice.Reserve(page: Cardinal; const original: TBytes);
 begin
   Assert((page<GetSize div PageBytes) and (Length(original)=PageBytes));
+  Inc(reservations);
 end;
 
 procedure TMemoryDevice.WriteSectors(page: Cardinal; first,count: Integer; const buf);
@@ -1340,6 +1345,48 @@ begin
   Assert(False,'unexpected host export');
 end;
 
+procedure blockRootTest(mem: TMemoryDevice; const dev: IBlockDevice);
+var kernel: TKernel; service: TFiles; volume,second: IExVolume;
+    port: TFile; data: TBytes; files: TFileTable; previous: Integer;
+    detail: string; signature: Byte;
+begin
+  kernel := TKernel.Create;
+  try
+    service := TFiles.Create(kernel,nil);
+    try
+      mem.mounting := service;
+      signature := mem.bytes[PageBytes+24];
+      mem.bytes[PageBytes+24] := 0;
+      Assert(service.open_block_root('xd1',dev,False,volume,detail)=K_bad_fsys);
+      Assert(detail<>'','lost bad volume diagnostic');
+      Assert((volume=nil) and (service.open_dev(port,'xd1',0)=K_no_entry),'failed root left port');
+      mem.bytes[PageBytes+24] := signature;
+      check(service.open_block_root('xd1',dev,False,volume,detail),'retry XD1 root');
+      Assert(detail='');
+      Assert(service.open_dev(port,'xd1',0)=K_busy);
+      Assert(service.open_block_root('xd1',dev,True,second,detail)=K_busy);
+      Assert(not volume.Writable);
+      Assert(volume.DiskStats.CacheWords=4*1024);
+      mem.mounting := nil;
+    finally service.Free end;
+    volume := nil;
+    service := TFiles.Create(kernel,nil);
+    try
+      check(service.open_block_root('xd1',dev,True,volume,detail),'SD root');
+      files := TFileTable.Create(volume);
+      try
+        files.SetPrivilege(True);
+        SetLength(data,64);
+        previous := mem.writes;
+        mem.reservations := 0;
+        check(files.CreateData('/sdtest',data,Length(data)),'published XD1 write');
+        Assert((mem.writes>previous) and (mem.reservations>0),'SD cache skipped reserve or delayed write');
+        check(files.Change(ckRemove,'/sdtest',''),'remove XD1 probe');
+      finally files.Free end;
+    finally service.Free end;
+  finally kernel.Free end;
+end;
+
 procedure memoryDeviceTest;
 var mem: TMemoryDevice; dev: IBlockDevice; source: TFileStream;
     volume: IExVolume; files: TFileTable; h,h2: TExHandle; disk: TExcDisk;
@@ -1356,6 +1403,8 @@ begin
   finally source.Free end;
   disk := TExcDisk.Create(dev);
   try disk.MakeFS('RAM',42) finally disk.Free end;
+  blockRootTest(mem,dev);
+  mem.writes := 0;
   volume := TExcVolume.Create(dev,True);
   files := TFileTable.Create(volume);
   try

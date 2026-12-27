@@ -113,15 +113,7 @@ end;
 
 procedure DisplayByte(C: Byte); forward;
 
-function PutChar(Ch: Char; Data: Pointer): Boolean;
-begin
-  BeginUpdate;
-  DisplayByte(Ord(Ch));
-  EndUpdate;
-  Result:=True;
-end;
-
-function GetChar(var Ch: Char; Data: Pointer): Boolean;
+function BootChar(var Ch: Char): Boolean;
 begin
   InputReady(-1);
   Ch:=Pending[1];

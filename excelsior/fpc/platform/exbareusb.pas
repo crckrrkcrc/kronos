@@ -9,6 +9,8 @@ interface
 procedure InitUSB;
 procedure PollUSB;
 procedure FlushKeys;
+function KeysQueued: Integer;
+function MouseQueued: Boolean;
 function ReadKey(out Code: Integer): Boolean;
 function ReadMouse(out DX,DY,Buttons: Integer): Boolean;
 
@@ -342,6 +344,16 @@ begin
   finally
     Dec(CriticalDepth);
   end;
+end;
+
+function KeysQueued: Integer;
+begin
+  Result := KeyCount;
+end;
+
+function MouseQueued: Boolean;
+begin
+  Result := MouseReady;
 end;
 
 function ReadKey(out Code: Integer): Boolean;

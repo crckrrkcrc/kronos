@@ -16,6 +16,7 @@ var H,Opened,Offset,N,FreeBlocks,Used: Integer;
   function Transfer(Writing: Boolean): Cardinal;
   var P,Dev,Done,Chunk,Got: Integer;
       Raw: TExBIO;
+      {$ifdef EX_RPI_PORTS}Request: TXDRequest; Start,Size: Integer;{$endif}
   begin
     P := A[1].V.N;
     Address := A[2].V;
@@ -23,17 +24,39 @@ var H,Opened,Offset,N,FreeBlocks,Used: Integer;
     N := A[4].V.N;
     if (P<0) or (N<0) or (Offset<0) then Exit(K_bad_parm);
     if N>MaxFileBytes then Exit(K_too_large);
-    if N>0 then
-    begin
-      if not Address.AddressRange(Offset,N) then Exit(K_bad_parm);
-      if H<0 then SetLength(Data,N);
-    end;
     if H<0 then
     begin
       Dev := DeviceIndex(H);
       if Dev<0 then Exit(K_bad_desc);
+      {$ifdef EX_RPI_PORTS}
+      if Devices[Dev].Port<>0 then begin
+        A[4].V.N := 0;
+        { Screen geometry and mouse packets need an explicit doio request. }
+        if Devices[Dev].Flags and PortSpecial<>0 then Exit(K_unsuitable);
+        if RpiFiles=nil then Exit(K_not_ready);
+        Request := Default(TXDRequest);
+        if Writing then Request.Op := rqWrite else Request.Op := rqRead;
+        Request.Ofs := P;
+        Request.Len := N;
+        Request.Pos := Offset;
+        Result := RpiRequestBuffer(Devices[Dev].Name,Request,Start,Size);
+        if Result<>K_ok then Exit;
+        if (Size<0) or (Size>N) or (Start<0) or
+           ((Size>0) and not Address.AddressRange(Start,Size)) then Exit(K_bad_parm);
+        SetLength(Data,Size);
+        if Writing and (Size>0) then Address.TransferBytes(Start,Data,Size,False);
+        Result := RpiFiles.doio(Devices[Dev].Port,Request,Data);
+        if (Request.Len<0) or (Request.Len>Size) then Exit(K_io_error);
+        if (Result=K_ok) and not Writing and (Request.Len>0) then
+          Address.TransferBytes(Start,Data,Request.Len,True);
+        if (Result=K_ok) or (Result=K_not_ready) then A[4].V.N := Request.Len;
+        Exit;
+      end;
+      {$endif}
+      if (N>0) and not Address.AddressRange(Offset,N) then Exit(K_bad_parm);
       Raw := Devices[Dev].RawFile;
       if Raw=nil then Exit(K_unsuitable);
+      SetLength(Data,N);
       Result := Raw.Seek(P,0);
       if Result<>K_ok then Exit;
       if Writing then
@@ -55,6 +78,7 @@ var H,Opened,Offset,N,FreeBlocks,Used: Integer;
       if Writing then Exit(K_bad_parm);
       Exit(OSFiles.Read(H,P,Data,0,N));
     end;
+    if not Address.AddressRange(Offset,N) then Exit(K_bad_parm);
     Done := 0;
     Result := K_ok;
     while Done<N do begin

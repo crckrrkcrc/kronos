@@ -6,7 +6,7 @@ program Excelsior_RPi1;
 {$if defined(EX_RPI_BARE) and not defined(EX_BARE_SD)}
 {$define EX_BOOT_RAM}
 {$endif}
-uses {$ifdef EX_RPI_BARE}BootRPi, ExRpiBoot, ExBareTLS,{$endif}
+uses {$ifdef EX_RPI_BARE}BootRPi, ExRpiBoot, ExBareTLS, ExRpiDrivers,{$endif}
      {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif}
      {$ifndef EX_RPI_BARE}
      {$ifdef EX_QEMU}ExQemuSD,{$endif} RaspberryPi, Ultibo, GlobalConst, Platform, Threads,
@@ -54,6 +54,16 @@ begin
   RunMounted(volume,'shell',@Shell,nil,@RegisterPrograms,user,'',kernel,loader);
 end;
 
+{$ifdef EX_RPI_BARE}
+procedure BootBare(const Device: IBlockDevice; Writable: Boolean);
+var Ports: TBootPorts;
+begin
+  Ports := TRpiDrivers.Create;
+  try BootShellDevice(Device,@startShell,nil,Writable,Ports)
+  finally Ports.Free end;
+end;
+{$endif}
+
 {$ifdef EX_BOOT_RAM}
 procedure BootRAM;
 var Device: IBlockDevice;
@@ -61,20 +71,21 @@ begin
   WriteLn('Excelsior RPi1, booting XD1 from RAM');
   Device := OpenRamXD1;
   {$ifdef EX_RPI_TEST_CONTEXT}CheckRamXD1(Device);{$endif}
-  BootShellDevice(Device,@startShell);
+  BootBare(Device,False);
 end;
 {$else}
 procedure BootSD;
-var Device: IBlockDevice; HasFat, Writable: Boolean; Attach: TAttachDevices;
+var Device: IBlockDevice; HasFat, Writable: Boolean;
+    {$ifndef EX_BARE_SD}Attach: TAttachDevices;{$endif}
 begin
   WriteLn('Excelsior RPi1, booting XD1 from SD');
   Device := OpenXDDevice({$if defined(EX_RPI_CAD) or defined(EX_BARE_SD)}True{$else}False{$endif},HasFat,Writable);
   {$ifdef EX_BARE_SD}
-  Attach := nil;
+  BootBare(Device,Writable);
   {$else}
   if HasFat then Attach := @AttachImages else Attach := nil;
-  {$endif}
   BootShellDevice(Device,@startShell,Attach,Writable);
+  {$endif}
 end;
 {$endif}
 

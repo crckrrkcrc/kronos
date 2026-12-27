@@ -129,6 +129,23 @@
       K,Q,W,Last,Width,Room,Frame,V,NullValue: Integer;
       Kind: Char;
       Text: RawByteString;
+    procedure PrepareBuffer;
+    var WordIndex: Integer;
+    begin
+      Offset := 0; Count := Params[High(Params)].V.N;
+      if K+2=High(Params) then Offset := Params[K+1].V.N;
+      if (Count<=0) or (Offset<0) then Count := 0
+      else begin
+        if Int64(Count)+Offset>Length(Mem)*4 then Trap('transfer size');
+        Inc(Count,Offset);
+        ByteIndex(W,Count-1);
+        Temp := TExHeap.Create;
+        Temp.TryAllocate(Block,(Count+3) div 4);
+        if Block=nil then Trap('transfer allocation');
+        for WordIndex := 0 to Block.Block.Words-1 do Block.Block[WordIndex] := Mem[W+WordIndex];
+      end;
+      Params[K] := HeapAddress(Block);
+    end;
   begin
     Temp := nil;
     try
@@ -166,19 +183,10 @@
               Params[K].V.Item(Ord(Q>=8)).V.Item(Q-8*Ord(Q>=8)).V.N := PByte(@Mem[W])[Q];
           end;
           'a': begin
-            Offset := 0; Count := Params[High(Params)].V.N;
-            if K+2=High(Params) then Offset := Params[K+1].V.N;
-            if (Count<=0) or (Offset<0) then Count := 0
-            else begin
-              if Int64(Count)+Offset>Length(Mem)*4 then Trap('transfer size');
-              Inc(Count,Offset);
-              ByteIndex(W,Count-1);
-              Temp := TExHeap.Create;
-              Temp.TryAllocate(Block,(Count+3) div 4);
-              if Block=nil then Trap('transfer allocation');
-              for Q := 0 to Block.Block.Words-1 do Block.Block[Q] := Mem[W+Q];
-            end;
-            Params[K] := HeapAddress(Block);
+            {$ifdef EX_RPI_PORTS}
+            if (Name='osFiles.read') or (Name='osFiles.write') then Continue;
+            {$endif}
+            PrepareBuffer;
           end;
           'b': begin Addr(W); Params[K] := HeapAddress(nil) end;
           'i','v','h','H': begin
@@ -228,10 +236,19 @@
         for Q := 0 to R.V.Count-1 do Params[Q+2] := R.V.Item(Q);
       end;
       DeviceWords := 0;
+      {$ifdef EX_RPI_PORTS}
+      { A port buffer is byte-oriented and may start inside a guest word. }
+      if (Name='osFiles.doio') and GuestPortRequest(ImportsAPI,Params[0].V.N,Params[1],Mem) then begin
+        RequestWords(Params[1],Dest[1],True);
+        Push(Params[1].V.Field('res').V.N);
+        Exit;
+      end;
+      {$endif}
       { Serial requests carry a guest byte address. Only disk requests
         need the temporary sector buffer below. }
       if ((Name='osFiles.read') or (Name='osFiles.write')) and
-         IsConsoleDevice(ImportsAPI,Params[0].V.N) then begin
+         (IsConsoleDevice(ImportsAPI,Params[0].V.N)
+          {$ifdef EX_RPI_PORTS}or IsGuestPort(ImportsAPI,Params[0].V.N){$endif}) then begin
         R := ImportsAPI.NewValue('defRequest.REQUEST');
         if Name='osFiles.read' then R.V.Field('op').V.N := rqRead
         else R.V.Field('op').V.N := rqWrite;
@@ -239,10 +256,22 @@
         R.V.Field('buf').V.N := Dest[2];
         R.V.Field('pos').V.N := Params[3].V.N;
         R.V.Field('len').V.N := Params[4].V.N;
-        Push(ImportsAPI.Call('osFiles.doio',[Params[0],R]).V.N);
+        {$ifdef EX_RPI_PORTS}
+        if GuestPortRequest(ImportsAPI,Params[0].V.N,R,Mem,True) then
+          Push(R.V.Field('res').V.N)
+        else
+        {$endif}
+          Push(ImportsAPI.Call('osFiles.doio',[Params[0],R]).V.N);
         Mem[Dest[4]] := R.V.Field('len').V.N;
         Exit;
       end;
+      {$ifdef EX_RPI_PORTS}
+      if (Name='osFiles.read') or (Name='osFiles.write') then begin
+        K := 2;
+        W := Dest[K];
+        PrepareBuffer;
+      end;
+      {$endif}
       if ((Name='osFiles.doio') or (Name='BIO.doio')) and
          ((Name='BIO.doio') or not IsConsoleDevice(ImportsAPI,Params[0].V.N)) and
          (Params[1].V.Count>=7) and

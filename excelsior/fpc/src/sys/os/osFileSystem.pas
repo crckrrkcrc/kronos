@@ -437,7 +437,8 @@ type
     rootDisk: TExcDisk;
     procedure system_cash;
     procedure configured_root;
-    function bind_root(p: TPort; const info: string; ro: Boolean; target: TExcDisk): Cardinal;
+    function bind_root(p: TPort; const info: string; ro: Boolean; target: TExcDisk;
+                       link: TPortDisk = nil; detail: PString = nil): Cardinal;
     procedure release_root;
   private
     updater: process;
@@ -485,6 +486,8 @@ type
   public
     constructor Create(kernel: TKernel; const volume: IExVolume);
     function open_root(const name,info: string; ro: Boolean): Cardinal;
+    function open_block_root(const name: string; const device: IBlockDevice;
+                             writable: Boolean; out volume: IExVolume; out detail: string): Cardinal;
     destructor Destroy; override;
     function define_filesys(const name: string; const fs: fsdesc0): Cardinal;
     function remove_filesys(const name: string): Cardinal;

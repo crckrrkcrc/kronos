@@ -1,7 +1,7 @@
 unit ExTerminal;
 {$mode objfpc}{$H+}
 interface
-uses SysUtils{$if not defined(ultibo) and not defined(EX_RPI_BARE)}, Termio{$endif};
+uses SysUtils{$if defined(EX_RPI_BARE)}, ExXDDriver{$elseif not defined(ultibo)}, Termio{$endif};
 
 type
   TTerminalState = {$if defined(ultibo) or defined(EX_RPI_BARE)}Boolean{$else}Termios{$endif};
@@ -12,6 +12,9 @@ function InputReady(TimeoutMS: Integer): Boolean;
 {$if defined(ultibo) or defined(EX_RPI_BARE)}
 procedure OpenTerminal;
 function TerminalReady(Writing: Boolean): Boolean;
+{$ifdef EX_RPI_BARE}
+procedure BareTerminalIO(var R: TXDRequest; var Data: array of Byte);
+{$endif}
 {$ifndef EX_RPI_UART}
 procedure DiscardKeySuffix;
 {$endif}
@@ -23,7 +26,7 @@ function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integ
 function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: Integer): Cardinal;
 
 implementation
-uses {$if defined(EX_RPI_BARE)}ExBCM2835,
+uses {$if defined(EX_RPI_BARE)}ExBCM2835, ExRpiDrivers, ExDefRequest,
        {$ifdef EX_BARE_GUI}ExBareDisplay, ExBareUSB, ExRpiTimer, Math,{$endif}
      {$elseif defined(ultibo)}GlobalConst,
        {$ifdef EX_RPI_UART}{$ifdef EX_QEMU}UART, Threads,{$endif}Serial,
@@ -74,6 +77,9 @@ end;
 {$endif}
 {$else}
 {$I exdisplay.inc}
+{$endif}
+{$ifdef EX_RPI_BARE}
+{$I exbareterminal.inc}
 {$endif}
 {$else}
 procedure BeginKeyInput(out Old: TTerminalState; Mode: TInputMode);

@@ -7,15 +7,27 @@ procedure ReadBareText(var T: TextRec);
 var
   Ch: Char;
   Buffer: PChar;
+  N: Integer;
+  Code: Cardinal;
 begin
   InOutRes := 0;
   T.BufPos := 0;
   T.BufEnd := 0;
   Buffer := PChar(T.BufPtr);
   while T.BufEnd<T.BufSize do begin
-    if not GetChar(Ch,nil) then Break;
+    if RpiFiles=nil then begin
+      { Early UART diagnostics read the raw CR before the shell starts. }
+      if not BootChar(Ch) then Break;
+    end else begin
+      repeat
+        InputReady(-1);
+        Code:=TryHostRead(StdInputHandle,Ch,1,N);
+      until Code<>K_not_ready;
+      if (Code<>K_ok) or (N<>1) then begin InOutRes:=100; Break end;
+    end;
     Buffer[T.BufEnd] := Ch;
     Inc(T.BufEnd);
+    if Ch=#10 then Break;
     if Ch=#13 then begin
       if T.BufEnd<T.BufSize then begin
         Buffer[T.BufEnd] := #10;
@@ -28,15 +40,20 @@ end;
 
 procedure WriteBareText(var T: TextRec);
 var
-  I: SizeInt;
+  I,N: SizeInt;
+  Code: Cardinal;
 begin
   if T.BufPos=0 then Exit;
   InOutRes := 0;
-  for I := 0 to T.BufPos-1 do
-    if not PutChar(PChar(T.BufPtr)[I],nil) then begin
+  I:=0;
+  while I<T.BufPos do begin
+    Code:=TryHostWrite(StdOutputHandle,PByte(T.BufPtr)[I],T.BufPos-I,N);
+    Inc(I,N);
+    if (Code<>K_ok) and (Code<>K_not_ready) then begin
       InOutRes := 101;
       Break;
     end;
+  end;
   T.BufPos := 0;
 end;
 

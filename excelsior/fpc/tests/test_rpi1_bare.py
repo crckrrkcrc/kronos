@@ -115,7 +115,9 @@ def check_shell(kernel, image):
         if b'read-only' not in receive(vm, ROOT_PROMPT):
             raise AssertionError('Expected write protection')
         vm.stdin.write(b'exit\r')
-        receive(vm, b'Excelsior stopped\r\n')
+        lines = receive(vm, b'Excelsior stopped\r\n').splitlines()
+        if b'tty0 doio OK' not in lines[:-1]:
+            raise AssertionError(f'No registered tty0 read/write pair: {lines!r}')
 
 
 def check_invalid(kernel):

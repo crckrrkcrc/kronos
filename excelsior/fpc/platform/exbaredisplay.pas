@@ -40,7 +40,7 @@ procedure PollMouse;
 function PumpRpiMouse(Device: TPointerDevice; Poll: Boolean = True): Boolean;
 
 implementation
-uses ExBCM2835, SysUtils, Math, ExFonts, ExValues, ExBareUSB;
+uses ExBCM2835, SysUtils, Math, ExFonts, ExValues, ExRpiDrivers;
 
 type
   TMessage = array[0..35] of LongWord;
@@ -281,20 +281,17 @@ begin
 end;
 
 function PumpRpiMouse(Device: TPointerDevice; Poll: Boolean): Boolean;
-var DX,DY,Raw,I: Integer;
+var DX,DY,I: Integer;
 begin
   if GraphMouse<>nil then Device:=GraphMouse else Active:=Device;
   Result:=False;
-  if Poll then PollUSB;
   for I:=1 to 16 do begin
-    if not ReadMouse(DX,DY,Raw) then Break;
+    if not PortMouse(DX,DY,Buttons,Poll or (I>1)) then Break;
     if not Result then ErasePointer;
     Result:=True;
     PointerX:=EnsureRange(PointerX+DX,0,DisplayWidth-1);
-    PointerY:=EnsureRange(PointerY+DY,0,DisplayHeight-1);
-    { HID reports right before middle and uses positive Y downwards. }
-    Buttons:=(Raw and 1) or ((Raw and 2) shl 1) or ((Raw and 4) shr 1);
-    if Device<>nil then Device.Push(DX,-DY,Buttons)
+    PointerY:=EnsureRange(PointerY-DY,0,DisplayHeight-1);
+    if Device<>nil then Device.Push(DX,DY,Buttons)
   end;
   if Result then DrawPointer;
 end;

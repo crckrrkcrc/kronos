@@ -1,5 +1,6 @@
 unit ExCode;
 {$mode objfpc}{$H+}{$B-}
+{$ifdef EX_RPI_BARE}{$define EX_RPI_PORTS}{$endif}
 {$ifdef EX_STATIC_UNITS}{$modeswitch nestedprocvars}{$endif}
 interface
 uses ExLegacyVideo, ExBIO, ExCodeTypes, ExCodeFormat, SysUtils, ExFiles, ExStdIO, ExTskEnv;

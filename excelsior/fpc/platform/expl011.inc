@@ -4,7 +4,7 @@ const
 
 var UARTEnabled, AfterCR: Boolean;
 
-function TerminalReady(Writing: Boolean): Boolean;
+function HardwareReady(Writing: Boolean): Boolean;
 begin
   if Writing then Result := (PL011^.FR and BCM2835_PL011_FR_TXFF)=0
   else Result := (PL011^.FR and BCM2835_PL011_FR_RXFE)=0;
@@ -21,14 +21,7 @@ begin
   Result := True;
 end;
 
-function PutChar(Ch: Char; Data: Pointer): Boolean;
-begin
-  while not TerminalReady(True) do ;
-  PL011^.DR := Ord(Ch);
-  Result := True;
-end;
-
-function GetChar(var Ch: Char; Data: Pointer): Boolean;
+function BootChar(var Ch: Char): Boolean;
 begin
   InputReady(-1);
   Ch := Chr(PL011^.DR and BCM2835_PL011_DR_DATA);
@@ -57,23 +50,20 @@ begin
   Old := False;
 end;
 
-procedure EndKeyInput(const Old: TTerminalState; Flush: Boolean);
+procedure FlushInput;
 var Discarded: LongWord;
 begin
-  if Flush then begin
-    while TerminalReady(False) do Discarded := PL011^.DR;
-    AfterCR := False;
-  end;
+  while HardwareReady(False) do Discarded := PL011^.DR;
+  AfterCR := False;
 end;
 
-function Transfer(H: THandle; Buf: Pointer; Count: Integer; Writing: Boolean;
-                  out Transferred: Integer): Cardinal;
+function HardwareTransfer(Buf: Pointer; Count: Integer; Writing: Boolean;
+                          out Transferred: Integer): Cardinal;
 var Value: LongWord;
 begin
   Transferred := 0;
-  if (Count<0) or not TerminalHandle(H) then Exit(K_bad_parm);
   if Count=0 then Exit(K_ok);
-  while (Transferred<Count) and TerminalReady(Writing) do begin
+  while (Transferred<Count) and HardwareReady(Writing) do begin
     if Writing then PL011^.DR := PByte(Buf)[Transferred]
     else begin
       Value := PL011^.DR;
