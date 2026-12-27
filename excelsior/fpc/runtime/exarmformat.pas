@@ -4,7 +4,7 @@ interface
 
 const
   ArmMagic = $314D5241; { ARM1, little endian }
-  ArmABI = 2; { Bump when TArmApi, TDirectContext or module slots change. }
+  ArmABI = 4; { Bump when TArmApi, TDirectContext or module slots change. }
   ArmCLI = 1;
   ArmAOT = 2;
 

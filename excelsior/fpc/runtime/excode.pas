@@ -37,6 +37,9 @@ type
     function Find(const Name: string): Integer;
     constructor Create(FS: TExFiles; Env,Overrides: TExEnvironment; Base: TCodeGraph);
     destructor Destroy; override;
+    {$ifdef EX_RPI_BARE}
+    procedure ReleaseUserSpace;
+    {$endif}
     function Resolve(const Command: string; Native: Boolean; CodeOnly: Boolean = False): Boolean;
     function Report: TStringArray;
     procedure Execute(Context: TObject);
@@ -56,7 +59,8 @@ uses
   ExWMTerminal, ExDirectApi, ExSIOqqBUS, ExTT2Keys, ExHeap, ExGuestHeap, ExLexicon, ExExMem, ExExMacro, ExExTex, ExCPD, ExMouseQQ, ExSorts, ExRegExp, ExRealMath, ExMyEditor, ExDebug,
   {$I exstaticuses.inc}
   {$endif}
-  {$ifdef EX_RPI_BARE}ExArmFormat, ExArmHost, ExRpiTimer,{$endif}
+  {$ifdef EX_RPI_BARE}ExArmFormat, ExArmHost, ExUserArm,
+  {$ifdef EX_STATIC_UNITS}ExUserDirect,{$endif}{$endif}
   ExFileTypes, ExStrings, ExProgramImports, ExValues, ExCommand, ExAccounts, osFileLookup, ExFormats, ExSignals, ExASCII, ExXDDriver, ExKernel, ExMetrics, ExStatistics, ExLowLevel, ExDefCode, ExDefErrors, ExUsers, ExKronos, ExLoader, ExMxRuntime, ExMxListing, ExFsWalk, ExTime;
 
 constructor TCodeGraph.Create(FS: TExFiles; Env,Overrides: TExEnvironment; Base: TCodeGraph);
@@ -96,6 +100,15 @@ begin
     Aliases.Put(Name,Rule);
   end;
 end;
+
+{$ifdef EX_RPI_BARE}
+procedure TCodeGraph.ReleaseUserSpace;
+begin
+  if ArmImage=nil then Exit;
+  ArmImage.Entry := nil;
+  FreeAndNil(ArmImage.Space);
+end;
+{$endif}
 
 destructor TCodeGraph.Destroy;
 begin

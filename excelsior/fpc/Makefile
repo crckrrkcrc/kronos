@@ -489,18 +489,23 @@ define install-arm-disk
 	set -eu; target="$(1)/xd1-arm.dsk"; source="$(BOOT_IMAGE)"; \
 	  if test "$$source" -ef "$$target"; then echo "BOOT_IMAGE must differ from $$target" >&2; exit 1; fi; \
 	  work=$$(mktemp -d "$(1)/install.XXXXXXXX"); trap 'rm -rf "$$work"' EXIT; \
+	  $(if $(RPI_GUI_DISK),$(PYTHON) tools/rpi_grow.py "$$source" "$$work/gui.dsk"; source="$$work/gui.dsk";) \
 	  $(if $(2),$(RPI_SEED_DIR)/rpi_seed "$$source" "$$work/seed.dsk"; source="$$work/seed.dsk";) \
 	  $(RPI_INSTALL) "$$source" "$$work/programs.dsk" "$(1)/bin-arm"; \
 	  mv -f "$$work/programs.dsk" "$$target"
 endef
 
-.PHONY: rpi1-bare-apps test-rpi1-bare-apps
+.PHONY: rpi1-bare-apps test-rpi1-bare-apps test-rpi1-bare-gui
 rpi1-bare-apps:
 	$(MAKE) rpi1-arm-bin RPI_DIR=$(RPI_BARE_DIR)-gui RPI_FLAGS="$(RPI_BARE_SD_FLAGS) -dEX_BARE_GUI"
 
 test-rpi1-bare-apps: rpi1-bare
 	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)/bin-arm
 	$(PYTHON) tests/test_rpi1_arm.py $(RPI_BARE_DIR)/kernel.qimg "$(BOOT_IMAGE)" $(RPI_INSTALL) $(RPI_BARE_DIR)/bin-arm
+
+test-rpi1-bare-gui: rpi1-bare-gui
+	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)-gui/bin-arm
+	$(PYTHON) tests/test_rpi_lib.py $(RPI_BARE_DIR)-gui
 
 rpi1-bare-sd:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR)-sd RPI_FLAGS="$(RPI_BARE_SD_FLAGS) -dEX_RPI_UART"
@@ -546,8 +551,13 @@ endif
 
 rpi1:
 	mkdir -p $(RPI_DIR)
+ifdef RPI_EMBEDDED
+ifneq ($(filter -dEX_BARE_GUI,$(RPI_FLAGS)),)
+	$(PYTHON) tools/rpi_hid.py --output $(RPI_DIR) --compiler "$(RPI_EMBEDDED)/ppcrossarm" --rtl "$(RPI_EMBEDDED)/rtl"
+endif
+endif
 ifdef RPI_CAD
-	$(PYTHON) tools/rpi_cad.py $(RPI_DIR) $(if $(RPI_EMBEDDED),--bare)
+	$(PYTHON) tools/rpi_cad.py $(RPI_DIR) $(if $(RPI_EMBEDDED),--bare --compiler "$(RPI_EMBEDDED)/ppcrossarm" --rtl "$(RPI_EMBEDDED)/rtl")
 	$(PYTHON) tools/rpi_resources.py $(RPI_DIR)
 endif
 ifdef RPI_APP_LINK

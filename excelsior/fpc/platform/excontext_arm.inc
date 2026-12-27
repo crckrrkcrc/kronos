@@ -123,20 +123,12 @@ begin
   Window.HighSP := PtrUInt(FStack)-64;
   Window.TLS := FProcess.TLS;
   Window.State := @FPreemptState;
-  {$ifdef EX_RPI_BARE}
-  Window.TextStart := FTextStart;
-  Window.TextEnd := FTextEnd;
-  {$endif}
   if FTerminated then Window.Id := 0;
   ExchangeWindow(Window);
   try
     SwitchContext(@FHost,@FProcess,ContextSlot(FOwner));
   finally
     ExchangeWindow(Window);
-    {$ifdef EX_RPI_BARE}
-    FTextStart := Window.TextStart;
-    FTextEnd := Window.TextEnd;
-    {$endif}
     FRunning := False;
   end;
 end;

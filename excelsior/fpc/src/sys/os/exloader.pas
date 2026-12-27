@@ -520,6 +520,9 @@ begin
   finally
     if FChild then FreeAndNil(FIO);
     FProcess := nil;
+    {$ifdef EX_RPI_BARE}
+    if FCode<>nil then FCode.ReleaseUserSpace;
+    {$endif}
     CompleteTask(FKernel.Closing);
   end;
 end;

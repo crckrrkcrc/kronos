@@ -56,7 +56,7 @@ if ($testing) {
             -not (Test-Path -LiteralPath (Join-Path $root "$apps/pwd.arm") -PathType Leaf)) {
             throw 'Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first.'
         }
-        $card = & $prepare $sd $folder -InstallApps {
+        $card = & $prepare $sd $folder -GrowXD -InstallApps {
             param($Before, $After)
             $source = './drawings/rpi1-bare/' + [IO.Path]::GetFileName($Before)
             $updated = './drawings/rpi1-bare/' + [IO.Path]::GetFileName($After)

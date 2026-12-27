@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Template,
     [Parameter(Mandatory)][string]$Folder,
-    [scriptblock]$InstallApps
+    [scriptblock]$InstallApps,
+    [switch]$GrowXD
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,9 +61,22 @@ function Confirm-LegacyFat([IO.Stream]$Stream) {
     }
 }
 
+function Confirm-FreeSpace([IO.Stream]$Stream, [int]$Length) {
+    $buffer = [byte[]]::new(1MB)
+    $zero = [byte[]]::new($buffer.Length)
+    while ($Length -gt 0) {
+        $n = $Stream.Read($buffer, 0, [Math]::Min($Length, $buffer.Length))
+        if ($n -eq 0 -or -not [Linq.Enumerable]::SequenceEqual($buffer, $zero)) {
+            throw 'Cannot grow XD1 over nonzero SD data or a short image.'
+        }
+        $Length -= $n
+    }
+}
+
 function Update-Programs {
     $session = $card + '.' + [guid]::NewGuid()
     $before = $session + '.dsk'
+    $grown = $session + '.grown.dsk'
     $after = $session + '.new.dsk'
     $staged = $session + '.img'
     $backup = $session + '.bak'
@@ -85,11 +99,26 @@ function Update-Programs {
             $offset += $n
         }
         [IO.File]::WriteAllBytes($before, $disk)
-        & $InstallApps $before $after | Out-Host
+        $inputDisk = $before
+        if ($GrowXD -and $size -lt 48MB) {
+            # XD1 is the last partition. Refuse to overwrite any other data.
+            Confirm-FreeSpace $original (48MB - $size)
+            & python (Join-Path $PSScriptRoot 'rpi_grow.py') $before $grown
+            if ($LASTEXITCODE -ne 0 -or [IO.FileInfo]::new($grown).Length -ne 48MB) {
+                throw 'Failed to grow XD1 to 48 MiB.'
+            }
+            $size = 48MB
+            $inputDisk = $grown
+        }
+        & $InstallApps $inputDisk $after | Out-Host
         if ([IO.FileInfo]::new($after).Length -ne $size) { throw 'XD1 size changed during installation.' }
         $copy = [IO.File]::Open($staged, 'CreateNew', 'Write', 'None')
         $original.Position = 0
         $original.CopyTo($copy)
+        if ($inputDisk -eq $grown) {
+            $copy.Position = 474
+            $copy.Write([BitConverter]::GetBytes([uint32]($size / $sector)), 0, 4)
+        }
         $copy.Position = $xdStart * $sector
         $disk = [IO.File]::ReadAllBytes($after)
         $copy.Write($disk, 0, $size)
@@ -101,6 +130,7 @@ function Update-Programs {
         if ($copy) { $copy.Dispose() }
         if ($original) { $original.Dispose() }
         [IO.File]::Delete($before)
+        [IO.File]::Delete($grown)
         [IO.File]::Delete($after)
         [IO.File]::Delete($staged)
     }

@@ -158,7 +158,7 @@ def write(path, text):
         path.write_text(text)
 
 
-def build(out, *, rpi=False, skip=(), extra=()):
+def build(out, *, rpi=False, skip=(), extra=(), user_commands=()):
     out.mkdir(parents=True,exist_ok=True)
     units,procedures,registrations,rows = [],[],[],[]
     with (ROOT/'src/INDEX.csv').open() as stream:
@@ -169,6 +169,9 @@ def build(out, *, rpi=False, skip=(), extra=()):
                 continue
             if path in RUN:
                 name = RUN[path]
+                if name+'.pas' in user_commands:
+                    rows.append((path,name+'.pas',''))
+                    continue
                 unit = 'ExOptional'+name
                 body = (ROOT/target).read_text()
                 if name in ('plotter','plotter_leo'):
@@ -256,7 +259,12 @@ end;""")
             rows.append((path,command,number))
     if len({r[1] for r in rows})!=len(rows) or not RUN.keys()-set(skip) <= {r[0] for r in rows}:
         raise ValueError('duplicate or missing hosted command')
-    procedures.extend(['procedure ListApps(T: TExTask);','var Filter: string;',
+    if 'apps.pas' in user_commands:
+        lines = [f'{command}  {source}' for source,command,_ in sorted([*rows,*extra],key=lambda r:r[1])]
+        write(out/'usrapps.inc', 'const Applications: array[0..'+str(len(lines)-1)+'] of PAnsiChar = (\n'
+              + ',\n'.join("  '"+line.replace("'", "''")+"'" for line in lines)+');\n')
+    else:
+        procedures.extend(['procedure ListApps(T: TExTask);','var Filter: string;',
                        '  procedure Show(const Line: string);',
                        '  begin',
                        "    if (Filter='') or (Pos(Filter,LowerCase(Line))>0) then T.IO.WriteLn(Line)",
@@ -264,10 +272,10 @@ end;""")
                        "  if Length(T.Args.Words)>1 then begin T.IO.WriteLn('usage: apps.pas [substring]'); Exit end;",
                        "  Filter:='';",
                        "  if Length(T.Args.Words)>0 then Filter:=LowerCase(T.Args.Words[0]);"])
-    for path,command,_ in sorted([*rows,*extra],key=lambda r:r[1]):
-        procedures.append(f"  Show('{command}  {path}');")
-    procedures.append('end;')
-    registrations.append("  Loader.RegisterModule('apps.pas',[],0,nil,nil,@ListApps);")
+        for path,command,_ in sorted([*rows,*extra],key=lambda r:r[1]):
+            procedures.append(f"  Show('{command}  {path}');")
+        procedures.append('end;')
+        registrations.append("  Loader.RegisterModule('apps.pas',[],0,nil,nil,@ListApps);")
     if rpi:
         units.append('ExRpiCAD')
     write(out/'exoptionalapps.pas','\n'.join([

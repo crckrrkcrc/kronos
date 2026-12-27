@@ -1,4 +1,4 @@
-"""Replace, reject and preempt applications on one unchanged Pi 1 kernel."""
+"""Replace, isolate, reject and preempt applications on one Pi 1 kernel."""
 
 import argparse
 from hashlib import sha256
@@ -43,6 +43,20 @@ def sealed(data):
     return result
 
 
+def probe(folder, name, body):
+    # Keep these probes independent of the Pascal entry and of any compiler
+    # prologue. All addresses are immediate, PC-relative or passed in r0.
+    with TemporaryDirectory() as work:
+        obj = Path(work)/'probe.o'
+        binary = Path(work)/'probe.bin'
+        subprocess.run(['arm-none-eabi-as', '-march=armv6', '-o', obj, '-'],
+                       input='.text\n.arm\n' + body + '\nbx lr\n.ltorg\n', text=True, check=True)
+        subprocess.run(['arm-none-eabi-objcopy', '-j', '.text', '-O', 'binary', obj, binary], check=True)
+        code = binary.read_bytes()
+    header = HEADER.pack(MAGIC, ABI, CLI, len(code), len(code), 0, 0, 0, 0)
+    (folder/(name+'.arm')).write_bytes(sealed(header+code))
+
+
 def install_tests(folder):
     pwd = (folder/'pwd.arm').read_bytes()
     aot = bytearray(pwd)
@@ -52,14 +66,79 @@ def install_tests(folder):
     damaged = bytearray(pwd)
     damaged[-1] ^= 1
     (folder/'broken.arm').write_bytes(damaged)
-    for name, field, value in (('badabi',1,ABI+1), ('badentry',5,1), ('badsize',3,0xfffffffc)):
+    for name, field, value in (('badabi',1,ABI+1), ('oldabi',1,ABI-1), ('badentry',5,1),
+                               ('badsize',3,0xfffffffc)):
         invalid = bytearray(pwd)
         struct.pack_into('<I', invalid, field*4, value)
         (folder/(name+'.arm')).write_bytes(sealed(invalid))
-    # b . has no system calls, polling or way to exit on its own. Only an IRQ
-    # can return control to the shell after the child has been scheduled.
-    spin = HEADER.pack(MAGIC, ABI, CLI, 4, 4, 0, 0, 0, 0)+struct.pack('<I', 0xeafffffe)
-    (folder/'spin.arm').write_bytes(sealed(spin))
+    # WriteNumber and Write are services 4 and 3. Report the low five bits
+    # of CPSR and the section holding TArmApi. Only an IRQ can preempt spin.
+    report = """
+        svc #4
+        mov r1, #10
+        push {r1, lr}
+        mov r1, sp
+        mov r2, #1
+        svc #3
+        pop {r1, lr}
+    """
+    probe(folder, 'usrmode', 'mrs r1, cpsr\nand r1, r1, #31\n'+report)
+    probe(folder, 'spin', 'mov r1, r0, lsr #20\n'+report+'b .')
+    probe(folder, 'peer', """
+        ldr r1, [r0, #8]
+        ldr r1, [r1]
+        mov r2, #0
+        mov r3, #10
+    1:  ldrb r4, [r1], #1
+        cmp r4, #0
+        beq 2f
+        sub r4, r4, #48
+        mla r2, r3, r2, r4
+        b 1b
+    2:  mov r2, r2, lsl #20
+        ldr r1, [r2]
+    """)
+    for name, instructions in (
+        ('kernelread', 'mov r1, #0x10000\nldr r2, [r1]'),
+        ('timerread', 'ldr r1, =0x20003004\nldr r2, [r1]'),
+        ('textwrite', 'str r0, [pc, #-8]'),
+        ('stackexec', 'ldr r1, =0xe12fff1e\npush {r1, lr}\nbx sp'),
+        ('badsp', 'mov sp, #0\nsvc #8'),
+        ('badsvc', 'svc #128'),
+        ('fakeexit', 'svc #0'),
+        ('unmapped', 'mov r1, #0x10000\nmov r2, #1\nsvc #3'),
+        ('overrun', 'sub r1, sp, #4\nmov r2, #5\nsvc #3'),
+        ('nostop', 'mov r1, #65\nstrb r1, [sp, #-1]\nsub r1, sp, #1\nmvn r2, #0\nsvc #3'),
+        ('outptr', 'mov r2, pc\nmov r3, sp\nsvc #2'),
+        ('noentry', 'mov r1, #0\nmov r3, r0\nsvc #7'),
+        ('badpath', 'mov r1, #0\nmov r2, #0x10000\nsvc #11'),
+        ('badread', 'sub r1, sp, #4\nmov r2, #5\nsvc #13'),
+        ('badusage', 'mov r1, sp\nmov r2, pc\nmov r3, sp\nsvc #15'),
+    ):
+        probe(folder, name, instructions)
+
+
+def check_user(vm):
+    assert issue(vm, b'usrmode', b'16\n') == [b'16']
+    for name in (b'kernelread', b'timerread', b'textwrite', b'stackexec',
+                 b'badsp', b'badsvc', b'fakeexit'):
+        issue(vm, name, b'user fault')
+        assert issue(vm, b'pwd', b'/\n') == [b'/']
+    for name in (b'unmapped', b'overrun', b'nostop', b'outptr', b'noentry', b'badpath', b'badread', b'badusage'):
+        issue(vm, name, b'invalid user buffer')
+    # Use the actual section number reported by the running task. A fixed
+    # address could hit an unused page and miss leaked permissions on IRQ.
+    lines = issue(vm, b'spin & delay 1 ; ps', b'spin running')
+    sections = [line for line in lines if line.isdigit()]
+    if len(sections) != 1 or not 0 < int(sections[0]) < 128:
+        raise AssertionError(f'No active user section in {lines!r}')
+    tasks = [fields[0] for fields in (line.split() for line in lines)
+             if fields[1:] == [b'spin', b'running'] and fields[0].isdigit()]
+    if len(tasks) != 1:
+        raise AssertionError(f'No unique spin task in {lines!r}')
+    issue(vm, b'peer '+sections[0], b'user fault')
+    issue(vm, b'kill '+tasks[0]+b' ; his '+tasks[0], b'spin stopped')
+    assert issue(vm, b'pwd', b'/\n') == [b'/']
 
 
 def verify(kernel, source, installer, apps):
@@ -68,8 +147,9 @@ def verify(kernel, source, installer, apps):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)/'apps'
         folder.mkdir()
-        for name in ('pwd','whoami','ls','env','echo'):
+        for name in ('pwd','whoami','ls','env','echo','cat','rm','mkdir','cp','mv','du','help','cd','ls.mx','time'):
             shutil.copyfile(apps/(name+'.arm'), folder/(name+'.arm'))
+        (folder/'noend.arm').write_bytes(b'ABC')
         install_tests(folder)
         disk = Path(tmp)/'installed.dsk'
         subprocess.run([installer, source, disk, folder], check=True)
@@ -79,12 +159,24 @@ def verify(kernel, source, installer, apps):
         with serial(command(kernel, disk)) as vm:
             receive(vm, ROOT_PROMPT, 90)
             issue(vm, b'hi', b'No history')
+            # Exercise all four alignments of the last argument's end.
+            for length in range(1, 5):
+                name = b'x'*length
+                issue(vm, b'cat '+name, b'cat: '+name+b' -')
             for line, expected in (
                 (b'pwd', b'/\n'), (b'whoami', b'su\n'), (b'env USER', b'su\n'),
                 (b'echo hello arm', b'hello arm\n'), (b'ls /bin', b'pwd.arm\n'),
+                (b'ls -t /sys/os/osF*', b'127,077 bytes in 4 files on /sys/os/'), (b'help', b'pwd   cd [DIR]'),
+                (b'time pwd', b' secs'), (b'ls.mx /sys/os/osF*', b'osFileSystem.m'),
+                (b'cat /bin/noend.arm /missing', b'ABC'),
+                (b'cat -h', b'concatenate files'), (b'cat /missing', b'cat: /missing -'),
+                (b'mkdir', b'make directories'), (b'du /', b'at "/"  total:'),
+                (b'rm', b'usage: rm PATH'), (b'cp file', b'usage: cp SOURCE DEST'),
+                (b'mv', b'usage: mv SOURCE DEST'),
                 (b'pwd x', b'pwd: unexpected argument'), (b'env BADKEY', b'unknown variable: BADKEY'),
                 (b'ls -DF', b'ls: -D and -F cannot be combined'), (b'broken', b'invalid .arm checksum'),
-                (b'badabi', b'invalid .arm type or ABI'), (b'badentry', b'invalid .arm section or entry'),
+                (b'badabi', b'invalid .arm type or ABI'), (b'oldabi', b'invalid .arm type or ABI'),
+                (b'badentry', b'invalid .arm section or entry'),
                 (b'badsize', b'invalid .arm section or entry'), (b'unsafe', b'/bin/unsafe.arm (defErrors 137)'),
             ):
                 issue(vm, line, expected)
@@ -92,6 +184,18 @@ def verify(kernel, source, installer, apps):
                 issue(vm, b'load '+name, b'echo.cod')
                 issue(vm, b'{+echo} echo test', b'test')
                 assert issue(vm, b'echo standalone', b'standalone') == [b'standalone']
+            check_user(vm)
+
+            def heap_busy():
+                lines = issue(vm, b'mem', b'busy ')
+                return int(next(line.split()[-1] for line in lines if line.startswith(b'total ')))
+
+            before = heap_busy()
+            issue(vm, b'pwd & delay 1', b'/\n')
+            growth = heap_busy() - before
+            issue(vm, b'wait', b'')
+            if growth > 1024*1024:
+                raise AssertionError(f'Completed pwd retained {growth} bytes before wait')
             for _ in range(2):
                 lines = issue(vm, b'spin & delay 0 ; ps ; kill $SON ; his $SON', b'spin running')
                 if not any(b'spin stopped' in line and b'res=-1' in line for line in lines):
@@ -110,11 +214,13 @@ def verify(kernel, source, installer, apps):
             issue(vm, b'env USER', b'invalid .arm type or ABI')
             assert issue(vm, b'echo retained', b'retained\n') == [b'retained']
         (folder/'pwd.arm').unlink()
+        (folder/'cat.arm').unlink()
         missing = Path(tmp)/'missing.dsk'
         subprocess.run([installer, source, missing, folder], check=True)
         with serial(command(kernel, missing)) as vm:
             receive(vm, ROOT_PROMPT, 90)
             issue(vm, b'pwd', b'missing program: /bin/pwd.arm')
+            issue(vm, b'cat -h', b'missing program: /bin/cat.arm')
             assert issue(vm, b'whoami', b'su\n') == [b'su']
     assert sha256(kernel.read_bytes()).digest() == fingerprint
     assert sha256(source.read_bytes()).digest() == original
@@ -126,4 +232,4 @@ if __name__ == '__main__':
         parser.add_argument(argument, type=Path)
     args = parser.parse_args()
     verify(args.kernel, args.source, args.installer, args.apps)
-    print('Pi 1 ARM disk replacement, invalid images, permissions and preemption OK')
+    print('Pi 1 ARM disk replacement, USR mode, memory isolation, SVC and preemption OK')

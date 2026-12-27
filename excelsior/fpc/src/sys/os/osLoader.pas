@@ -3,7 +3,7 @@ unit osLoader;
 interface
 
 uses SysUtils, ExWordArena, osKernel, ExCodeTypes
-  {$ifdef EX_RPI_BARE}, ExArmFormat{$endif};
+  {$ifdef EX_RPI_BARE}, ExArmFormat, ExUserArm{$endif};
 
 const
   unic = 1;
@@ -96,7 +96,8 @@ type
     procedure Relocate(Kind: Cardinal);
   public
     Entry: Pointer;
-    TextStart,TextEnd: PtrUInt;
+    Space: TUserSpace;
+    destructor Destroy; override;
     function Bytes: Integer;
     procedure InitModule(Slot: Integer; const Name: string; var M: TCodeModule;
       const ExpectedImports: array of Integer);

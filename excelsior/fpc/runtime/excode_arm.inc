@@ -3,7 +3,11 @@
 function RequiredArmCommand(const Name: string): Boolean;
 begin
   Result := (Name='pwd') or (Name='whoami') or (Name='env') or
-            (Name='echo') or (Name='ls');
+            (Name='echo') or (Name='ls') or (Name='ls.mx') or
+            (Name='cat') or (Name='rm') or (Name='mkdir') or (Name='cp') or
+            (Name='mv') or (Name='time') or (Name='du') or (Name='cd') or (Name='help')
+            {$ifdef EX_BARE_GUI}or (Name='desktop') or (Name='ped') or (Name='xonix')
+            or ({$I exrequiredoptional.inc}){$endif};
 end;
 
 function TCodeGraph.OpenArm(const Name: string; Kind: Cardinal; Required: Boolean): Boolean;
@@ -28,8 +32,8 @@ begin
   end;
   Check(Status,Path);
   try
-    { Native code runs in the kernel address space. The installation volume
-      is trusted. Check the opened inode, including on privileged launches. }
+    { Keep the installed program set under the control of the administrator.
+      Check the opened inode, including on privileged launches. }
     Check(Files.Describe(H,Node),Path);
     if (Node.Kind<>nkFile) or (Node.Protection shr 16<>0) or
        (Node.Protection and $0333<>$0222) then Check(K_sec_vio,Path);

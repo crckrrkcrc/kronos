@@ -15,9 +15,6 @@ type TOutputStream = record
        Data: TBytes;
      end;
 var OpenFiles: array of TExBIO;
-    {$ifdef EX_RPI_BARE}
-    SavedTextStart,SavedTextEnd: PtrUInt;
-    {$endif}
     GuestPaths: array of TExPaths;
     GuestAPI: TImports;
     GuestKeys,WorkerFrame,WorkerSignal,WorkerId: Integer;
@@ -43,9 +40,13 @@ var OpenFiles: array of TExBIO;
     L,Floor,Heap,Words,Screen,ErrName: Integer;
     WalkError,BioError: Cardinal;
     TerminalCount,StdCount,BioCount: Integer;
-    Mem: array of LongInt;
+    Storage: array of LongInt;
+    MemWords: Integer;
+    {$if defined(EX_RPI_BARE) and defined(STATIC_BODY)}
+    MX: PLongInt;
+    {$endif}
     Stack: array[0..255] of LongInt;
-    Base,PC,Start,G,S,SP,Op,I,J,A,B,C,Steps,StepLimit,OutputBytes: Integer;
+    Base,PC,Start,G,S,SP,Op,J,A,B,C,Steps,StepLimit,OutputBytes: Integer;
     EnvDone: Boolean;
     Ports: array of Integer;
     {$ifdef STATIC_BODY}
@@ -115,6 +116,14 @@ var OpenFiles: array of TExBIO;
     Patterns: array of record Expr: TExpression; Live: Boolean end;
     {$endif}
     {$endif}
+
+  { Preparing the graph determines the size of the MX workspace. An open
+    array keeps the same bounds for a normal Pascal array and for a private
+    ARM mapping without exposing the allocator's array header to USR. }
+  {$push}
+  {$if defined(EX_RPI_BARE) and defined(STATIC_BODY)}{$R+}{$endif}
+  procedure RunMX(var Mem: array of LongInt);
+  var I: Integer;
 
   function MainStack: Integer;
   begin
@@ -192,17 +201,17 @@ var OpenFiles: array of TExBIO;
     end
   end;
 
-  function Addr(V: Int64): Integer;
+  function TranslateAddress(V: Int64; Poll: Boolean): Integer;
   begin
     {$if defined(STATIC_BODY) and defined(EX_STATIC_UNITS)}
     { VG stores the translated retrace address in its globals. Polls
       through that pointer must see the same edges as raw I/O reads. }
-    if (PedVideo<>0) and (V=PedVideo+$20) then
+    if Poll and (PedVideo<>0) and (V=PedVideo+$20) then
       Mem[PedVideo+$20]:=Mem[PedVideo+$20] xor 1;
     if (PedVideo<>0) and (V>=$1F0000) and (V<$200000) then begin
       Result:=PedVideo+Integer(V-$1F0000);
       { Each poll advances the virtual retrace edge. }
-      if V=$1F0020 then Mem[Result]:=Mem[Result] xor 1;
+      if Poll and (V=$1F0020) then Mem[Result]:=Mem[Result] xor 1;
       Exit
     end;
     {$endif}
@@ -212,6 +221,11 @@ var OpenFiles: array of TExBIO;
       Trap('memory bounds '+IntToStr(V));
     end;
     Result := V;
+  end;
+
+  function Addr(V: Int64): Integer;
+  begin
+    Result := TranslateAddress(V,True);
   end;
 
   { BBU and BBP address bits from the low end of a Kronos word. Validate
@@ -612,21 +626,9 @@ var OpenFiles: array of TExBIO;
   {$ifdef EX_STATIC_UNITS}{$I exhostarc.inc}{$I exhostkernel.inc}{$I exbcad.inc}{$endif}
   {$endif}
 
-begin
-  {$if defined(EX_RPI_BARE) and not defined(STATIC_BODY)}
-  if ArmImage<>nil then
+  procedure PrepareMX;
+  var I: Integer;
   begin
-    SavedTextStart := ArmImage.TextStart;
-    SavedTextEnd := ArmImage.TextEnd;
-    ExchangeText(SavedTextStart,SavedTextEnd);
-    try
-      RunArmCommand(Context,ArmImage.Entry);
-    finally
-      ExchangeText(SavedTextStart,SavedTextEnd);
-    end;
-    Exit;
-  end;
-  {$endif}
   GuestAPI:=nil; ProcessCell:=False;
   Task := Context as TExTask;
   IO := Task.IO;
@@ -700,11 +702,16 @@ begin
   { The PED workspace holds the routing grid in addition to the video planes. }
   if (EntryName='tl') or (EntryName='ped') or (EntryName='bmp') or (EntryName='cds') or
      (EntryName='pwb') or (EntryName='chn') then begin
-    SetLength(Mem,S+1048576);
+    MemWords:=S+1048576;
     if EntryName='tl' then StepLimit:=1000000000
   end else
   {$endif}
-  SetLength(Mem,S+262144);
+  MemWords:=S+262144;
+  end;
+
+  begin
+  if Length(Mem)=0 then begin PrepareMX; Exit end;
+  if Length(Mem)<>MemWords then Trap('MX workspace size');
   Heap := Length(Mem);
   {$if defined(STATIC_BODY) and defined(EX_STATIC_UNITS)}
   for I:=LegacyBase to High(Modules) do
@@ -738,14 +745,6 @@ begin
   StartModule;
   Written := 0;
   Host := TMxListing.Create(Task);
-  {$if defined(STATIC_BODY) and defined(EX_RPI_BARE)}
-  if ArmImage<>nil then
-  begin
-    SavedTextStart := ArmImage.TextStart;
-    SavedTextEnd := ArmImage.TextEnd;
-    ExchangeText(SavedTextStart,SavedTextEnd);
-  end;
-  {$endif}
   try
     {$if defined(STATIC_BODY) and defined(EX_STATIC_UNITS)}
     LegacyArg := 0; LegacyError := K_ok;
@@ -1106,9 +1105,6 @@ begin
     Trap('instruction limit');
   finally
     {$ifdef STATIC_BODY}
-    {$ifdef EX_RPI_BARE}
-    if ArmImage<>nil then ExchangeText(SavedTextStart,SavedTextEnd);
-    {$endif}
     {$ifdef EX_STATIC_UNITS}
     LegacyVideo.Free;
     for I := 0 to High(LegacyFiles) do LegacyFiles[I].Stream.Free;
@@ -1134,4 +1130,26 @@ begin
     for I := 0 to High(MutexTable) do
       if MutexTable[I]<>nil then Task.Kernel.DisposeOwnedMutex(MutexTable[I]);
   end;
+  end;
+  {$pop}
+
+begin
+  {$if defined(EX_RPI_BARE) and not defined(STATIC_BODY)}
+  if ArmImage<>nil then
+  begin
+    RunArmCommand(Context,ArmImage.Space,ArmImage.Entry);
+    Exit;
+  end;
+  {$endif}
+  RunMX(Storage);
+  {$if defined(EX_RPI_BARE) and defined(STATIC_BODY)}
+  if ArmImage<>nil then
+  begin
+    MX := ArmImage.Space.AllocateMX(MemWords);
+    RunMX(MX[0..MemWords-1]);
+    Exit;
+  end;
+  {$endif}
+  SetLength(Storage,MemWords);
+  RunMX(Storage);
 end;

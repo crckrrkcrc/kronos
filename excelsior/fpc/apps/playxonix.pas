@@ -49,20 +49,7 @@ function SDL_PollEvent(var Event: TEvent): Integer; cdecl; external Lib;
 
 {$endif}
 const
-  { Original 8 by 4 sprites from xonix.m, top row first. }
-  Pict: array[TFish] of string[32] = (
-    '                                ',  { inv }
-    '                                ',  { emp }
-    '********************************',  { ful }
-    '  **  **  **  **  **  **  **  **',  { tra }
-    '                                ',  { wav }
-    '          ****    ****          ',  { man }
-    '  ****  **    ****    **  ****  ',  { xon }
-    '  ******   *****              **',  { dog }
-    ' **  **    **     *  *  **    **',  { xxx }
-    '  ****  **    ****    **  ****  ',  { ooo }
-    '**   *****  * **** *  *****   **',  { nnn }
-    '   **      **      **      **   ');  { iii }
+  {$I xonixsprites.inc}
 
 var
   {$if defined(ultibo) or defined(EX_RPI_BARE)}

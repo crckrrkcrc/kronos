@@ -2,26 +2,38 @@
 {$if defined(ultibo) or defined(EX_RPI_BARE)}
 unit ExPed;
 interface
-uses ExFiles;
+uses ExFiles{$ifdef EX_BARE_GUI}, ExRpiGraph, ExArmGui{$endif};
+{$ifdef EX_BARE_GUI}
+type
+  TPedSession = class abstract
+    Host: TRpiGraph;
+    procedure Snapshot(out State: TBoardView); virtual; abstract;
+    procedure Action(Operation: Integer; X,Y: Integer); virtual; abstract;
+  end;
+function OpenBoard(Files: TExFiles; const Model: string): TPedSession;
+{$else}
 procedure EditBoard(Files: TExFiles; const Model: string);
+{$endif}
 implementation
-uses ExRpiGraph,
+uses {$ifndef EX_BARE_GUI}ExRpiGraph,{$endif}
 {$else}
 program ExPed;
 uses cthreads, ExFileSystem, ExFiles, ExSDLGraph,
 {$endif}
-  SysUtils, Math, Types, ExValues, ExFonts, ExPedBoard;
+  SysUtils, Math, Types, ExValues, ExFonts, ExPedBoard{$ifndef EX_BARE_GUI}, ExArmGui{$endif};
 
 const
-  W=640; H=360; View=506;
+  W=640; H=360; View=boardView;
   Base=$FF101820; Panel=$FF192834; Border=$FF36505D;
   Paper=$FFE4F0EB; Muted=$FF92AFBB; Mint=$FF58E1BC;
   Copper=$FFF09C54; Blue=$FF518DD1; Gold=$FFFFDB75;
 type
   TMode=(SelectMode,Moving,Routing);
-  TEditor=class
+  TEditor=class{$ifdef EX_BARE_GUI}(TPedSession){$endif}
     Board: TPedBoard;
+    {$ifndef EX_BARE_GUI}
     Host: {$if defined(ultibo) or defined(EX_RPI_BARE)}TRpiGraph{$else}TSDLGraph{$endif};
+    {$endif}
     ModelName: string;
     Font: ICell;
     Frame: array[0..W*H-1] of Cardinal;
@@ -37,6 +49,7 @@ type
     function Cursor: TPoint;
     function RouteTarget(Via: Boolean): TPoint;
     procedure ExtendRoute(Via: Boolean);
+    function PanStep: Integer;
     procedure Fit;
     procedure Dot(X,Y: Integer; Color: Cardinal);
     procedure Stroke(A,B: TPoint; R: Integer; Color: Cardinal);
@@ -44,10 +57,20 @@ type
     procedure LabelAt(X,Y: Integer; const S: string; Color: Cardinal);
     procedure Render;
     procedure Pick;
+    {$ifndef EX_BARE_GUI}
     procedure Click;
+    procedure Apply(ActionCode: TBoardAction);
+    {$else}
+    procedure Snapshot(out State: TBoardView); override;
+    {$endif}
+    {$ifdef EX_BARE_GUI}
+    destructor Destroy; override;
+    procedure Action(Operation: Integer; X,Y: Integer); override;
+    {$else}
     procedure Key(K: Integer);
     {$if not defined(ultibo) and not defined(EX_RPI_BARE)}procedure TestEvents;{$endif}
     procedure Run;
+    {$endif}
   end;
 
 { The long axis of mbus is Y. Display the board turned clockwise. }
@@ -78,6 +101,11 @@ begin
     if not L.Deleted and (L.Net=Net) and (L.Layers and Board.State.Layer<>0) then begin
       Snap(L.A); Snap(L.B)
     end
+end;
+
+function TEditor.PanStep: Integer;
+begin
+  Result:=Max(1,Round(45/Scale))
 end;
 
 procedure TEditor.Fit;
@@ -161,7 +189,7 @@ begin
     if (Scale>0.09) or (I=Selected) then
       LabelAt(Min(P.X,Q.X),Min(P.Y,Q.Y)-15,Name,Paper)
   end;
-  if Mode=Moving then with Board.State.Parts[Selected] do begin
+  if (Mode=Moving) and (Selected>=0) and (Selected<Length(Board.State.Parts)) then with Board.State.Parts[Selected] do begin
     Box(Screen(Cursor),Screen(Cursor+Rotate(Extent,Rotation+Turns)),Mint);
     for I in Pads do if I>=0 then begin
       P:=Screen(Cursor+Rotate(Board.State.Tracks[I].A-Origin,Turns));
@@ -183,7 +211,7 @@ begin
   LabelAt(518,30,IntToStr(Length(Board.State.Parts))+' parts',Muted);
   LabelAt(518,45,IntToStr(Length(Board.Nets))+' signals',Muted);
   LabelAt(518,68,'XY  '+IntToStr(Cursor.X)+' '+IntToStr(Cursor.Y),Paper);
-  S:='-'; if Selected>=0 then S:=Board.State.Parts[Selected].Name;
+  S:='-'; if (Selected>=0) and (Selected<Length(Board.State.Parts)) then S:=Board.State.Parts[Selected].Name;
   LabelAt(518,84,'Part  '+S,Mint);
   S:='-'; if Net>=0 then S:=Board.Nets[Net].Name;
   LabelAt(518,100,'Net   '+S,Mint);
@@ -256,6 +284,7 @@ begin
   end
 end;
 
+{$ifndef EX_BARE_GUI}
 procedure TEditor.Click;
 begin
   if Mouse.X>=View then Exit;
@@ -271,56 +300,175 @@ begin
   end
 end;
 
-procedure TEditor.Key(K: Integer);
+procedure TEditor.Apply(ActionCode: TBoardAction);
 var Step,I,Next: Integer;
 begin
-  if K in [65..90] then Inc(K,32);
-  Step:=Max(1,Round(45/Scale));
-  case K of
-    27: begin Mode:=SelectMode; Status:='Select a component or a signal pad' end;
+  Step:=PanStep;
+  case ActionCode of
+    baCancel: begin Mode:=SelectMode; Status:='Select a component or a signal pad' end;
     { Screen maps board X to downward rows and board Y to rightward columns. }
-    128: Dec(Center.X,Step);
-    129: Inc(Center.X,Step);
-    130: Inc(Center.Y,Step);
-    131: Dec(Center.Y,Step);
-    Ord('0'): Fit;
-    Ord('1'),Ord('2'): begin
-      Board.State.Layer:=K-Ord('0'); Mode:=SelectMode; Net:=-1;
+    baUp: Dec(Center.X,Step);
+    baDown: Inc(Center.X,Step);
+    baRight: Inc(Center.Y,Step);
+    baLeft: Dec(Center.Y,Step);
+    baFit: Fit;
+    baSolder,baComponent: begin
+      Board.State.Layer:=1+Ord(ActionCode=baComponent); Mode:=SelectMode; Net:=-1;
       Status:='Select a signal on this layer'
     end;
-    Ord('v'): SingleLayer:=not SingleLayer;
-    Ord('i'): ExtendRoute(True);
-    136,Ord('e'): if (Mode=SelectMode) and (Net>=0) and (Picked>=0) then begin
-      if Board.EditTrack(Picked,K=136,Active.Fixed,Board.Tools[Tool].Radius) then begin
+    baIsolate: SingleLayer:=not SingleLayer;
+    baVia: ExtendRoute(True);
+    baDelete,baEdit: if (Mode=SelectMode) and (Net>=0) and (Picked>=0) then begin
+      if Board.EditTrack(Picked,ActionCode=baDelete,Active.Fixed,Board.Tools[Tool].Radius) then begin
         Status:='Track updated. Z to undo'; Picked:=-1; Net:=-1
       end else Status:='Blocked: pad, outline or short circuit'
     end;
-    Ord('u'): Active.Fixed:=not Active.Fixed;
-    Ord('['),Ord(']'): begin
-      if K=Ord('[') then Step:=-1 else Step:=1;
+    baFix: Active.Fixed:=not Active.Fixed;
+    baPrevious,baNext: begin
+      if ActionCode=baPrevious then Step:=-1 else Step:=1;
       for I:=1 to Length(Board.Tools) do begin
         Next:=(Tool+I*Step) and 31;
         if Board.Tools[Next].Radius>0 then begin Tool:=Next; Break end
       end
     end;
-    Ord('+'),Ord('='): begin
+    baZoomIn: begin
       if Mouse.X<View then Center:=Cursor;
       Scale:=Min(Max(Scale,1.0),Scale*1.6)
     end;
-    Ord('-'): Scale:=Max(0.01,Scale/1.6);
-    Ord('m'): if Selected>=0 then begin
+    baZoomOut: Scale:=Max(0.01,Scale/1.6);
+    baMove: if Selected>=0 then begin
       Mode:=Moving; Turns:=0; Status:='Click to place origin, R to rotate, Esc to cancel'
     end;
-    Ord('r'): if Mode=Moving then Turns:=(Turns+1) and 3;
-    Ord('t'): if Net>=0 then begin
+    baRotate: if Mode=Moving then Turns:=(Turns+1) and 3;
+    baRoute: if Net>=0 then begin
       Picked:=-1; Mode:=Routing; Status:='Click for next segment, Esc to finish'
     end;
-    Ord('z'): begin
+    baUndo: begin
       Board.Undo; Mode:=SelectMode; Net:=-1; Selected:=-1;
       Status:='Select a component or a signal pad'
     end;
-    Ord('s'): begin Save:=True; Host.Quit:=True end
+    baSave: begin Save:=True; Host.Quit:=True end
   end
+end;
+
+
+{$else}
+procedure TEditor.Snapshot(out State: TBoardView);
+var I: Integer;
+begin
+  State.Mode:=Ord(Mode);
+  State.MouseX:=Mouse.X;
+  State.Selected:=Selected;
+  State.Net:=Net;
+  State.Picked:=Picked;
+  State.Tool:=Tool;
+  State.PanStep:=PanStep;
+  State.ToolMask:=0;
+  for I:=0 to High(Board.Tools) do
+    if Board.Tools[I].Radius>0 then State.ToolMask:=State.ToolMask or (Cardinal(1) shl I)
+end;
+{$endif}
+
+{$ifdef EX_BARE_GUI}
+destructor TEditor.Destroy;
+begin
+  Host.Free;
+  Board.Free;
+  inherited Destroy
+end;
+
+procedure TEditor.Action(Operation: Integer; X,Y: Integer);
+begin
+  case Operation of
+    guiMotion: begin
+      if (X < -W) or (X>W) or (Y < -H) or (Y>H) then
+        raise Exception.Create('Invalid pointer motion');
+      Mouse.X:=EnsureRange(Mouse.X+X,0,W-1);
+      Mouse.Y:=EnsureRange(Mouse.Y-Y,0,H-1)
+    end;
+    guiEdit: begin
+      if (X<0) or (X>Ord(High(TBoardOperation))) then
+        raise Exception.Create('Invalid board operation');
+      case TBoardOperation(X) of
+        boPick: if Mode=SelectMode then Pick;
+        boPlace: begin
+          if (Selected<0) or (Selected>=Length(Board.State.Parts)) or (Mode<>Moving) then raise Exception.Create('Invalid placement');
+          if Board.Place(Selected,Cursor,Turns) then begin
+            Mode:=SelectMode; Net:=-1; Status:='Pads moved. Existing tracks stay in place.'
+          end else Status:='Blocked: overlap, missing pad or board edge'
+        end;
+        boExtend: ExtendRoute(Y<>0);
+        boCancel: begin Mode:=SelectMode; Status:='Select a component or a signal pad' end;
+        boPanX,boPanY: begin
+          if (Y < -PanStep) or (Y>PanStep) then raise Exception.Create('Invalid pan');
+          if X=Ord(boPanX) then Center.X:=EnsureRange(Int64(Center.X)+Y,-10000000,10000000)
+          else Center.Y:=EnsureRange(Int64(Center.Y)+Y,-10000000,10000000)
+        end;
+        boFit: Fit;
+        boLayer: begin
+          if (Y<>1) and (Y<>2) then raise Exception.Create('Invalid board layer');
+          Board.State.Layer:=Y; Mode:=SelectMode; Net:=-1;
+          Status:='Select a signal on this layer'
+        end;
+        boIsolate: SingleLayer:=not SingleLayer;
+        boModify: if (Mode=SelectMode) and (Net>=0) and (Picked>=0) then begin
+          if Board.EditTrack(Picked,Y<>0,Active.Fixed,Board.Tools[Tool].Radius) then begin
+            Status:='Track updated. Z to undo'; Picked:=-1; Net:=-1
+          end else Status:='Blocked: pad, outline or short circuit'
+        end;
+        boFix: Active.Fixed:=not Active.Fixed;
+        boTool: begin
+          if (Y<0) or (Y>High(Board.Tools)) or (Board.Tools[Y].Radius<=0) then
+            raise Exception.Create('Invalid board tool');
+          Tool:=Y
+        end;
+        boCenter: Center:=Cursor;
+        boScale: if Y>0 then Scale:=Min(Max(Scale,1.0),Scale*1.6)
+                 else Scale:=Max(0.01,Scale/1.6);
+        boMove: if (Selected>=0) and (Selected<Length(Board.State.Parts)) then begin
+          Mode:=Moving; Turns:=0; Status:='Click to place origin, R to rotate, Esc to cancel'
+        end;
+        boTurn: if Mode=Moving then Turns:=(Turns+1) and 3;
+        boRoute: if Net>=0 then begin
+          Picked:=-1; Mode:=Routing; Status:='Click for next segment, Esc to finish'
+        end;
+        boUndo: begin
+          Board.Undo; Mode:=SelectMode; Net:=-1; Selected:=-1;
+          Status:='Select a component or a signal pad'
+        end
+      end
+    end;
+    guiRender: Render;
+    guiSave: begin Board.WriteBoard; Host.Quit:=True end;
+    else raise Exception.Create('Invalid board request')
+  end
+end;
+
+function OpenBoard(Files: TExFiles; const Model: string): TPedSession;
+var Editor: TEditor;
+begin
+  Editor:=TEditor.Create;
+  try
+    with Editor do begin
+      ModelName:=Model;
+      Board:=TPedBoard.Create(Files,Model);
+      Font:=DefaultFont; Tool:=Board.DefaultTool; Active.Fixed:=True; Selected:=-1; Net:=-1;
+      Mouse:=Point(W div 2,H-1-H div 2);
+      Status:='Select a component or a signal pad';
+      Host:=TRpiGraph.CreatePanel(W,H);
+      Fit
+    end;
+    Result:=Editor
+  except
+    Editor.Free;
+    raise
+  end
+end;
+
+{$else}
+procedure TEditor.Key(K: Integer);
+begin
+  Apply(BoardAction(K))
 end;
 
 {$if not defined(ultibo) and not defined(EX_RPI_BARE)}
@@ -439,5 +587,6 @@ begin
   try Main except
     on E: Exception do begin WriteLn(StdErr,'exped: ',E.Message); ExitCode:=1 end
   end
+{$endif}
 {$endif}
 end.

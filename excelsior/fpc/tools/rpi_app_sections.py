@@ -47,7 +47,7 @@ def patch_image(directory, image, bare=False):
     sections = {}
     for line in headers.splitlines():
         fields = line.split()
-        if len(fields)>=6 and fields[1] in ('.text', '.exapps'):
+        if len(fields)>=6 and fields[1] in ('.text', '.exapps', '.exuserlib'):
             size, address, load, offset = (int(value, 16) for value in fields[2:6])
             if address != load:
                 raise ValueError(f'Unexpected load address: {line}')
@@ -88,6 +88,8 @@ def patch_image(directory, image, bare=False):
         raise ValueError('Invalid .exapps layout')
     binary = elf.read_bytes()
     kernel = (directory/image).read_bytes()
+    if bare and (directory/'exstaticuses.inc').exists() and uses_library(directory):
+        check_library(sections, symbols, binary, kernel, base, limit)
     code = binary[offset:offset+size]
     if (len(code)!=size or code!=kernel[start-base:limit-base] or
             binary[text_offset:text_offset+text_size]!=kernel[:text_size] or
@@ -150,6 +152,30 @@ def patch_image(directory, image, bare=False):
     print(f'{len(intervals)} exception guards, {pairs} verified frames')
 
 
+def uses_library(directory):
+    return 'ExLibInit,' in (directory/'exstaticuses.inc').read_text()
+
+
+def check_library(sections, symbols, binary, kernel, base, guards_end):
+    # ARMv6 protects a megabyte at a time. Never expose a neighbouring
+    # privileged routine or writable kernel metadata through a partial page.
+    start, size, offset = sections['.exuserlib']
+    end = symbols['__exlib_end']
+    limit = symbols['__exlib_limit']
+    if not (guards_end <= start == symbols['__exlib_begin'] < end <= limit == start+size
+            and (start | limit) % 0x100000 == 0 and end % 4 == 0):
+        raise ValueError('Invalid user library layout')
+    if offset+size > len(binary) or binary[offset:offset+size] != kernel[start-base:limit-base]:
+        raise ValueError('ELF and user library image differ')
+    if not any(name.startswith('USR_EXAOT') for name in symbols):
+        raise ValueError('Missing user library')
+    for name, address in symbols.items():
+        if re.match(r'EXAOT\d+_.*_\$\$_RUN\d+\$', name):
+            raise ValueError(f'Privileged AOT procedure: {name}')
+        if name.startswith('USR_') and not start <= address < end:
+            raise ValueError(f'User code outside library: {name}')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('directory', type=Path)
@@ -168,8 +194,15 @@ def main():
         for unit in app_units(args.directory, args.cad):
             script.write(f'    *(.text.n_{unit}[$_]*)\n')
         script.write('    __exapps_end = .;\n    __exguards_begin = .;\n'
-                     '    LONG(0)\n    . += 32768;\n    __exguards_end = .;\n'
-                     '    _etext = .;\n  }\n} INSERT AFTER .text;\n')
+                     '    LONG(0)\n    . += 32768;\n    __exguards_end = .;\n')
+        if args.cad and uses_library(args.directory):
+            # Use section alignment, not an absolute VMA expression. FPC's
+            # >ram cursor must advance before placing .data and .bss.
+            script.write('  }\n  .exuserlib : ALIGN(0x100000) {\n'
+                         '    __exlib_begin = .;\n    KEEP(*(.exuserlib))\n'
+                         '    __exlib_end = .;\n    . = ALIGN(0x100000);\n'
+                         '    __exlib_limit = .;\n')
+        script.write('    _etext = .;\n  }\n} INSERT AFTER .text;\n')
 
 
 if __name__ == '__main__':

@@ -156,7 +156,8 @@ def check_gui(vm, filename, mode='gui', reopen=False):
     if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove'):
         def type_line(line):
             for char in line:
-                key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot'}.get(
+                key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot',
+                     '_': 'shift-minus', '=': 'equal'}.get(
                     char, 'shift-' + char.lower() if char.isupper() else char))
             key('ret')
 
@@ -234,6 +235,22 @@ def check_gui(vm, filename, mode='gui', reopen=False):
                                                 for n in range(6, 10))
 
             wait_for(matches, 'four matching source files', 45)
+            if mode == 'apps':
+                type_line('heap_tst.pas num=6 str=Hi test')
+
+                def argument_output(frame):
+                    if not shell(frame, 14):
+                        return False
+                    line = row(frame, 10, 37)
+                    return all(row(frame, n, len(word)).tobytes() == line.crop(
+                        (start*8, 0, (start+len(word))*8, 16)).tobytes()
+                        for n, word, start in ((11, 'num=6', 20), (12, 'str=Hi', 26), (13, 'test', 33)))
+
+                wait_for(argument_output, 'heap_tst.pas argument parsing', 25)
+                type_line('apps.pas hello.pas')
+                wait_for(lambda frame: shell(frame, 16) and
+                         row(frame, 15, 9).tobytes() == row(frame, 14, 25).crop(
+                             (16*8, 0, 25*8, 16)).tobytes(), 'apps.pas filter', 25)
         request('quit')
         return
     if mode in ('cad', 'bare-cad'):

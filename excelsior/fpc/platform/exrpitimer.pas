@@ -10,9 +10,6 @@ uses Classes;
 type
   TComputeWindow = record
     Id, LowSP, HighSP: PtrUInt;
-    {$ifdef EX_RPI_BARE}
-    TextStart,TextEnd: PtrUInt;
-    {$endif}
     TLS: Pointer;
     State: PLongWord;
     FallbackClock: TThreadMethod;
@@ -23,7 +20,9 @@ procedure StartRpiTimer;
 procedure StopRpiTimer;
 {$ifdef EX_RPI_BARE}
 function WaitForRpiTick: Boolean;
-procedure ExchangeText(var First,Limit: PtrUInt);
+procedure UserTimerIRQ;
+procedure UserCheckpoint;
+function UserTimerReady: Boolean;
 {$endif}
 function RpiClockMS: QWord;
 function EnterCompute: Boolean;
@@ -116,24 +115,6 @@ begin
   RestoreIRQ(Mask);
 end;
 
-{$ifdef EX_RPI_BARE}
-{ The active text belongs to this task. ExchangeWindow carries its bounds
-  through yields and restores the interrupted caller on a nested launch. }
-procedure ExchangeText(var First,Limit: PtrUInt);
-var Mask: TIRQMask;
-    SavedStart,SavedEnd: PtrUInt;
-begin
-  Mask := SaveIRQ;
-  SavedStart := Window.TextStart;
-  SavedEnd := Window.TextEnd;
-  Window.TextStart := First;
-  Window.TextEnd := Limit;
-  First := SavedStart;
-  Limit := SavedEnd;
-  RestoreIRQ(Mask);
-end;
-{$endif}
-
 procedure Checkpoint(Slot: PLongWord);
 begin
   try
@@ -197,10 +178,6 @@ begin
   Result := False;
   if (PC and 3)<>0 then Exit;
   First := PtrUInt(@AppsBegin);
-  {$ifdef EX_RPI_BARE}
-  if (PC>=Window.TextStart) and (PC<Window.TextEnd) then First := Window.TextStart
-  else
-  {$endif}
   if (State=Automatic) and ((PC<First) or (PC>=PtrUInt(@AppsEnd))) then Exit;
   if (PC<4) or (PLongWord(PC)^=$E51FF004) or IsCall(PLongWord(PC)^) then Exit;
   if ((State=Graphics) or (PC>First)) and IsCall(PLongWord(PC-4)^) then Exit;
@@ -303,15 +280,8 @@ end;
 {$I exrpirecover.inc}
 {$endif}
 
-{$ifdef EX_RPI_BARE}
-procedure BareTick;
-{$else}
-function Tick(CPU: LongWord; Id: TThreadHandle; Param: Pointer): TThreadHandle;
-{$endif}
+procedure UpdateClock;
 begin
-  {$ifndef EX_RPI_BARE}
-  Result := Id;
-  {$endif}
   {$ifdef EX_QEMU}
   Timer^.CS := BCM2835_SYSTEM_TIMER_CS_2;
   {$else}
@@ -323,6 +293,18 @@ begin
   RecoverTimers(Timer^);
   DataMemoryBarrier;
   {$endif}
+end;
+
+{$ifdef EX_RPI_BARE}
+procedure BareTick;
+{$else}
+function Tick(CPU: LongWord; Id: TThreadHandle; Param: Pointer): TThreadHandle;
+{$endif}
+begin
+  {$ifndef EX_RPI_BARE}
+  Result := Id;
+  {$endif}
+  UpdateClock;
   {$ifdef EX_RPI_BARE}
   if (CriticalDepth=0) and (Window.Id<>0) and (Window.Id=Owner) and
   {$else}
@@ -333,12 +315,40 @@ begin
 end;
 
 {$ifdef EX_RPI_BARE}
+{ The IRQ remains masked until its source has been acknowledged. A yield
+  may resume a different task, so defer it until SYS has restored CPSR. }
+procedure UserTimerIRQ;
+begin
+  UpdateClock;
+end;
+
+function UserTimerReady: Boolean;
+begin
+  Result := Running;
+end;
+
+procedure UserCheckpoint;
+begin
+  if (CriticalDepth=0) and (Window.Id<>0) and
+     (Window.Id=Owner) and OwnsTLS(Window.Id) and (Window.State^<>Suspended) then
+    Checkpoint(Window.State);
+end;
+
+procedure UserIRQ; external name 'EX_USER_IRQ';
+
 { The 64-byte SYS frame matches Redirect's offsets for r11, LR, PC and
   CPSR. Keep the helper's VFP state on the separate, aligned IRQ stack.
   Redirect can replace the SYS frame with an entry into ResumeCompute. }
 procedure BareIRQ; assembler; nostackframe; public name 'EX_BARE_IRQ';
 asm
   sub lr, lr, #4
+  // USR and SYS share SP. Never store an IRQ frame through a user SP.
+  push {r0}
+  mrs r0, spsr
+  and r0, r0, #31
+  cmp r0, #16
+  pop {r0}
+  beq UserIRQ
   .long 0xf96d051f  // SRSDB sp_sys!, #31
   cpsid i, #31
   push {r0-r12,lr}

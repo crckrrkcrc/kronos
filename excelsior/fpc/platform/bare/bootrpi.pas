@@ -8,9 +8,14 @@ implementation
 
 procedure KernelEntry; external name 'EX_BARE_ENTRY';
 procedure KernelIRQ; external name 'EX_BARE_IRQ';
+procedure UserSVC; external name 'EX_USER_SVC';
+procedure UserFault; external name 'EX_USER_FAULT';
 
 var
   IRQTop: Byte; external name '__ex_irq_top';
+  SVCTop: Byte; external name '__ex_svc_top';
+  AbortTop: Byte; external name '__ex_abort_top';
+  UndefinedTop: Byte; external name '__ex_undefined_top';
   MainTop: Byte; external name '__ex_main_top';
   BssStart: Byte; external name '_bss_start';
   BssEnd: Byte; external name '_bss_end';
@@ -23,15 +28,21 @@ asm
   .globl _START
 _START:
   b .Lreset
-  b .Lhalt
-  b .Lhalt
-  b .Lhalt
-  b .Lhalt
+  b UserFault
+  b UserSVC
+  b UserFault
+  b UserFault
   b .Lhalt
   b KernelIRQ
   b .Lhalt
 .Lreset:
-  cpsid if, #0x12
+  cpsid if, #0x13
+  ldr sp, .Lsvctop
+  cps #0x17
+  ldr sp, .Laborttop
+  cps #0x1b
+  ldr sp, .Lundtop
+  cps #0x12
   ldr sp, .Lirqtop
   cps #0x1f
   ldr sp, .Lmaintop
@@ -63,6 +74,12 @@ _START:
   .long _START
 .Lirqtop:
   .long IRQTop
+.Lsvctop:
+  .long SVCTop
+.Laborttop:
+  .long AbortTop
+.Lundtop:
+  .long UndefinedTop
 .Lmaintop:
   .long MainTop
 .Lbss:

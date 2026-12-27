@@ -3,7 +3,7 @@ unit ExRpiBoot;
 interface
 implementation
 
-uses ExBareHeap, SysUtils, ExBCM2835, UnicodeData;
+uses ExBareHeap, SysUtils, ExBCM2835, UnicodeData, ExUserArm;
 
 procedure InitTLS; external name 'EX_BARE_INIT_TLS';
 procedure PascalMain; external name 'PASCALMAIN';
@@ -14,6 +14,7 @@ var
 
 procedure KernelEntry; public name 'EX_BARE_ENTRY';
 begin
+  InstallUserMMU;
   InstallBareHeap(@HeapStart,@HeapLimit);
   InitTLS;
   PascalMain;
