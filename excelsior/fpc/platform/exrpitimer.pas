@@ -1,5 +1,8 @@
 unit ExRpiTimer;
 {$mode objfpc}{$H+}{$B-}
+{$if defined(EX_RPI_BARE) and (not defined(EX_QEMU) or (defined(EX_RPI_CAD) and not defined(EX_BARE_GUI)))}
+  {$fatal Standalone timer requires QEMURPIA UART or bare GUI}
+{$endif}
 interface
 
 uses Classes;
@@ -15,13 +18,42 @@ type
 procedure ExchangeWindow(var Other: TComputeWindow);
 procedure StartRpiTimer;
 procedure StopRpiTimer;
+{$ifdef EX_RPI_BARE}
+function WaitForRpiTick: Boolean;
+{$endif}
 function RpiClockMS: QWord;
 function EnterCompute: Boolean;
 procedure LeaveCompute;
 
 implementation
 
-uses GlobalTypes, GlobalConst, Platform, Threads, BCM2835, SysUtils, ExKronos;
+uses {$ifdef EX_RPI_BARE}ExBareTLS,{$else}GlobalConst, Platform, Threads,{$endif}
+  GlobalTypes, BCM2835, SysUtils, ExKronos;
+
+{$ifdef EX_RPI_BARE}
+type TIRQMask = LongWord;
+const Interrupts: PBCM2835InterruptRegisters = Pointer(BCM2835_INTERRUPT_REGS_BASE);
+
+function SaveIRQ: TIRQMask; assembler; nostackframe;
+asm
+  mrs r0, cpsr
+  cpsid i
+end;
+
+procedure RestoreIRQ(Mask: TIRQMask); assembler; nostackframe;
+asm
+  tst r0, #128
+  bne .Lmasked
+  cpsie i
+.Lmasked:
+end;
+
+procedure DataMemoryBarrier; assembler; nostackframe;
+asm
+  mov r12, #0
+  mcr p15, #0, r12, cr7, cr10, #5
+end;
+{$endif}
 
 const
   TickHz = 50;
@@ -56,6 +88,15 @@ const
   Graphics = 1;
   Suspended = 2;
 
+function OwnsTLS(Id: TThreadHandle): Boolean;
+begin
+  {$ifdef EX_RPI_BARE}
+  Result := CurrentTLS=Window.TLS;
+  {$else}
+  Result := PThreadEntry(Id)^.TlsPointer=Window.TLS;
+  {$endif}
+end;
+
 procedure ExchangeWindow(var Other: TComputeWindow);
 var
   Saved: TComputeWindow;
@@ -80,7 +121,7 @@ begin
   end;
 end;
 
-{ RFE from Ultibo consumes the synthetic frame. SP now points to the
+{ RFE consumes the synthetic frame. SP now points to the
   original frame, which can be only word aligned inside a leaf routine. }
 procedure ResumeCompute; assembler; nostackframe;
 asm
@@ -228,9 +269,19 @@ begin
 end;
 {$pop}
 
+{$if defined(EX_QEMU) and defined(EX_RPI_CAD) and not defined(EX_RPI_BARE)}
+{$I exrpirecover.inc}
+{$endif}
+
+{$ifdef EX_RPI_BARE}
+procedure BareTick;
+{$else}
 function Tick(CPU: LongWord; Id: TThreadHandle; Param: Pointer): TThreadHandle;
+{$endif}
 begin
+  {$ifndef EX_RPI_BARE}
   Result := Id;
+  {$endif}
   {$ifdef EX_QEMU}
   Timer^.CS := BCM2835_SYSTEM_TIMER_CS_2;
   {$else}
@@ -238,10 +289,42 @@ begin
   {$endif}
   DataMemoryBarrier;
   ArmNext;
+  {$if defined(EX_QEMU) and defined(EX_RPI_CAD) and not defined(EX_RPI_BARE)}
+  RecoverTimers(Timer^);
+  DataMemoryBarrier;
+  {$endif}
+  {$ifdef EX_RPI_BARE}
+  if (CriticalDepth=0) and (Window.Id<>0) and (Window.Id=Owner) and
+  {$else}
   if (Id<>0) and (Id=Owner) and (Id=Window.Id) and
-     (PThreadEntry(Id)^.TlsPointer=Window.TLS) and (Window.State^<>Suspended) then
+  {$endif}
+     OwnsTLS(Window.Id) and (Window.State^<>Suspended) then
     Redirect(Window.State,Window.LowSP,Window.HighSP);
 end;
+
+{$ifdef EX_RPI_BARE}
+{ The 64-byte SYS frame matches Redirect's offsets for r11, LR, PC and
+  CPSR. Keep the helper's VFP state on the separate, aligned IRQ stack.
+  Redirect can replace the SYS frame with an entry into ResumeCompute. }
+procedure BareIRQ; assembler; nostackframe; public name 'EX_BARE_IRQ';
+asm
+  sub lr, lr, #4
+  .long 0xf96d051f  // SRSDB sp_sys!, #31
+  cpsid i, #31
+  push {r0-r12,lr}
+  cps #18
+  fstmdbd sp!, {d0-d15}
+  fmrx r0, fpscr
+  push {r0,lr}
+  bl BareTick
+  pop {r0,lr}
+  fmxr fpscr, r0
+  fldmiad sp!, {d0-d15}
+  cps #31
+  pop {r0-r12,lr}
+  .long 0xf8bd0a00  // RFEIA sp!
+end;
+{$endif}
 
 procedure StartRpiTimer;
 {$ifdef EX_QEMU}
@@ -268,13 +351,20 @@ begin
   {$endif}
   DataMemoryBarrier;
   LastUS := Timer^.CLO;
+  {$ifndef EX_RPI_BARE}
   if RequestExIRQ(0,TimerIRQ,nil,@Tick,nil)<>ERROR_SUCCESS then
     raise Exception.Create('Cannot request timer IRQ');
+  {$endif}
   {$ifdef EX_QEMU}
   Mask := SaveIRQ;
   Timer^.CS := BCM2835_SYSTEM_TIMER_CS_2;
   DataMemoryBarrier;
   ArmNext;
+  {$ifdef EX_RPI_BARE}
+  Interrupts^.Enable_IRQs_1 := 1 shl TimerIRQ;
+  DataMemoryBarrier;
+  Mask := Mask and not TIRQMask($80);
+  {$endif}
   RestoreIRQ(Mask);
   {$else}
   { Divide by four to fit the 23-bit down counter even at 1 GHz. }
@@ -289,8 +379,14 @@ begin
 end;
 
 procedure StopRpiTimer;
+{$ifdef EX_RPI_BARE}
+var Mask: TIRQMask;
+{$endif}
 begin
   if not Running then Exit;
+  {$ifdef EX_RPI_BARE}
+  Mask := SaveIRQ;
+  {$endif}
   Window.Id := 0;
   {$ifndef EX_QEMU}
   ArmTimer^.Control := SavedControl;
@@ -299,14 +395,46 @@ begin
   ArmTimer^.Load := SavedLoad;
   DataMemoryBarrier;
   {$endif}
+  {$ifdef EX_RPI_BARE}
+  Interrupts^.Disable_IRQs_1 := 1 shl TimerIRQ;
+  DataMemoryBarrier;
+  {$else}
   if ReleaseExIRQ(0,TimerIRQ,nil,@Tick,nil)<>ERROR_SUCCESS then
     raise Exception.Create('Cannot release timer IRQ');
+  {$endif}
   {$ifdef EX_QEMU}
   Timer^.CS := BCM2835_SYSTEM_TIMER_CS_2;
   DataMemoryBarrier;
   {$endif}
   Running := False;
+  {$ifdef EX_RPI_BARE}
+  RestoreIRQ(Mask);
+  {$endif}
 end;
+
+{$ifdef EX_RPI_BARE}
+function IRQEnabled: Boolean; assembler; nostackframe;
+asm
+  mrs r0, cpsr
+  tst r0, #128
+  moveq r0, #1
+  movne r0, #0
+end;
+
+procedure WaitForInterrupt; assembler; nostackframe;
+asm
+  mov r0, #0
+  mcr p15, #0, r0, cr7, cr0, #4
+end;
+
+function WaitForRpiTick: Boolean;
+begin
+  { C2 is the only enabled IRQ. QEMU PL011 applies backpressure when its
+    FIFO fills, so the next 50 Hz tick can resume the input poll. }
+  Result := Running and (CriticalDepth=0) and IRQEnabled;
+  if Result then WaitForInterrupt;
+end;
+{$endif}
 
 function RpiClockMS: QWord;
 var Mask: TIRQMask;
@@ -319,7 +447,7 @@ end;
 function EnterCompute: Boolean;
 begin
   Result := Running and (Window.Id<>0) and (ThreadGetCurrent=Window.Id) and
-    (PThreadEntry(Window.Id)^.TlsPointer=Window.TLS) and Assigned(ExTickHook) and
+    OwnsTLS(Window.Id) and Assigned(ExTickHook) and
     (Window.State^=Automatic);
   if Result then Window.State^ := Graphics;
 end;

@@ -1,13 +1,17 @@
 unit ExRpiGraph;
 {$mode objfpc}{$H+}{$B-}
 interface
-uses ExLegacyVideo, ExPmWM, ExScreen, ExPmCrs, Framebuffer, GlobalTypes;
+uses ExLegacyVideo, ExPmWM, ExScreen, ExPmCrs{$ifndef EX_BARE_GUI}, Framebuffer, GlobalTypes{$endif};
 
 type
   TRpiGraph = class
   private
+    {$ifndef EX_BARE_GUI}
     Display: PFramebufferDevice;
     Window: TWindowHandle;
+    {$endif}
+    PhysicalWidth,PhysicalHeight: Integer;
+    DirectColor: Boolean;
     Hidden: Boolean;
     Mouse: TPointerDevice;
     Left,Top,X,Y: Integer;
@@ -22,6 +26,9 @@ type
     OldPlanes: array[0..ScreenDepth-1,0..ScreenHeight-1,0..ScreenWidth div 32-1] of LongInt;
     OldPalette: array[0..15] of Cardinal;
     Pixels: array[0..ScreenHeight*ScreenWidth-1] of Cardinal;
+    function PixelColor(ARGB: Cardinal): Cardinal; inline;
+    procedure FillArea(U,V,W,H: Integer; Ink: Cardinal);
+    procedure PutArea(U,V,W,H: Integer; Source: Pointer);
     procedure SetSize(W,H: Integer);
     procedure PutFrame;
     procedure PresentPanel(const Memory: array of LongInt; Bitmap,Palette: Integer);
@@ -49,27 +56,69 @@ implementation
 {$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
 {$define EX_RPI_TIMER}
 {$endif}
-uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} ExFonts, ExValues, Console, GlobalConst, GlobalConfig, Keyboard, ExRpiMouse, ExTerminal, SysUtils, Math;
+uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} ExFonts, ExValues,
+     {$ifdef EX_BARE_GUI}ExBareDisplay, ExBareUSB,
+     {$else}Console, GlobalConst, GlobalConfig, Keyboard,{$endif}
+     ExRpiMouse, ExTerminal, SysUtils, Math;
 
 constructor TRpiGraph.Create;
 begin
   inherited Create;
+  {$ifdef EX_BARE_GUI}
+  PhysicalWidth:=DisplayWidth;
+  PhysicalHeight:=DisplayHeight;
+  DirectColor:=True;
+  {$else}
   Display:=FramebufferDeviceGetDefault;
   if (Display=nil) or (Display^.PhysicalWidth<ScreenWidth) or
      (Display^.PhysicalHeight<ScreenHeight) or (Display^.Depth<>32) then
     raise Exception.Create('Need a 32-bit framebuffer of at least 480x360');
+  PhysicalWidth:=Display^.PhysicalWidth;
+  PhysicalHeight:=Display^.PhysicalHeight;
+  DirectColor:=(Display^.Format=COLOR_FORMAT_DEFAULT) and
+               ((Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)=0);
+  Window:=ConsoleWindowGetDefault(ConsoleDeviceGetDefault);
+  {$endif}
   SetSize(ScreenWidth,ScreenHeight);
   Mouse:=TPointerDevice.Create;
-  Window:=ConsoleWindowGetDefault(ConsoleDeviceGetDefault);
+end;
+
+function TRpiGraph.PixelColor(ARGB: Cardinal): Cardinal;
+begin
+  Result:=ARGB;
+  {$ifndef EX_BARE_GUI}
+  if not DirectColor then
+    ColorDefaultToFormat(Display^.Format,ARGB,@Result,(Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)<>0);
+  {$endif}
+end;
+
+procedure TRpiGraph.FillArea(U,V,W,H: Integer; Ink: Cardinal);
+begin
+  {$ifdef EX_BARE_GUI}
+  ExBareDisplay.FillRect(U,V,W,H,Ink);
+  {$else}
+  if FramebufferDeviceFillRect(Display,U,V,W,H,Ink,0)<>ERROR_SUCCESS then
+    raise Exception.Create('Cannot fill framebuffer');
+  {$endif}
+end;
+
+procedure TRpiGraph.PutArea(U,V,W,H: Integer; Source: Pointer);
+begin
+  {$ifdef EX_BARE_GUI}
+  ExBareDisplay.PutRect(U,V,W,H,Source,W);
+  {$else}
+  if FramebufferDevicePutRect(Display,U,V,Source,W,H,0,0)<>ERROR_SUCCESS then
+    raise Exception.Create('Cannot draw framebuffer');
+  {$endif}
 end;
 
 procedure TRpiGraph.SetSize(W,H: Integer);
 begin
-  if (W<=0) or (H<=0) or (W>Display^.PhysicalWidth) or (H>Display^.PhysicalHeight) then
+  if (W<=0) or (H<=0) or (W>PhysicalWidth) or (H>PhysicalHeight) then
     raise Exception.CreateFmt('Need a framebuffer of at least %dx%d',[W,H]);
   Width:=W; Height:=H;
-  Left:=(Display^.PhysicalWidth-W) div 2;
-  Top:=(Display^.PhysicalHeight-H) div 2;
+  Left:=(PhysicalWidth-W) div 2;
+  Top:=(PhysicalHeight-H) div 2;
   X:=W div 2; Y:=H-1-H div 2;
 end;
 
@@ -91,11 +140,16 @@ procedure TRpiGraph.EnterGraphics;
 begin
   { Leave the shell visible while the guest initializes its graphics modules. }
   Hidden:=True;
+  {$ifdef EX_BARE_GUI}
+  ShowConsole(False);
+  {$else}
   if ConsoleWindowHide(Window)<>ERROR_SUCCESS then
     raise Exception.Create('Cannot hide terminal');
+  {$endif}
   UseGraphMouse(Mouse);
-  if FramebufferDeviceFillRect(Display,0,0,Display^.PhysicalWidth,Display^.PhysicalHeight,0,0)<>ERROR_SUCCESS then
-    raise Exception.Create('Cannot clear framebuffer');
+  {$ifndef EX_BARE_GUI}
+  FillArea(0,0,PhysicalWidth,PhysicalHeight,0);
+  {$endif}
 end;
 
 destructor TRpiGraph.Destroy;
@@ -105,9 +159,14 @@ begin
     DetachMouse(Mouse);
     Mouse.Free;
     if Hidden then begin
-      ConsoleWindowShow(Window);
       DiscardKeySuffix;
+      {$ifdef EX_BARE_GUI}
+      ExBareUSB.FlushKeys;
+      ShowConsole(True);
+      {$else}
+      ConsoleWindowShow(Window);
       KeyboardFlush;
+      {$endif}
     end;
   end;
   inherited Destroy;
@@ -142,7 +201,7 @@ begin
     RGB:=$FF000000 or (Cardinal(EnsureRange(Memory[P],0,3)*85) shl 16)
         or (Cardinal(EnsureRange(Memory[P+1],0,3)*85) shl 8)
         or Cardinal(EnsureRange(Memory[P+2],0,3)*85);
-    ColorDefaultToFormat(Display^.Format,RGB,@Colors[I],(Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)<>0);
+    Colors[I]:=PixelColor(RGB);
   end;
   Repaint:=not Hidden or not CompareMem(@OldPalette,@Colors,SizeOf(Colors));
   OldPalette:=Colors;
@@ -185,16 +244,14 @@ begin
     {$endif}
   end;
   if not Hidden then EnterGraphics;
-  if (Last>=First) and (FramebufferDevicePutRect(Display,Left,Top+First,@Pixels[First*ScreenWidth],
-      ScreenWidth,Last-First+1,0,0)<>ERROR_SUCCESS) then
-    raise Exception.Create('Cannot display graphics');
+  if Last>=First then
+    PutArea(Left,Top+First,ScreenWidth,Last-First+1,@Pixels[First*ScreenWidth]);
 end;
 
 procedure TRpiGraph.PutFrame;
 begin
   if not Hidden then EnterGraphics;
-  if FramebufferDevicePutRect(Display,Left,Top,@Frame[0],Width,Height,0,0)<>ERROR_SUCCESS then
-    raise Exception.Create('Cannot display panel');
+  PutArea(Left,Top,Width,Height,@Frame[0]);
 end;
 
 procedure TRpiGraph.PresentPanel(const Memory: array of LongInt; Bitmap,Palette: Integer);
@@ -234,7 +291,7 @@ begin
       for J:=0 to 2 do
         RGB:=RGB or ((Levels[(Memory[Palette+I] shr (4*J)) and 15]*17) shl (16-8*J))
     end;
-    ColorDefaultToFormat(Display^.Format,RGB,@Colors[I],(Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)<>0)
+    Colors[I]:=PixelColor(RGB)
   end;
   Index:=Stride*Height;
   if (Length(Previous)=Depth*Index) and CompareMem(@LastColors,@Colors,(1 shl Depth)*4) then begin
@@ -271,6 +328,12 @@ begin
 end;
 
 function TRpiGraph.ReadKey: Integer;
+{$ifdef EX_BARE_GUI}
+begin
+  ExBareUSB.PollUSB;
+  if not ExBareUSB.ReadKey(Result) then Result:=0;
+end;
+{$else}
 var Event: TKeyboardData; Count: LongWord;
 begin
   Result:=0;
@@ -298,6 +361,7 @@ begin
     if Result<>0 then Exit;
   end;
 end;
+{$endif}
 
 procedure TRpiGraph.ShowTone(Period: Integer);
 var Bar: Integer; Ink: Cardinal;
@@ -305,9 +369,27 @@ begin
   { QEMU's raspi1ap has no audio device. A light bar shows the last key. }
   if not Hidden or (Top<6) then Exit;
   Bar:=EnsureRange(1000000 div Max(1,Period),1,Width);
-  ColorDefaultToFormat(Display^.Format,$FF66DDBB,@Ink,(Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)<>0);
-  FramebufferDeviceFillRect(Display,Left,Top-6,Width,4,0,0);
-  FramebufferDeviceFillRect(Display,Left,Top-6,Bar,4,Ink,0)
+  Ink:=PixelColor($FF66DDBB);
+  FillArea(Left,Top-6,Width,4,0);
+  FillArea(Left,Top-6,Bar,4,Ink)
+end;
+
+function ReadPointer(Device: TPointerDevice): Boolean;
+begin
+  {$ifdef EX_BARE_GUI}
+  { ReadKey has already polled both HID endpoints in this iteration. }
+  Result:=ExBareDisplay.PumpRpiMouse(Device,False);
+  {$else}
+  Result:=PumpRpiMouse(Device);
+  {$endif}
+end;
+
+procedure WaitInput(Milliseconds: Integer);
+begin
+  {$ifdef EX_BARE_GUI}
+  if WaitForRpiTick then Exit;
+  {$endif}
+  Sleep(Milliseconds);
 end;
 
 function TRpiGraph.ReadLegacy(Video: TLegacyVideo): Integer;
@@ -318,7 +400,7 @@ begin
   SetSize(800,300);
   SetLength(Frame,Width*Height);
   for I:=0 to 3 do
-    ColorDefaultToFormat(Display^.Format,Lab[I],@Colors[I],(Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)<>0);
+    Colors[I]:=PixelColor(Lab[I]);
   for V:=0 to 251 do for U:=0 to Width-1 do
     Frame[(Height-1-V)*Width+U]:=Colors[Video.Pixel(U,V)];
   FillDWord(Frame[0],48*Width,Colors[0]);
@@ -335,7 +417,7 @@ begin
   PutFrame;
   repeat
     Result:=ReadKey;
-    if Result=0 then Sleep(5)
+    if Result=0 then WaitInput(5)
   until Result<>0;
   if Vector then case Result of
     27: Result:=10;
@@ -348,10 +430,10 @@ var I: Integer;
 begin
   if Length(Image)<>Width*Height then raise Exception.Create('Invalid panel image');
   SetLength(Frame,Length(Image));
-  if (Display^.Format=COLOR_FORMAT_DEFAULT) and ((Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)=0) then
+  if DirectColor then
     Move(Image[0],Frame[0],Length(Image)*SizeOf(Cardinal))
   else for I:=0 to High(Frame) do
-    ColorDefaultToFormat(Display^.Format,Image[I],@Frame[I],(Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)<>0);
+    Frame[I]:=PixelColor(Image[I]);
   PutFrame
 end;
 
@@ -362,21 +444,21 @@ begin
   LastCaption:=Text;
   Font:=DefaultFont; F:=FontOf(Font);
   if F.H>Top then Exit;
-  FramebufferDeviceFillRect(Display,Left,Top-F.H-2,Width,F.H,0,0);
-  ColorDefaultToFormat(Display^.Format,$FFFFFFFF,@Ink,(Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)<>0);
+  FillArea(Left,Top-F.H-2,Width,F.H,0);
+  Ink:=PixelColor($FFFFFFFF);
   U:=0;
   for Ch in Text do begin
     if U+F.W>Width then Break;
     for J:=0 to F.H-1 do for I:=0 to F.W-1 do
       if F.Ink(Ord(Ch),I,J) then
-        FramebufferDeviceFillRect(Display,Left+U+I,Top-3-J,1,1,Ink,0);
+        FillArea(Left+U+I,Top-3-J,1,1,Ink);
     Inc(U,F.Advance(Ord(Ch)))
   end
 end;
 
 procedure TRpiGraph.Present;
 var Colors: array[0..15] of Cardinal;
-    I: Integer; C: ICell; RGB: Cardinal; Swap: Boolean;
+    I: Integer; C: ICell; RGB: Cardinal;
   function Level(const Field: string): Cardinal;
   begin Result:=EnsureRange(C.V.Field(Field).V.N,0,3)*85 end;
 
@@ -400,8 +482,7 @@ var Colors: array[0..15] of Cardinal;
           Inc(Dest)
         end
       end;
-    if FramebufferDevicePutRect(Display,Left+X0,Top+Y0,@Pixels[0],W,H,0,0)<>ERROR_SUCCESS then
-      raise Exception.Create('Cannot draw desktop')
+    PutArea(Left+X0,Top+Y0,W,H,@Pixels[0])
   end;
 
   procedure PaintArrow(CX,CY: Integer);
@@ -411,12 +492,10 @@ var Colors: array[0..15] of Cardinal;
   end;
 begin
   X:=Desktop.Cursor.X; Y:=Desktop.Cursor.Y;
-  Swap:=(Display^.Device.DeviceFlags and FRAMEBUFFER_FLAG_SWAP)<>0;
   for I:=0 to 15 do begin
     C:=Desktop.Palette.V.Item(I);
     RGB:=$FF000000 or (Level('r') shl 16) or (Level('g') shl 8) or Level('b');
-    if (Display^.Format=COLOR_FORMAT_DEFAULT) and not Swap then Colors[I]:=RGB
-    else ColorDefaultToFormat(Display^.Format,RGB,@Colors[I],Swap)
+    Colors[I]:=PixelColor(RGB)
   end;
   if not Hidden or (Buttons<>LastButtons) then begin
     if not Hidden then EnterGraphics;
@@ -437,7 +516,7 @@ begin
     Key:=ReadKey;
     if (Key<0) or ((Desktop<>nil) and (Key=27)) then Quit:=True;
     if Quit or (Key<>0) then Exit;
-    if Mouse.Pop(Event) or (PumpRpiMouse(Mouse) and Mouse.Pop(Event)) then begin
+    if Mouse.Pop(Event) or (ReadPointer(Mouse) and Mouse.Pop(Event)) then begin
       if Desktop<>nil then begin X:=Desktop.Cursor.X; Y:=Desktop.Cursor.Y end;
       DX:=EnsureRange(X+Event.DX,0,Width-1)-X;
       DY:=EnsureRange(Y+Event.DY,0,Height-1)-Y;
@@ -447,7 +526,7 @@ begin
       Exit(True)
     end;
     if (Timeout<=0) or (GetTickCount64-Started>=QWord(Timeout)) then Exit;
-    Sleep(1)
+    WaitInput(1)
   until False
 end;
 
@@ -468,7 +547,7 @@ begin
   repeat
     Code:=ReadKey;
     if Code<0 then Exit(False);
-    if Mouse.Pop(Event) or (PumpRpiMouse(Mouse) and Mouse.Pop(Event)) then begin
+    if Mouse.Pop(Event) or (ReadPointer(Mouse) and Mouse.Pop(Event)) then begin
       if OriginAtZero then begin
         X:=0; Y:=Height-1;
         Inc(Event.DX,Width div 2); Dec(Event.DY,Height-1-Height div 2);
@@ -481,7 +560,7 @@ begin
       Exit(True);
     end;
     if (Code<>0) or (Timeout<=0) or (GetTickCount64-Started>=QWord(Timeout)) then Exit(True);
-    Sleep(1);
+    WaitInput(1);
   until False;
 end;
 

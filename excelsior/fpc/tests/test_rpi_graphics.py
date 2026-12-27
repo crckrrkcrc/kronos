@@ -5,21 +5,15 @@ import time
 from PIL import ImageChops
 
 
-def check_graphics(key, move, click, wait_for, row, boot):
+def check_graphics(key, move, click, start, wait_for, row, boot):
     prompt = row(boot, 1).tobytes()
-
-    def start(command, predicate):
-        for char in command:
-            key({'.': 'dot', ' ': 'spc'}.get(char, char))
-        key('ret')
-        return wait_for(predicate, command + ' frame', 125)
 
     def back(line):
         key('f12')
         wait_for(lambda frame: row(frame, line).tobytes() == prompt,
                  'prompt after F12', 15)
 
-    # Launch before any other application installs fonts. Chess must load FONT10.fnt itself.
+    # On a legacy card chess must load FONT10.fnt before other apps install it.
     def chess(frame):
         colors = frame.crop((0, 150, 800, 450)).getcolors(16)
         return frame.getpixel((0, 0)) == (0, 0, 0) and colors and len(colors) >= 3

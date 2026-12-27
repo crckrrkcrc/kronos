@@ -1,20 +1,24 @@
 param(
     [string]$Qemu,
+    [switch]$ICount,
     [switch]$TestGui,
     [switch]$TestCad,
     [switch]$TestApps,
     [switch]$TestEditor,
     [switch]$TestGraphics,
-    [switch]$TestWrite
+    [switch]$TestWrite,
+    [switch]$Bare
 )
 
 $ErrorActionPreference = 'Stop'
-$build = Join-Path $PSScriptRoot '..\build\rpi1\QEMURPIA'
+$profileDir = if ($Bare) { 'QEMURPIA-bare-gui' } else { 'QEMURPIA' }
+$target = if ($Bare) { 'rpi1-bare-gui' } else { 'rpi1-gui' }
+$build = Join-Path $PSScriptRoot "..\build\rpi1\$profileDir"
 $kernel = Join-Path $build 'kernel.qimg'
 $sd = Join-Path $build 'sd.img'
 foreach ($file in $kernel, $sd) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-        throw "Missing $file. Run make -C excelsior/fpc rpi1-gui first."
+        throw "Missing $file. Run make -C excelsior/fpc $target first."
     }
 }
 if (-not $Qemu) {
@@ -37,7 +41,8 @@ if ($testing) {
     $card = Join-Path ([IO.Path]::GetTempPath()) ("excelsior-" + [guid]::NewGuid() + ".img")
     [IO.File]::Copy($sd, $card)
 } else {
-    $folder = Join-Path $PSScriptRoot '..\drawings\rpi1'
+    $folder = if ($Bare) { Join-Path $PSScriptRoot '..\drawings\rpi1-bare' }
+              else { Join-Path $PSScriptRoot '..\drawings\rpi1' }
     $card = & (Join-Path $PSScriptRoot 'rpi1-card.ps1') $sd $folder
 }
 try {
@@ -46,12 +51,17 @@ try {
     $vmArgs = @(
         '-M', 'raspi1ap', '-kernel', $kernel, '-display', $display,
         '-device', 'usb-kbd', '-device', 'usb-mouse', '-serial', 'none',
-        '-monitor', 'none', '-drive', $drive, '-icount', 'shift=4,sleep=off'
+        '-monitor', 'none', '-drive', $drive
     )
+    # The thread-context build has no C2 interrupt to recover a missed compare.
+    if ($ICount -or (Test-Path -LiteralPath "$kernel.icount" -PathType Leaf)) {
+        $vmArgs += @('-icount', 'shift=4,sleep=off')
+    }
     if ($testing) {
         $test = Join-Path $PSScriptRoot '..\tests\test_rpi1_gui.py'
         $options = @()
-        if (-not $TestGui) { $options += '--' + $checks[0].Substring(4).ToLowerInvariant() }
+        if ($Bare -and $TestCad) { $options += '--bare-cad' }
+        elseif (-not $TestGui) { $options += '--' + $checks[0].Substring(4).ToLowerInvariant() }
         if ($TestWrite) { $options += $card }
         & python $test @options $Qemu @vmArgs
     } else {

@@ -12,18 +12,36 @@ from threading import Timer
 from PIL import Image, ImageChops
 
 
-def check_cad(key, click, wait_for, reopen):
-    def drawing(frame):
-        area = frame.crop((272, 161, 308, 178))
-        return (36, (0, 85, 0)) in area.getcolors(36 * 17)
+def check_cad(key, click, start, wait_for, reopen, leave):
+    def line_position(frame):
+        area = frame.crop((272, 153, 308, 227))
+        points = {(i % 36, 153 + i // 36) for i, rgb in enumerate(area.getdata())
+                  if rgb == (0, 85, 0)}
+        if len(points) != 36:
+            return None
+        right = min(y for _, y in points)
+        if points != {(x, right + round((35 - x) * 15 / 35)) for x in range(36)}:
+            return None
+        grid = [y for y in range(153, 227) if frame.getpixel((222, y)) == (85, 85, 85)]
+        if not grid or grid != list(range(153 + (grid[0] - 153) % 10, 227, 10)):
+            return None
+        return right, grid[0] % 10
 
-    for name in ('b', 'c', 'a', 'd', 'ret'):
-        key(name)
+    def drawing(frame):
+        position = line_position(frame)
+        if position is None:
+            return False
+        if not reopen:
+            return True
+        # The editor can pan by one 32-pixel block when reading the file.
+        shift = position[0] - reopen[0]
+        return shift in (0, -32) and position[1] == (reopen[1] + shift) % 10
+
     # Ultibo centres the 480 x 360 desktop on an 800 x 600 display.
     # The red arrow appears after the editor has initialized its desktop.
-    wait_for(lambda frame: frame.getpixel((230, 124)) == (170, 170, 170)
-             and any(rgb == (170, 0, 0) for _, rgb in frame.crop(
-                 (400, 300, 416, 316)).getcolors(256)), 'bCad menu and cursor', 90)
+    start('bcad', lambda frame: frame.getpixel((230, 124)) == (170, 170, 170)
+          and any(rgb == (170, 0, 0) for _, rgb in frame.crop(
+              (400, 300, 416, 316)).getcolors(256)), 90)
     time.sleep(1)
     # As in testbcad.py, menu selections reposition the guest cursor.
     if reopen:
@@ -31,7 +49,7 @@ def check_cad(key, click, wait_for, reopen):
         click(-17, -27)   # Read
         for name in ('end', 'up', 'ret', 'esc'):
             key(name)
-        wait_for(drawing, 'line restored from the SD card', 20)
+        frame = wait_for(drawing, 'line restored from the SD card', 20)
     else:
         click(-170, -170)  # Picture
         click(-16, -53)    # Line
@@ -39,13 +57,14 @@ def check_cad(key, click, wait_for, reopen):
         click(35, -15)
         key('esc')
         key('esc')
-        wait_for(drawing, '36 green pixels in the drawing')
+        frame = wait_for(drawing, '36 green pixels in the drawing')
         click(108, -32)   # Files
         click(-17, -44)   # Save
         for name in ('end', 'ret', 't', 'ret'):
             key(name)
         time.sleep(2)
-    key('f12')
+    leave()
+    return line_position(frame)
 
 
 def check_gui(vm, filename, mode='gui', reopen=False):
@@ -65,19 +84,30 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         with Image.open(filename) as frame:
             return frame.convert('RGB')
 
-    def wait_for(predicate, description, timeout=5):
+    def wait_for(predicate, description, timeout=5, interval=None):
+        if interval is None:
+            interval = 1 if timeout > 5 else 0.25
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             frame = snapshot()
             if predicate(frame):
                 return frame
-            time.sleep(1 if timeout > 5 else 0.25)
+            time.sleep(interval)
         frame.save(Path(__file__).resolve().parents[1] / 'build' / 'rpi1' / 'failure.png')
         raise AssertionError('No ' + description + ', see build/rpi1/failure.png')
 
-    def key(name):
+    def key(name, delay=0.25):
         request('human-monitor-command', **{'command-line': 'sendkey ' + name})
-        time.sleep(0.25)
+        time.sleep(delay)
+
+    def start(command, predicate, timeout=125):
+        for char in command:
+            key({'.': 'dot', ' ': 'spc'}.get(char, char))
+        started = time.monotonic()
+        key('ret', 0)
+        frame = wait_for(predicate, command + ' frame', timeout, 0.12)
+        print(f'{command}: Enter to first frame in {time.monotonic() - started:.3f}s', flush=True)
+        return frame
 
     def button(down):
         request('input-send-event', events=[
@@ -113,9 +143,14 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         return bounds and 40 <= bounds[2] <= 64
 
     boot = wait_for(prompt, 'shell prompt', 90)
+    if mode == 'bare-cad':
+        move(-340, -275)
+        move(340, 275)
+        wait_for(lambda frame: row(frame, 1, 8).tobytes() == row(boot, 1, 8).tobytes(),
+                 'shell caret after pointer movement')
     if mode == 'graphics':
         from test_rpi_graphics import check_graphics
-        check_graphics(key, move, click, wait_for, row, boot)
+        check_graphics(key, move, click, start, wait_for, row, boot)
         request('quit')
         return
     if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove'):
@@ -162,7 +197,10 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             # Use a new document on the private SD card. WordMaker uses
             # green text. Compare its glyphs to the shell's grey echo.
             def glyphs(frame, line):
-                return row(frame, line, 3).convert('L').point(
+                # The editor can underline the first cell with its cursor
+                # on the bottom scanline. Compare only the ink of "axb".
+                cells = row(frame, line, 3)
+                return cells.crop((0, 0, cells.width, cells.height - 1)).convert('L').point(
                     lambda value: 255 if value < 190 else 0).tobytes()
 
             type_line('echo axb')
@@ -198,8 +236,17 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             wait_for(matches, 'four matching source files', 45)
         request('quit')
         return
-    if mode == 'cad':
-        check_cad(key, click, wait_for, reopen)
+    if mode in ('cad', 'bare-cad'):
+        def leave():
+            if mode == 'cad':
+                key('f12')
+                return
+            # Queue several HID reports together before returning to the shell.
+            request('input-send-event', events=[
+                dict(type='key', data=dict(down=down, key=dict(type='qcode', data=name)))
+                for name in ('f12', 'x', 'y') for down in (True, False)])
+
+        line = check_cad(key, click, start, wait_for, reopen, leave)
         wait_for(lambda frame: row(frame, 3).tobytes() == row(boot, 1).tobytes(),
                  'shell prompt after F12', 15)
         for name in ('p', 'w', 'd', 'ret'):
@@ -208,7 +255,13 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             (24, 0, 32, 16)).tobytes() and row(frame, 5).tobytes() == row(boot, 1).tobytes(),
             'pwd after bCad')
         request('quit')
-        return
+        return line
+    # Resume the same VM and verify that both USB devices still deliver events.
+    request('stop')
+    if request('query-status')['running']:
+        raise AssertionError('QEMU did not pause')
+    time.sleep(0.25)
+    request('cont')
     for name in ('p', 'w', 'x', 'backspace', 'd', 'ret'):
         key(name)
     # Compare the printed slash with the slash in "su / ! ". Skip the blinking caret.
@@ -238,10 +291,11 @@ def run(command, mode, reopen):
             watchdog = Timer(120 if mode == 'gui' else 300, process.kill)
             watchdog.start()
             try:
-                check_gui(process, Path(tmp) / 'screen.ppm', mode, reopen)
+                result = check_gui(process, Path(tmp) / 'screen.ppm', mode, reopen)
                 process.wait(timeout=5)
                 if process.returncode:
                     raise subprocess.CalledProcessError(process.returncode, command)
+                return result
             finally:
                 watchdog.cancel()
                 if process.poll() is None:
@@ -285,7 +339,7 @@ def check_write(command, card):
 
 
 if __name__ == '__main__':
-    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--graphics', '--editor', '--apps', '--write') else 'gui'
+    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--bare-cad', '--graphics', '--editor', '--apps', '--write') else 'gui'
     args = sys.argv[2:] if mode != 'gui' else sys.argv[1:]
     if mode == 'write':
         card = Path(args[0])
@@ -294,10 +348,10 @@ if __name__ == '__main__':
     if mode == 'write':
         check_write(command, card)
         sys.exit(0)
-    run(command, mode, False)
-    if mode == 'cad':
+    line = run(command, mode, False)
+    if mode in ('cad', 'bare-cad'):
         # Reopen the drawing in a new VM with the same private SD card.
-        run(command, mode, True)
+        run(command, mode, line)
         print('RPi 1 bCad: draw, save, reopen after reboot, F12 and pwd OK')
     elif mode == 'gui':
         print('RPi 1 GUI: pwd, pointer movement and left button OK')

@@ -9,89 +9,20 @@ procedure RunGraph(T: TExTask; G: TCodeGraph; const ModuleName: string; Number: 
 procedure RunCAD(T: TExTask);
 
 implementation
-uses SysUtils, ExFiles, ExFileTypes, ExStdIO, ExDefErrors, ExFonts, ExValues, ExRpiGraph, ExRpiDrawings, PlayXonix, ExDesktop, ExPed;
+uses SysUtils, ExFiles, ExFileTypes, ExUsers, ExStdIO, ExDefErrors, ExFonts, ExValues, ExRpiGraph, ExRpiDrawings, PlayXonix, ExDesktop, ExPed;
 
-procedure InstallResources(T: TExTask; const Folder: string; Number: Integer);
-var Code: Cardinal;
-  procedure EnsureDirectory(const Name: string);
-  begin
-    Code:=T.Files.MakeDir(Name,False,$FA0);
-    if not (Code in [K_ok,K_duplicate]) then
-      raise ECommandError.CreateFmt('%s: %d',[Name,Code]);
-  end;
-
-  function Needed(const Name: string): Boolean;
-  begin
-    if Name='FONT10.fnt' then Exit(True);
-    { Plain ped stages the complete public examples disk in /graph. }
-    case Number of
-      0: Result:=True;
-      699,700,701,702,711,712: Result:=Pos('.robot.',Name)=1;
-      804,806,808: Result:=Pos('.cave.',Name)=1;
-      805,807,809: Result:=Pos('.udav.',Name)=1;
-      810,812,814: Result:=(Name='lr.bmf') or (Name='lr.dat');
-      811,813,815: Result:=Name='tetris.best';
-      816: Result:=(Name='te.setup') or (ExtractFileExt(Name)='.top');
-      259,458: Result:=Name='sr71.objg1';
-      268,479,505,798..803: Result:=False;
-      831: Result:=(Name='paper.raw') or (ExtractFileExt(Name)='.fnt');
-      else Result:=True
-    end
-  end;
-
-  procedure Install(const Group,Name: string; const Bytes: array of Byte);
-  var Data: TBytes;
-      H: TExHandle;
-      Path: string;
-      Font: ICell;
-  begin
-    if Group<>'' then begin
-      if Group<>Folder then Exit
-    end else if Folder<>'' then begin
-      if Folder='ped' then begin
-        if not ((ExtractFileExt(Name)='.mdl') or (ExtractFileExt(Name)='.fnt') or
-                (Name='ped.tools') or (Name='ped_p.bmf')) then Exit
-      end else if not ((ExtractFileExt(Name)='.fnt') or (ExtractFileExt(Name)='.plf') or
-                       (ExtractFileExt(Name)='.bmf')) or (Name='PM.fnt') then Exit
-    end;
-    if (Folder='') and not Needed(Name) then Exit;
-    Path:='/graph/'+Name;
-    if Folder<>'' then Path:='/graph/'+Folder+'/'+Name;
-    Code:=T.Files.Open(Path,H);
-    if Code=K_ok then begin T.Files.Close(H); Exit end;
-    if Code<>K_no_entry then raise ECommandError.CreateFmt('%s: %d',[Path,Code]);
-    if Name='bcSpec.fnt' then begin
-      Font:=DecodeFont(Bytes);
-      if Font=nil then raise ECommandError.Create('Invalid bcSpec.fnt');
-      FontOf(Font).ClearAbsentCells;
-      Data:=FontOf(Font).Encode
-    end else begin
-      SetLength(Data,Length(Bytes));
-      Move(Bytes[0],Data[0],Length(Bytes))
-    end;
-    Code:=T.Files.CreateData(Path,Data,Length(Data));
-    if Code<>K_ok then raise ECommandError.CreateFmt('%s: %d',[Path,Code])
-  end;
-
-  procedure Seed;
-  {$I rpiassets.inc}
-
-begin
-  EnsureDirectory('/graph');
-  if Folder<>'' then EnsureDirectory('/graph/'+Folder);
-  Seed
-end;
+{$I exrpiresources.inc}
 
 procedure RunExamples(T: TExTask);
 begin
-  InstallResources(T,'',0);
+  InstallResources(T.Files,'',0);
   T.IO.WriteLn('Examples ready. Use cd /graph')
 end;
 
 procedure PrepareResources(T: TExTask; const Folder: string; Number: Integer=0);
 var Code: Cardinal;
 begin
-  InstallResources(T,Folder,Number);
+  InstallResources(T.Files,Folder,Number);
   if Folder='' then Code:=T.Files.ChDir('/graph')
   else Code:=T.Files.ChDir('/graph/'+Folder);
   if Code<>K_ok then raise ECommandError.CreateFmt('/graph: %d',[Code]);

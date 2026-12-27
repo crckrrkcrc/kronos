@@ -126,6 +126,12 @@ begin
     if timeout>1000 then timeout := 1000;
   end;
   if FIOWait.Count>0 then PollIO(timeout)
-  else if timeout>0 then Sleep(timeout);
+  else if timeout>0 then
+  begin
+    {$ifdef EX_RPI_BARE}
+    if not WaitForRpiTick then
+    {$endif}
+      Sleep(timeout);
+  end;
   SyncClock;
 end;

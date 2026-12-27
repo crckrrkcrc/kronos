@@ -1,7 +1,10 @@
 var
-  Display: TWindowHandle;
   Pending: ShortString;
   DefaultInk,DefaultPaper: LongWord;
+{$ifdef EX_BARE_GUI}
+{$I exbareconsole.inc}
+{$else}
+  Display: TWindowHandle;
 
 procedure InstallConsoleFont;
 const
@@ -53,6 +56,7 @@ begin
   ConsoleWindowCursorOn(Display);
   ExRpiMouse.InitMouse;
 end;
+{$endif}
 
 { The shell supplies echo and reads passwords itself. Keep standard input raw. }
 procedure BeginKeyInput(out Old: TTerminalState; Mode: TInputMode);
@@ -64,7 +68,7 @@ procedure EndKeyInput(const Old: TTerminalState; Flush: Boolean);
 begin
   if not Flush then Exit;
   Pending := '';
-  KeyboardFlush;
+  {$ifdef EX_BARE_GUI}FlushKeys;{$else}KeyboardFlush;{$endif}
 end;
 
 { Pending holds only the remaining bytes of a single USB key event. }
@@ -74,6 +78,33 @@ begin
 end;
 
 { Key sequences consumed by DecodeKey and the Keyboard.d imports. }
+{$ifdef EX_BARE_GUI}
+function KeyBytes(Code: Integer): ShortString;
+const
+  Suffix: array[128..149] of ShortString = ('[A','[B','[C','[D','[5~','[6~','[H','[F',
+    '[3~','[2~','[11~','[12~','[13~','[14~','[15~','[17~','[18~','[19~','[20~','[21~','[23~','[Z');
+begin
+  case Code of
+    -1: Result:=#27'[24~';
+    13: Result:=#10;
+    1..12,14..127: Result:=AnsiChar(Code);
+    128..149: Result:=#27+Suffix[Code];
+    else Result:=''
+  end
+end;
+
+function TerminalReady(Writing: Boolean): Boolean;
+var Code: Integer;
+begin
+  PollMouse;
+  if Writing or (Pending<>'') then Exit(True);
+  while ReadKey(Code) do begin
+    Pending:=KeyBytes(Code);
+    if Pending<>'' then Exit(True);
+  end;
+  Result:=False;
+end;
+{$else}
 function KeyBytes(const Key: TKeyboardData): ShortString;
 const
   FunctionNumber: array[0..11] of Byte = (11,12,13,14,15,17,18,19,20,21,23,24);
@@ -121,6 +152,7 @@ begin
   Result := False;
 end;
 
+{$endif}
 function InputReady(TimeoutMS: Integer): Boolean;
 var Started: QWord;
 begin
@@ -128,6 +160,7 @@ begin
   repeat
     if TerminalReady(False) then Exit(True);
     if (TimeoutMS>=0) and (GetTickCount64-Started>=QWord(TimeoutMS)) then Exit(False);
+    {$ifdef EX_BARE_GUI}if (TimeoutMS<0) and WaitForRpiTick then Continue;{$endif}
     Sleep(1);
   until False;
 end;
@@ -202,11 +235,13 @@ begin
   if Count=0 then Exit(K_ok);
   if Writing then
   begin
+    {$ifdef EX_BARE_GUI}BeginUpdate;{$endif}
     while Transferred < Count do
     begin
       DisplayByte(PByte(Buf)[Transferred]);
       Inc(Transferred);
     end;
+    {$ifdef EX_BARE_GUI}EndUpdate;{$endif}
   end
   else
   begin

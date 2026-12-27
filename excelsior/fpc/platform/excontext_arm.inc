@@ -1,4 +1,13 @@
-uses Threads, GlobalConfig, Platform, ExRpiTimer;
+uses {$ifdef EX_RPI_BARE}ExBareTLS, ExTerminal,{$else}Threads, GlobalConfig, Platform,{$endif} ExRpiTimer;
+
+function ContextSlot(Owner: PtrUInt): PPointer; inline;
+begin
+  {$ifdef EX_RPI_BARE}
+  Result := @CurrentTLS;
+  {$else}
+  Result := @PThreadEntry(Owner)^.TlsPointer;
+  {$endif}
+end;
 
 { AAPCS callee-saved registers. The first entry receives Self in r0. }
 procedure SwitchContext(Saved, Next: Pointer; Slot: PPointer); assembler; nostackframe;
@@ -32,9 +41,14 @@ begin
       raise ERangeError.Create('Process stack too large');
     FSize := (SizeUInt(StackWords)*4+7) and not SizeUInt(7);
   end;
+  {$ifdef EX_RPI_BARE}
+  FStack := GetMem(FSize);
+  if FStack<>nil then Inc(FStack,FSize);
+  {$else}
   if THREAD_STACK_GUARD_ENABLED and (FSize > High(SizeUInt)-MEMORY_PAGE_SIZE) then
     raise ERangeError.Create('Process stack too large');
   FStack := ThreadAllocateStack(FSize);
+  {$endif}
   if FStack = nil then raise EOutOfMemory.Create('Process stack');
   FProcess.TLS := AllocMem(ThreadVarBlockSize);
   if FProcess.TLS = nil then raise EOutOfMemory.Create('Process TLS');
@@ -48,7 +62,8 @@ begin
   Terminate;
   if FStarted and not FDone then RunSlice;
   FreeMem(FProcess.TLS);
-  if FStack <> nil then ThreadReleaseStack(FStack,FSize);
+  if FStack <> nil then
+    {$ifdef EX_RPI_BARE}FreeMem(FStack-FSize);{$else}ThreadReleaseStack(FStack,FSize);{$endif}
   inherited Destroy;
 end;
 
@@ -62,11 +77,15 @@ begin
   try
     StackBottom := FStack-FSize;
     StackLength := FSize;
+    {$ifdef EX_RPI_BARE}
+    ExTerminal.OpenTerminal;
+    {$else}
     TextIOOpen(Input,@TextIOWriteChar,@TextIOReadChar,fmInput,nil);
     TextIOOpen(Output,@TextIOWriteChar,@TextIOReadChar,fmOutput,nil);
     TextIOOpen(ErrOutput,@TextIOWriteChar,@TextIOReadChar,fmOutput,nil);
     TextIOOpen(StdOut,@TextIOWriteChar,@TextIOReadChar,fmOutput,nil);
     TextIOOpen(StdErr,@TextIOWriteChar,@TextIOReadChar,fmOutput,nil);
+    {$endif}
     InOutRes := 0;
     FBody();
   except
@@ -82,7 +101,7 @@ begin
   RunBody;
   DoneThread;
   FDone := True;
-  SwitchContext(@FProcess,@FHost,@PThreadEntry(FOwner)^.TlsPointer);
+  SwitchContext(@FProcess,@FHost,ContextSlot(FOwner));
 end;
 
 procedure TExContext.RunSlice;
@@ -107,7 +126,7 @@ begin
   if FTerminated then Window.Id := 0;
   ExchangeWindow(Window);
   try
-    SwitchContext(@FHost,@FProcess,@PThreadEntry(FOwner)^.TlsPointer);
+    SwitchContext(@FHost,@FProcess,ContextSlot(FOwner));
   finally
     ExchangeWindow(Window);
     FRunning := False;
@@ -117,9 +136,9 @@ end;
 procedure TExContext.YieldToHost;
 begin
   if not FRunning or (ThreadGetCurrent <> FOwner) or
-     (PThreadEntry(FOwner)^.TlsPointer <> FProcess.TLS) then
+     (ContextSlot(FOwner)^ <> FProcess.TLS) then
     raise Exception.Create('Invalid process yield');
   if FTerminated then raise EContextClosed.Create('Process stopped');
-  SwitchContext(@FProcess,@FHost,@PThreadEntry(FOwner)^.TlsPointer);
+  SwitchContext(@FProcess,@FHost,ContextSlot(FOwner));
   if FTerminated then raise EContextClosed.Create('Process stopped');
 end;

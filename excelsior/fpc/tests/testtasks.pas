@@ -1,6 +1,6 @@
 program TestTasks;
 {$mode objfpc}{$H+}
-uses cthreads, ExKronos, osKernel, osLoader, Classes, ExTerminal, ExProgramEnvironmentProbe, ExTskArgs, ExTskEnv, ExProgramImports, ExProgramServicesProbe, ExProgramFilesProbe, ExProgramTaskProbe, ExProgramThreadProbe, ExBMG, ExFonts, ExProgramPmInput, ExProgramPmEdge, ExProgramDrawEdge, ExProgramWindowEdge, ExProgramGraphEdge, ExProgramTextEdge, ExProgramIoEdge, ExProgramExecEdge, ExProgramFsEdge, ExProgramFileRef, ExProgramSchedRef, ExValues, SysUtils, ExKernel, ExLoader, ExFileSystem, ExStdIO, ExUsers, ExFiles, ExDefErrors;
+uses cthreads, ExKronos, osKernel, osLoader, Classes, ExTerminal, ExProgramEnvironmentProbe, ExTskArgs, ExTskEnv, ExProgramImports, ExProgramServicesProbe, ExProgramFilesProbe, ExProgramTaskProbe, ExProgramThreadProbe, ExBMG, ExFonts, ExPmWnd, ExScreen, ExProgramPmInput, ExProgramPmEdge, ExProgramDrawEdge, ExProgramWindowEdge, ExProgramGraphEdge, ExProgramTextEdge, ExProgramIoEdge, ExProgramExecEdge, ExProgramFsEdge, ExProgramFileRef, ExProgramSchedRef, ExValues, SysUtils, ExKernel, ExLoader, ExFileSystem, ExStdIO, ExUsers, ExFiles, ExDefErrors;
 
 var ParentId,LastChild,Finished: Integer;
 
@@ -55,6 +55,72 @@ begin
   finally Services.Free end;
 end;
 
+procedure CheckWindowTransfer;
+var Screen: TGraphScreen; Stack: TWindowStack; Win: ICell; Image,Background: TRaster;
+    X,Y: Integer;
+  procedure CompareWindow(Left,Width,Fore,Back: Integer);
+  var Expected: TRaster; X,Y: Integer; B: TBox;
+  begin
+    Stack.Call('resize',[Win,Num(Width),Num(4)]);
+    Stack.Call('move',[Win,Num(Left),Num(-1)]);
+    Stack.Call('mask',[Win,Num(Fore),Num(Back)]);
+    Stack.Call('open',[Win]);
+    Check(Stack.Surface(Win,Image),'window image');
+    Image.Mask:=15;
+    Image.Clear;
+    Image.Mask:=Fore;
+    Expected.Init(Width,4,4);
+    for Y:=0 to 3 do
+      for X:=0 to Width-1 do begin
+        Image.Paint(X,Y,Fore,(X+Y*3) and 15,0);
+        Expected.Paint(X,Y,Fore,Image.Pixel(X,Y),0);
+      end;
+    for Y:=0 to 3 do
+      for X:=0 to ScreenWidth-1 do Stack.Display.Paint(X,Y,15,15,0);
+    B:=GetBox(Win.V.Deref);
+    Stack.Refresh(B);
+    for Y:=0 to 3 do
+      for X:=0 to ScreenWidth-1 do
+        if (Y<3) and (X>=Left) and (X<Left+Width) then
+          Check(Stack.Display.Pixel(X,Y)=(Image.Pixel(X-Left,Y+1) or (15 and not (Fore or Back))),
+                'refresh layers')
+        else Check(Stack.Display.Pixel(X,Y)=15,'refresh edge');
+
+    { Save an unaligned strip, including the left and right clip cases. }
+    for Y:=0 to 2 do
+      for X:=0 to ScreenWidth-1 do begin
+        Stack.Display.Paint(X,Y,15,(X*7+Y) and 15,0);
+        if (X>=Left) and (X<Left+Width) then
+          Expected.Paint(X-Left,Y+1,Fore,Stack.Display.Pixel(X,Y),0);
+      end;
+    Stack.Call('savebox',[Win,Num(0),Num(0),Num(Width),Num(4)]);
+    for Y:=0 to 3 do for X:=0 to Width-1 do
+      Check(Image.Pixel(X,Y)=Expected.Pixel(X,Y),'saved window pixels');
+    Stack.Display.Clear;
+    Stack.Changed(Win,Image);
+    for Y:=0 to 3 do for X:=0 to ScreenWidth-1 do
+      Check(Stack.Display.Pixel(X,Y)=Expected.Pixel(X-Left,Y+1),'restored window pixels');
+    Stack.Call('close',[Win]);
+  end;
+begin
+  Screen:=TGraphScreen.Create;
+  try
+    Stack:=TWindowStack.Create(Screen);
+    try
+      Check(Stack.Surface(Stack.Lookup('desktop'),Background),'desktop image');
+      for Y:=0 to 3 do for X:=0 to ScreenWidth-1 do Background.Paint(X,Y,15,15,0);
+      Win:=Scalar('pmWnd.WINDOW');
+      Stack.Call('new',[Win]);
+      CompareWindow(31,1,15,0);
+      CompareWindow(1,31,5,2);
+      CompareWindow(70,32,10,5);
+      CompareWindow(-3,33,7,0);
+      CompareWindow(70,340,15,0);
+      CompareWindow(463,33,9,4);
+    finally Stack.Free end;
+  finally Screen.Free end;
+end;
+
 procedure GraphEdges(T: TExTask);
 var Services: TImports;
     Map,Top,Tool,Src,Dst,RoundTrip: ICell;
@@ -76,6 +142,7 @@ var Services: TImports;
     if Install then Check(T.Files.CreateData('/usr1/'+ExtractFileName(Path),Data,Length(Data))=K_ok,'font input');
   end;
 begin
+  CheckWindowTransfer;
   Count := 0;
   if FindFirst('../src/sys/graph/*.fnt',faAnyFile,Files)=0 then
   try
