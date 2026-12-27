@@ -64,12 +64,20 @@ begin
   Old := False;
 end;
 
+{$ifdef EX_BARE_GUI}
+procedure FlushInput;
+begin
+  Pending := '';
+  FlushPortKeys;
+end;
+{$else}
 procedure EndKeyInput(const Old: TTerminalState; Flush: Boolean);
 begin
   if not Flush then Exit;
   Pending := '';
-  {$ifdef EX_BARE_GUI}FlushKeys;{$else}KeyboardFlush;{$endif}
+  KeyboardFlush;
 end;
+{$endif}
 
 { Pending holds only the remaining bytes of a single USB key event. }
 procedure DiscardKeySuffix;
@@ -93,12 +101,12 @@ begin
   end
 end;
 
-function TerminalReady(Writing: Boolean): Boolean;
+function HardwareReady(Writing: Boolean): Boolean;
 var Code: Integer;
 begin
   PollMouse;
   if Writing or (Pending<>'') then Exit(True);
-  while ReadKey(Code) do begin
+  while PortKey(Code,False) do begin
     Pending:=KeyBytes(Code);
     if Pending<>'' then Exit(True);
   end;
@@ -227,11 +235,18 @@ begin
   end;
 end;
 
+{$ifdef EX_BARE_GUI}
+function HardwareTransfer(Buf: Pointer; Count: Integer; Writing: Boolean;
+                          out Transferred: Integer): Cardinal;
+{$else}
 function Transfer(H: THandle; Buf: Pointer; Count: Integer; Writing: Boolean;
                   out Transferred: Integer): Cardinal;
+{$endif}
 begin
   Transferred := 0;
+  {$ifndef EX_BARE_GUI}
   if (Count<0) or not TerminalHandle(H) then Exit(K_bad_parm);
+  {$endif}
   if Count=0 then Exit(K_ok);
   if Writing then
   begin
@@ -245,7 +260,11 @@ begin
   end
   else
   begin
+    {$ifdef EX_BARE_GUI}
+    if not HardwareReady(False) then Exit(K_not_ready);
+    {$else}
     if not TerminalReady(False) then Exit(K_not_ready);
+    {$endif}
     Transferred := Length(Pending);
     if Transferred>Count then Transferred := Count;
     Move(Pending[1],Buf^,Transferred);

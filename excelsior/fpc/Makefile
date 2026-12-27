@@ -173,6 +173,12 @@ test-bio: exshell
 	$(PYTHON) tests/testbio.py $(FILES_DIR)
 	$(PYTHON) tests/testhostio.py $(FILES_DIR)
 
+.PHONY: test-runtime-ports
+test-runtime-ports: | build
+	mkdir -p build/runtime-ports
+	$(FPC) -B -Mobjfpc -Cr -Co -Ci -gl -gh -dEX_RPI_PORTS -Futests/ports $(CORE) -FUbuild/runtime-ports -FEbuild/runtime-ports tests/testruntimeports.pas
+	./build/runtime-ports/testruntimeports ../xd/xd1.dsk
+
 .PHONY: test-tasks
 test-tasks: file-units
 	$(PYTHON) tools/mxprogram.py --out $(FILES_DIR) tests/ServicesProbe.m tests/EnvironmentProbe.m tests/FilesProbe.m tests/ThreadProbe.m tests/TaskProbe.m tests/guest/fileref.m tests/guest/schedref.m tests/fsedge.m tests/execedge.m tests/ioedge.m tests/textedge.m tests/graphedge.m tests/windowedge.m tests/drawedge.m tests/pmedge.m tests/pminput.m

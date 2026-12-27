@@ -80,11 +80,38 @@ begin
   Result := bind_root(p,info,ro,nil);
 end;
 
-function TFileSystem.bind_root(p: TPort; const info: string; ro: Boolean;
-                               target: TExcDisk): Cardinal;
-var link: TPortDisk; hold,image: IBlockDevice; candidate: TExcVolume;
+{ Boot a physical or RAM XD through a named port before reading the superblock.
+  Hold the driver until its registration is either rolled back or owned by rootHold. }
+function TFileSystem.open_block_root(const name: string; const device: IBlockDevice;
+                                     writable: Boolean; out volume: IExVolume; out detail: string): Cardinal;
+var link: TPortDisk; hold: IBlockDevice; p: TPort; drn: Integer;
 begin
+  detail := '';
+  if volumes<>nil then Exit(K_busy);
+  if k.self_task<>k.task0 then Exit(K_sec_vio);
+  drn := XDNumber(name);
+  if (drn<0) or (device=nil) then Exit(K_bad_parm);
+  if (device.Size<=0) or (device.Size mod xdSectorSize<>0) or
+     (device.Size div xdSectorSize>High(Integer)) then Exit(K_bad_parm);
   link := TPortDisk.Create;
+  hold := link;
+  link.backing := device;
+  Result := define_driver(name,'',drn,disk,@link.imageIO);
+  if Result<>K_ok then Exit;
+  p := find_port(name);
+  try
+    Result := bind_root(p,'',not writable,nil,link,@detail);
+    if Result=K_ok then volume := volumes;
+  finally
+    if rootLink=nil then retire_port(p);
+  end;
+end;
+
+function TFileSystem.bind_root(p: TPort; const info: string; ro: Boolean;
+                               target: TExcDisk; link: TPortDisk; detail: PString): Cardinal;
+var hold,image: IBlockDevice; candidate: TExcVolume;
+begin
+  if link=nil then link := TPortDisk.Create;
   hold := link;
   link.owner := Self;
   link.port := p;
@@ -92,7 +119,7 @@ begin
   p.mounted := True;
   try
     try
-      image := nil;
+      image := link.backing;
       if target<>nil then begin
         target.EraseCache;
         target.configure_cache(cacheSlots);
@@ -101,8 +128,12 @@ begin
       Result := link.start(image,not ro,ro);
       if Result<>K_ok then Exit;
       if target=nil then begin
-        candidate := TExcVolume.Create(hold,not ro,cacheSlots);
+        candidate := TExcVolume.Create(hold,not ro,cacheSlots,image<>nil);
         candidate.FDisk.bind_cache(link);
+        if image<>nil then begin
+          target := candidate.FDisk;
+          target.FRootBound := True;
+        end;
         volumes := candidate;
         table.FVolume := candidate;
       end else begin
@@ -116,7 +147,10 @@ begin
       rootHold := hold;
       rootLink := link;
     except
-      on EXDError do Result := K_bad_fsys;
+      on E: EXDError do begin
+        if detail<>nil then detail^ := E.Message;
+        Result := K_bad_fsys;
+      end;
       on EStreamError do Result := K_io_error;
       on EInOutError do Result := K_io_error;
     end;
@@ -141,7 +175,9 @@ begin
       rootDisk.bind_cache(nil);
       rootDisk.FDevice := rootLink.backing;
       rootDisk.FRootBound := False;
-      p.Free;
+      { A preloaded image has a private port. A registered boot driver
+        must leave the registry before its method receiver is released. }
+      if p.name='' then p.Free else retire_port(p);
     end;
     rootLink := nil;
     rootHold := nil;

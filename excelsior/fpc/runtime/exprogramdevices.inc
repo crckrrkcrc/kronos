@@ -15,6 +15,21 @@ begin
   Result := -1;
 end;
 
+function TTaskImports.ReleaseDevice(I: Integer): Cardinal;
+begin
+  {$ifdef EX_RPI_PORTS}
+  if (Devices[I].Port<>0) and (RpiFiles<>nil) then begin
+    Result := RpiFiles.close(Devices[I].Port);
+    if Result<>K_ok then Exit;
+    Devices[I].Port := 0;
+  end;
+  {$endif}
+  FreeAndNil(Devices[I].RawFile);
+  FreeAndNil(Devices[I].Attributes);
+  Devices[I].Refs := 0;
+  Result := K_ok;
+end;
+
 procedure TTaskImports.RunFinals;
 var I: Integer;
 begin
@@ -30,10 +45,22 @@ end;
 function TTaskImports.OpenDevice(const Name: string; Flags: Integer; out H: Integer): Cardinal;
 var D,I: Integer;
     F: TExBIO;
+    {$ifdef EX_RPI_PORTS}Port: Integer;{$endif}
 begin
   H := 0;
   D := DriverIndex(Name);
   F := nil;
+  {$ifdef EX_RPI_PORTS}
+  Port := 0;
+  { Task-local handlers, including the static serial console, have priority.
+    Never reopen the mounted boot volume through the raw image API. }
+  if (D<0) and RpiPortPresent(Name) then
+  begin
+    Result := RpiFiles.open_dev(Port,Name,Flags);
+    if Result<>K_ok then Exit;
+  end
+  else
+  {$endif}
   if D<0 then
   begin
     if not OSFiles.DevicePresent(Name) then Exit(K_no_entry);
@@ -50,16 +77,33 @@ begin
     end;
   end;
   I := Length(Devices);
-  SetLength(Devices,I+1);
-  Devices[I].Name := Name;
-  Devices[I].Driver := D;
-  Devices[I].RawFile := F;
-  Devices[I].Attributes := TFileDesc.CreatePort;
-  if F<>nil then Devices[I].Attributes.i.eof := NtoLE(Cardinal(F.Eof));
-  Devices[I].Refs := 1;
-  Devices[I].Flags := Flags and $38;
-  if D<0 then Devices[I].Flags := Devices[I].Flags or 64
-  else Devices[I].Flags := Devices[I].Flags or Drivers[D].Mode;
+  try
+    SetLength(Devices,I+1);
+    Devices[I].Name := Name;
+    Devices[I].Driver := D;
+    Devices[I].Attributes := TFileDesc.CreatePort;
+    if F<>nil then Devices[I].Attributes.i.eof := NtoLE(Cardinal(F.Eof));
+    Devices[I].Flags := Flags and $38;
+    {$ifdef EX_RPI_PORTS}
+    Devices[I].Port := Port;
+    if Port<>0 then Devices[I].Flags := RpiFiles.state(Port)
+    else
+    {$endif}
+    if D<0 then Devices[I].Flags := Devices[I].Flags or 64
+    else Devices[I].Flags := Devices[I].Flags or Drivers[D].Mode;
+    Devices[I].RawFile := F;
+    Devices[I].Refs := 1;
+  except
+    if I<Length(Devices) then begin
+      Devices[I].Attributes.Free;
+      SetLength(Devices,I);
+    end;
+    {$ifdef EX_RPI_PORTS}
+    if Port<>0 then RpiFiles.close(Port);
+    {$endif}
+    F.Free;
+    raise;
+  end;
   H := -I-1;
   Result := K_ok;
 end;
@@ -71,6 +115,7 @@ var S,Host,LabelText: string;
     H,I,D,Mode,J: Integer;
     Code,Bits: Cardinal;
     Req,RequestWords,Handler: ICell;
+    {$ifdef EX_RPI_PORTS}NoGuest: array of LongInt;{$endif}
 begin
   case Name of
     'osFiles.define_driver','osFiles.remove_driver': begin
@@ -84,6 +129,9 @@ begin
         Drivers[D].Handler := nil;
         Exit(Num(K_ok));
       end;
+      {$ifdef EX_RPI_PORTS}
+      if RpiPortPresent(S) then Exit(Num(K_duplicate));
+      {$endif}
       if (D>=0) or OSFiles.DevicePresent(S) then Exit(Num(K_duplicate));
       Host := A[1].V.AsText;
       if (Host<>'') and (Host<>S) and (DriverIndex(Host)<0) and
@@ -123,6 +171,9 @@ begin
       I := DeviceIndex(A[2].V.N);
       if I<0 then Exit(Num(K_bad_desc));
       if (A[3].V.AsText<>'EXC') or (A[4].V.AsText<>'') then Exit(Num(K_bad_fsys));
+      {$ifdef EX_RPI_PORTS}
+      if Devices[I].Port<>0 then Exit(Num(K_unsuitable));
+      {$endif}
       if Devices[I].Driver>=0 then Exit(Num(K_unsuitable));
       Code := OSFiles.Mount(Target,Devices[I].Name,A[6].V.Truth,LabelText);
       if Code=K_ok then A[5].V.Put(TextValue(System.Copy(LabelText,1,A[5].V.Count-1)));
@@ -138,18 +189,17 @@ begin
   D := Devices[I].Driver;
   case Name of
     'osFiles.make_fs': begin
+      {$ifdef EX_RPI_PORTS}
+      if Devices[I].Port<>0 then Exit(Num(K_unsuitable));
+      {$endif}
       if D>=0 then Exit(Num(K_unsuitable));
       if A[1].V.AsText<>'EXC' then Exit(Num(K_bad_fsys));
       if A[3].V.Count<>0 then Exit(Num(K_bad_parm));
       Code := OSFiles.FormatDevice(Devices[I].Name,A[2].V.AsText,ExTime.Time(Task.Kernel),True);
     end;
     'osFiles.close': begin
-      Dec(Devices[I].Refs);
-      if Devices[I].Refs=0 then begin
-        FreeAndNil(Devices[I].RawFile);
-        FreeAndNil(Devices[I].Attributes);
-      end;
-      Code := K_ok;
+      if Devices[I].Refs=1 then Code := ReleaseDevice(I)
+      else begin Dec(Devices[I].Refs); Code := K_ok end;
     end;
     'osFiles.reopen': begin
       if Devices[I].Refs=High(Integer) then Exit(Num(K_not_enough));
@@ -171,6 +221,12 @@ begin
     'osFiles.state': Exit(Builtin('BITSET',[Num(Devices[I].Flags)]));
     'osFiles.doio': begin
       Req := A[1];
+      {$ifdef EX_RPI_PORTS}
+      if Devices[I].Port<>0 then begin
+        NoGuest := nil;
+        Exit(Num(LongInt(PortRequest(I,Req.V,NoGuest))));
+      end;
+      {$endif}
       Req.V.Field('res').V.N := 0;
       if D>=0 then
       begin

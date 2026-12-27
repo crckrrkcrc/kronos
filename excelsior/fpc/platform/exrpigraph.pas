@@ -57,7 +57,7 @@ implementation
 {$define EX_RPI_TIMER}
 {$endif}
 uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} ExFonts, ExValues,
-     {$ifdef EX_BARE_GUI}ExBareDisplay, ExBareUSB,
+     {$ifdef EX_BARE_GUI}ExBareDisplay, ExRpiDrivers,
      {$else}Console, GlobalConst, GlobalConfig, Keyboard,{$endif}
      ExRpiMouse, ExTerminal, SysUtils, Math;
 
@@ -95,7 +95,7 @@ end;
 procedure TRpiGraph.FillArea(U,V,W,H: Integer; Ink: Cardinal);
 begin
   {$ifdef EX_BARE_GUI}
-  ExBareDisplay.FillRect(U,V,W,H,Ink);
+  ScreenFill(U,V,W,H,Ink);
   {$else}
   if FramebufferDeviceFillRect(Display,U,V,W,H,Ink,0)<>ERROR_SUCCESS then
     raise Exception.Create('Cannot fill framebuffer');
@@ -105,7 +105,7 @@ end;
 procedure TRpiGraph.PutArea(U,V,W,H: Integer; Source: Pointer);
 begin
   {$ifdef EX_BARE_GUI}
-  ExBareDisplay.PutRect(U,V,W,H,Source,W);
+  ScreenPut(U,V,W,H,Source);
   {$else}
   if FramebufferDevicePutRect(Display,U,V,Source,W,H,0,0)<>ERROR_SUCCESS then
     raise Exception.Create('Cannot draw framebuffer');
@@ -141,7 +141,7 @@ begin
   { Leave the shell visible while the guest initializes its graphics modules. }
   Hidden:=True;
   {$ifdef EX_BARE_GUI}
-  ShowConsole(False);
+  ScreenConsole(False);
   {$else}
   if ConsoleWindowHide(Window)<>ERROR_SUCCESS then
     raise Exception.Create('Cannot hide terminal');
@@ -161,8 +161,8 @@ begin
     if Hidden then begin
       DiscardKeySuffix;
       {$ifdef EX_BARE_GUI}
-      ExBareUSB.FlushKeys;
-      ShowConsole(True);
+      FlushPortKeys;
+      ScreenConsole(True);
       {$else}
       ConsoleWindowShow(Window);
       KeyboardFlush;
@@ -330,8 +330,7 @@ end;
 function TRpiGraph.ReadKey: Integer;
 {$ifdef EX_BARE_GUI}
 begin
-  ExBareUSB.PollUSB;
-  if not ExBareUSB.ReadKey(Result) then Result:=0;
+  if not PortKey(Result,True) then Result:=0;
 end;
 {$else}
 var Event: TKeyboardData; Count: LongWord;
