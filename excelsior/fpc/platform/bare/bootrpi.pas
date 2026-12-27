@@ -1,7 +1,8 @@
 unit BootRPi;
-{$mode objfpc}{$H+}
-{ FPC implicitly loads BootRPi for -WpQEMURPIA. Only the bare build
-  supplies this unit in its own output directory. }
+{$mode objfpc}{$H+}{$goto on}
+{$if not defined(CPUARM) or not defined(EMBEDDED) or defined(ULTIBO)}
+  {$fatal BootRPi requires the arm-embedded target}
+{$endif}
 interface
 implementation
 
@@ -15,8 +16,12 @@ var
   BssEnd: Byte; external name '_bss_end';
 
 { The image starts with the ARM exception vectors. QEMU loads it at $10000. }
-procedure Start; assembler; nostackframe; public name '_START';
+procedure Start; assembler; nostackframe;
+label _START;
 asm
+  .init
+  .globl _START
+_START:
   b .Lreset
   b .Lhalt
   b .Lhalt
@@ -55,7 +60,7 @@ asm
   cpsid if
   b .Lhalt
 .Lbase:
-  .long Start
+  .long _START
 .Lirqtop:
   .long IRQTop
 .Lmaintop:
@@ -64,9 +69,10 @@ asm
   .long BssStart
 .Lend:
   .long BssEnd
+  .text
 end;
 
-procedure HaltProc(Code: LongInt); cdecl; assembler; nostackframe; public name '_haltproc';
+procedure HaltProc; cdecl; assembler; nostackframe; public name '_haltproc';
 asm
   cpsid if
 .Lpark:

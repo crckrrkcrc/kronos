@@ -27,11 +27,14 @@ procedure LeaveCompute;
 
 implementation
 
-uses {$ifdef EX_RPI_BARE}ExBareTLS,{$else}GlobalConst, Platform, Threads,{$endif}
-  GlobalTypes, BCM2835, SysUtils, ExKronos;
+uses {$ifdef EX_RPI_BARE}ExBareTLS, ExBCM2835,
+     {$else}GlobalConst, Platform, Threads, GlobalTypes, BCM2835,{$endif}
+     SysUtils, ExKronos;
 
 {$ifdef EX_RPI_BARE}
-type TIRQMask = LongWord;
+type
+  TThreadHandle = PtrUInt;
+  TIRQMask = LongWord;
 const Interrupts: PBCM2835InterruptRegisters = Pointer(BCM2835_INTERRUPT_REGS_BASE);
 
 function SaveIRQ: TIRQMask; assembler; nostackframe;

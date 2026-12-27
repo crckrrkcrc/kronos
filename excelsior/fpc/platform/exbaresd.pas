@@ -7,11 +7,12 @@ function ReadCard(Device: Pointer; const Start, Count: Int64; Buffer: Pointer): 
 function WriteCard(Device: Pointer; const Start, Count: Int64; Buffer: Pointer): LongWord;
 
 implementation
-uses SysUtils, BCM2835, osBlockDevice;
+uses SysUtils, ExBCM2835, osBlockDevice;
 
 { QEMU raspi1ap has one SDHCI slot. Use 32-bit accesses and the data port
   so that neither DMA nor a controller IRQ handler is needed. }
 type
+  PSDHost = ^TSDHost;
   TSDHost = record
     DMA, Block, Argument, Command: LongWord;
     Response: array[0..3] of LongWord;
@@ -19,7 +20,12 @@ type
   end;
 
 const
-  Host: ^TSDHost = Pointer(BCM2835_SDHCI_REGS_BASE);
+  DataOffset = PtrUInt(@PSDHost(nil)^.Data);
+  StatusOffset = PtrUInt(@PSDHost(nil)^.Status);
+  {$if (SizeOf(TSDHost)<>$3C) or (DataOffset<>$20) or (StatusOffset<>$30)}
+    {$fatal Incorrect SDHCI register layout}
+  {$endif}
+  Host: PSDHost = Pointer(BCM2835_SDHCI_REGS_BASE);
   SectorBytes = 512;
   ResetHost = $01000000;
   Power3V3 = $0F00;

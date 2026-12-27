@@ -1,6 +1,6 @@
 unit ExContext;
 {$mode objfpc}{$H+}
-{$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+{$if defined(CPUARM) and (defined(ULTIBO) or defined(EX_RPI_BARE)) and not defined(EX_RPI_THREAD_CONTEXT)}
   {$define EX_ARM_CONTEXT}
 {$endif}
 interface

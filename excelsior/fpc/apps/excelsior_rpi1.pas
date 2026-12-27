@@ -1,12 +1,12 @@
 program Excelsior_RPi1;
 {$mode objfpc}{$H+}
-{$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+{$if defined(CPUARM) and (defined(ULTIBO) or defined(EX_RPI_BARE)) and not defined(EX_RPI_THREAD_CONTEXT)}
 {$define EX_RPI_TIMER}
 {$endif}
 {$if defined(EX_RPI_BARE) and not defined(EX_BARE_SD)}
 {$define EX_BOOT_RAM}
 {$endif}
-uses {$ifdef EX_RPI_BARE}ExRpiBoot, ExBareTLS,{$endif}
+uses {$ifdef EX_RPI_BARE}BootRPi, ExRpiBoot, ExBareTLS,{$endif}
      {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif}
      {$ifndef EX_RPI_BARE}
      {$ifdef EX_QEMU}ExQemuSD,{$endif} RaspberryPi, Ultibo, GlobalConst, Platform, Threads,

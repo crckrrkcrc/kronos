@@ -1,4 +1,4 @@
-"""Group preemptible Ultibo application code using FPC input sections."""
+"""Group preemptible Raspberry Pi application code using FPC input sections."""
 
 import argparse
 import csv
@@ -58,13 +58,13 @@ def patch_image(directory, image, bare=False):
     functions = []
     listing = subprocess.check_output(['arm-none-eabi-nm', '-nS', elf], text=True)
     if bare:
-        # The controller unit is implicit. A stale search path can silently
-        # pull the default platform startup and its scheduler into the image.
+        # A stale unit search path can substitute the platform scheduler or
+        # let the embedded RTL replace the kernel heap during initialization.
         for line in listing.splitlines():
             name = line.split()[-1].upper()
-            if name.startswith(('THREADS_', 'PLATFORMRPI_', 'PLATFORM_', 'UNICODE_', 'ULTIBO_', 'HEAPMANAGER_',
-                                'BOOTRPI_$$_STARTUP')):
-                raise ValueError(f'Unexpected Ultibo kernel symbol: {name}')
+            if name.startswith(('THREADS_', 'PLATFORMRPI_', 'PLATFORM_', 'UNICODE_', 'ULTIBO_',
+                                'HEAPMANAGER_', 'HEAPMGR_', 'BOOTRPI_$$_STARTUP')):
+                raise ValueError(f'Unexpected bare kernel dependency: {name}')
     for line in listing.splitlines():
         fields = line.split()
         if len(fields) in (3, 4) and fields[-2] in ('T', 't'):
@@ -77,8 +77,8 @@ def patch_image(directory, image, bare=False):
 
     base, text_size, text_offset = sections['.text']
     if bare and (symbols.get('_START') != base or base != 0x10000 or
-                 not {'EX_BARE_ENTRY', 'EX_BARE_IRQ', 'EX_BARE_INIT_TLS'} <= symbols.keys()):
-        raise ValueError('Missing Excelsior boot, IRQ or TLS entry')
+                 not {'EX_BARE_ENTRY', 'EX_BARE_IRQ', 'EX_BARE_INIT_TLS', 'EX_BARE_TICKS64'} <= symbols.keys()):
+        raise ValueError('Missing Excelsior boot, IRQ, TLS or embedded clock entry')
     start, size, offset = sections['.exapps']
     end = symbols['__exapps_end']
     limit = symbols['__exguards_end']

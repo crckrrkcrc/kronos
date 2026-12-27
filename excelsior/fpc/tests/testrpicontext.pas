@@ -79,6 +79,11 @@ begin
       (CompareUnicodeStringProc('','a',[])<0) and
       (CompareUnicodeStringProc('a','ab',[])<0) and
       (CompareUnicodeStringProc('a'#0'b','a'#0'c',[])<0),'Unicode lengths');
+    Require((CompareStrAnsiStringProc('','')=0) and
+      (CompareStrAnsiStringProc('','a')<0) and
+      (CompareStrAnsiStringProc('ab','a')>0) and
+      (CompareStrAnsiStringProc('a'#0'b','a'#0'c')<0) and
+      (CompareStrAnsiStringProc('same','same')=0),'ANSI string lengths');
     Require((StrCompAnsiStringProc('a'#0'b','a'#0'c')=0) and
       (StrLCompAnsiStringProc('a'#0'b','a'#0'c',3)=0) and
       (StrLCompAnsiStringProc('ab','ac',0)=0) and
@@ -91,6 +96,9 @@ begin
   Require((TextRec(Input).Mode=fmInput) and (TextRec(Output).Mode=fmOutput) and
     (TextRec(ErrOutput).Mode=fmOutput) and (TextRec(StdOut).Mode=fmOutput) and
     (TextRec(StdErr).Mode=fmOutput),'standard streams');
+  {$ifdef embedded}
+  Require((@StdOut=@Output) and (@StdErr=@ErrOutput),'embedded text aliases');
+  {$endif}
   Write(Output,'RTL '); Flush(Output);
   Write(ErrOutput,Slot); Flush(ErrOutput);
   Write(StdOut,' input'); Flush(StdOut);
@@ -634,11 +642,23 @@ var
   Mode: TTickMode;
   Probe: TTickProbe;
   Before, Elapsed: QWord;
+  {$ifdef EX_RPI_BARE}
+  Started: QWord;
+  {$endif}
 begin
   StopRpiTimer;
   try
     Before := RpiClockMS;
+    {$ifdef EX_RPI_BARE}
+    Started := GetTickCount64;
+    {$endif}
     Sleep(60);
+    {$ifdef EX_RPI_BARE}
+    Require(GetTickCount64-Started>=60,'system clock without scheduler timer');
+    {$ifdef embedded}
+    Require(Trunc(Now)=Trunc(EncodeDate(1986,1,1)),'embedded clock epoch');
+    {$endif}
+    {$endif}
     Require(RpiClockMS=Before,'timer stop');
   finally
     StartRpiTimer;
@@ -709,6 +729,10 @@ begin
     (Before.CurrHeapFree=After.CurrHeapFree),'fragmented heap accounting');
 end;
 
+var
+  BssEnd: Byte; external name '_bss_end';
+  HeapLimit: Byte; external name '__ex_heap_limit';
+
 procedure CheckBareHeap;
 const
   BoundarySizes: array[0..2] of PtrUInt = (240,248,256);
@@ -720,6 +744,9 @@ var
 begin
   Depth := CriticalDepth;
   Before := GetFPCHeapStatus;
+  { The embedded RTL must keep the allocator installed before InitTLS. }
+  Require(Before.CurrHeapSize=PtrUInt(@HeapLimit)-((PtrUInt(@BssEnd)+7) and not PtrUInt(7)),
+    'kernel heap after RTL startup');
   Require(Before.CurrHeapSize=Before.CurrHeapUsed+Before.CurrHeapFree,'heap totals');
   FreeMem(nil);
   P := GetMem(0);

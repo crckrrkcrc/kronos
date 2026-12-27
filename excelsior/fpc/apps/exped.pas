@@ -1,5 +1,5 @@
 {$mode objfpc}{$H+}{$B-}
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 unit ExPed;
 interface
 uses ExFiles;
@@ -21,7 +21,7 @@ type
   TMode=(SelectMode,Moving,Routing);
   TEditor=class
     Board: TPedBoard;
-    Host: {$ifdef ultibo}TRpiGraph{$else}TSDLGraph{$endif};
+    Host: {$if defined(ultibo) or defined(EX_RPI_BARE)}TRpiGraph{$else}TSDLGraph{$endif};
     ModelName: string;
     Font: ICell;
     Frame: array[0..W*H-1] of Cardinal;
@@ -46,7 +46,7 @@ type
     procedure Pick;
     procedure Click;
     procedure Key(K: Integer);
-    {$ifndef ultibo}procedure TestEvents;{$endif}
+    {$if not defined(ultibo) and not defined(EX_RPI_BARE)}procedure TestEvents;{$endif}
     procedure Run;
   end;
 
@@ -206,7 +206,7 @@ begin
   LabelAt(518,296,'E / Del Set / cut',Paper);
   LabelAt(518,311,'S    Save and exit',Gold);
   LabelAt(518,326,'F12  Discard',Muted);
-  {$ifdef ultibo}
+  {$if defined(ultibo) or defined(EX_RPI_BARE)}
   for I:=-5 to 5 do begin
     Dot(Mouse.X+I,H-1-Mouse.Y,Gold);
     Dot(Mouse.X,H-1-Mouse.Y+I,Gold)
@@ -323,7 +323,7 @@ begin
   end
 end;
 
-{$ifndef ultibo}
+{$if not defined(ultibo) and not defined(EX_RPI_BARE)}
 procedure TEditor.TestEvents;
   procedure Hit(P: TPoint);
   begin
@@ -366,14 +366,14 @@ begin
   Font:=DefaultFont; Tool:=Board.DefaultTool; Active.Fixed:=True; Selected:=-1; Net:=-1;
   Mouse:=Point(W div 2,H-1-H div 2);
   Status:='Select a component or a signal pad';
-  {$ifdef ultibo}
+  {$if defined(ultibo) or defined(EX_RPI_BARE)}
   Host:=TRpiGraph.CreatePanel(W,H);
   {$else}
   Host:=TSDLGraph.CreatePanel('Excelsior | PED | '+ModelName,W,H);
   {$endif}
   try
     Fit; Render;
-    {$ifndef ultibo}if Smoke then TestEvents;{$endif}
+    {$if not defined(ultibo) and not defined(EX_RPI_BARE)}if Smoke then TestEvents;{$endif}
     Budget:=100;
     while not Host.Quit do begin
       if Smoke then begin Dec(Budget); if Budget=0 then raise Exception.Create('SDL timeout') end;
@@ -387,7 +387,7 @@ begin
       if Host.Key<>0 then begin Key(Host.Key); Host.Key:=0; Changed:=True end;
       if Changed and not Host.Quit then Render
     end;
-    {$ifndef ultibo}
+    {$if not defined(ultibo) and not defined(EX_RPI_BARE)}
     if Smoke and (ParamStr(4)='--smoke') and ((BlockedMoves<>1) or (BlockedRoutes<>3) or not Save) then
       raise Exception.CreateFmt('unexpected result: blocked moves=%d, blocked routes=%d, save=%d',
         [BlockedMoves,BlockedRoutes,Ord(Save)]);
@@ -397,7 +397,7 @@ begin
   finally Host.Free end
 end;
 
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 procedure EditBoard(Files: TExFiles; const Model: string);
 var Editor: TEditor;
 begin

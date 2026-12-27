@@ -14,7 +14,7 @@ function OpenXDPartition(Device: Pointer; Sectors: Int64; ReadSD: TReadSD;
   makes the partition read-only, including calls to Reserve. }
 function OpenXDDevice(Device: Pointer; Sectors: Int64; ReadSD: TReadSD; WriteSD: TWriteSD;
                       out HasFat: Boolean): IBlockDevice; overload;
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_BARE_SD)}
 function OpenXDDevice(AllowWrites: Boolean; out HasFat, Writable: Boolean): IBlockDevice; overload;
 {$endif}
 

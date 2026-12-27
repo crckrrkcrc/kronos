@@ -14,7 +14,7 @@ function ReadMouse(out DX,DY,Buttons: Integer): Boolean;
 
 implementation
 
-uses BCM2835, SysUtils, ExBareTLS;
+uses ExBCM2835, SysUtils, ExBareTLS;
 
 const
   USBBase = BCM2835_USB_REGS_BASE;

@@ -103,7 +103,7 @@ begin
   PLocalEvent(Event)^.Signalled := False;
 end;
 
-function WaitEvent(Timeout: Cardinal; Event: PEventState; UseCOM: Boolean): LongInt;
+function WaitEvent(Timeout: Cardinal; Event: PEventState): LongInt;
 begin
   if not PLocalEvent(Event)^.Signalled then
   begin
@@ -131,12 +131,12 @@ end;
 
 procedure WaitRTLEvent(Event: PRTLEvent);
 begin
-  if WaitEvent(High(Cardinal),PEventState(Event),False)<>0 then RunError(232);
+  if WaitEvent(High(Cardinal),PEventState(Event))<>0 then RunError(232);
 end;
 
 procedure WaitRTLEventTimeout(Event: PRTLEvent; Timeout: LongInt);
 begin
-  if WaitEvent(Timeout,PEventState(Event),False)=3 then RunError(232);
+  if WaitEvent(Timeout,PEventState(Event))=3 then RunError(232);
 end;
 
 procedure InitBareTLS; public name 'EX_BARE_INIT_TLS';

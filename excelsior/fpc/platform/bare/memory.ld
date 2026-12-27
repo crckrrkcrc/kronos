@@ -1,3 +1,10 @@
+/* FPC's arm-embedded linker script places .init first in .text and
+   uses a region named ram when no microcontroller is selected. */
+ENTRY(_START)
+MEMORY {
+  ram (rwx) : ORIGIN = 0x10000, LENGTH = 0x08000000 - 0x10000
+}
+
 /* The boot image length and XD1 start at 128 MiB. The two banked stacks
    grow downwards into reserved regions above the Pascal heap. */
 SECTIONS {

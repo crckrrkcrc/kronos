@@ -53,7 +53,7 @@ type
   end;
 
 implementation
-{$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+{$if defined(CPUARM) and (defined(ULTIBO) or defined(EX_RPI_BARE)) and not defined(EX_RPI_THREAD_CONTEXT)}
 {$define EX_RPI_TIMER}
 {$endif}
 uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} ExFonts, ExValues,

@@ -1,5 +1,5 @@
 {$mode objfpc}{$H+}{$B-}
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 unit ExDesktop;
 interface
 procedure ShowDesktop;
@@ -7,9 +7,9 @@ implementation
 {$else}
 program ExDesktop;
 {$endif}
-uses SysUtils, Math, ExValues, ExScreen, ExBMG, ExFonts, ExPmWM, {$ifdef ultibo}ExRpiGraph{$else}ExSDLGraph{$endif};
+uses SysUtils, Math, ExValues, ExScreen, ExBMG, ExFonts, ExPmWM, {$if defined(ultibo) or defined(EX_RPI_BARE)}ExRpiGraph{$else}ExSDLGraph{$endif};
 
-var Screen: TGraphScreen; D: TDesktop; Host: {$ifdef ultibo}TRpiGraph{$else}TSDLGraph{$endif};
+var Screen: TGraphScreen; D: TDesktop; Host: {$if defined(ultibo) or defined(EX_RPI_BARE)}TRpiGraph{$else}TSDLGraph{$endif};
     Win,Font: ICell;
 
 procedure Draw;
@@ -38,7 +38,7 @@ begin
   Host.Present;
 end;
 
-{$ifndef ultibo}
+{$if not defined(ultibo) and not defined(EX_RPI_BARE)}
 procedure Click(X,Y: Integer; Down: Boolean);
 var I: Integer;
 begin
@@ -62,7 +62,7 @@ begin
   D.WMCall('print',[Win,Num(1),Font],'CHANGE COLOR');
   D.Call('open',[Win]); Draw;
   D.Cursor.Toggle(True); Host.Present;
-  {$ifndef ultibo}
+  {$if not defined(ultibo) and not defined(EX_RPI_BARE)}
   if ParamStr(1)='--smoke' then begin
     Click(110,298,True);
     if not D.WMCall('pressed',[Win,Num(1)]).V.Truth then raise Exception.Create('Button state');
@@ -87,29 +87,29 @@ begin
   end else
   {$endif}
     while not Host.Quit and not Win.V.Deref.V.Field('closed').V.Truth do
-      if Host.Pump(30) then Step{$ifndef ultibo} else Host.Present{$endif};
+      if Host.Pump(30) then Step{$if not defined(ultibo) and not defined(EX_RPI_BARE)} else Host.Present{$endif};
   D.Cursor.Toggle(False);
   D.WMCall('dispose',[Win]);
 end;
 
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 procedure ShowDesktop;
 {$endif}
 begin
   {$ifdef Darwin}
   SetExceptionMask([exInvalidOp,exDenormalized,exZeroDivide,exOverflow,exUnderflow,exPrecision]);
   {$endif}
-  {$ifdef ultibo}if Screen<>nil then Exit;{$endif}
+  {$if defined(ultibo) or defined(EX_RPI_BARE)}if Screen<>nil then Exit;{$endif}
   Screen:=TGraphScreen.Create;
   try
     D:=TDesktop.Create(Screen);
     try
-      Host:={$ifdef ultibo}TRpiGraph.CreateDesktop(D){$else}TSDLGraph.Create(D){$endif};
+      Host:={$if defined(ultibo) or defined(EX_RPI_BARE)}TRpiGraph.CreateDesktop(D){$else}TSDLGraph.Create(D){$endif};
       try Run finally Host.Free end;
     finally D.Free end;
   finally
     Screen.Free;
-    {$ifdef ultibo}Screen:=nil;{$endif}
+    {$if defined(ultibo) or defined(EX_RPI_BARE)}Screen:=nil;{$endif}
   end;
-{$ifdef ultibo}end;{$endif}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}end;{$endif}
 end.
