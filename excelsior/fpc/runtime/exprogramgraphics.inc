@@ -30,7 +30,7 @@ begin
   Result := DesktopImport(Name);
 end;
 
-{$if defined(ultibo) and not defined(EX_RPI_UART)}
+{$if defined(EX_BARE_GUI) or (defined(ultibo) and not defined(EX_RPI_UART))}
 function TTaskImports.PumpMouse(Timeout: Integer): Boolean;
 var Started: QWord;
 begin
@@ -47,7 +47,7 @@ function TTaskImports.Windows: TDesktop;
 begin
   if WindowStack=nil then begin
     WindowStack := TDesktop.Create(GraphScreen);
-    {$if defined(ultibo) and not defined(EX_RPI_UART)}
+    {$if defined(EX_BARE_GUI) or (defined(ultibo) and not defined(EX_RPI_UART))}
     WindowStack.Cursor.Mouse.Pump:=@PumpMouse;
     {$endif}
   end;

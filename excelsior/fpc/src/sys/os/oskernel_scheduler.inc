@@ -601,7 +601,7 @@ begin
   current := p;
   try
     Inc(p.ticks);
-    {$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+    {$if defined(CPUARM) and (defined(ULTIBO) or defined(EX_RPI_BARE)) and not defined(EX_RPI_THREAD_CONTEXT)}
     if Assigned(OnIdle) then p.context.FallbackClock := nil
     else p.context.FallbackClock := @Clock;
     {$endif}

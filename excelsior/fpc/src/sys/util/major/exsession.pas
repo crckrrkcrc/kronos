@@ -44,7 +44,7 @@ type
     function ArgString(const Key: RawByteString; var Value: RawByteString): Boolean;
     procedure EditLine(const Text: RawByteString; var Cmd: RawByteString;
                        Row,Col,Width: Integer; var State: TEditor; Sep: AnsiChar);
-    {$ifdef ultibo}
+    {$if defined(ultibo) or defined(EX_RPI_BARE)}
     function ReadTerminalLine(out Line: RawByteString): Boolean;
     {$endif}
     procedure HostMonitor;
@@ -226,8 +226,8 @@ begin
   if Pos(#0,Cmd) <> 0 then raise ECommandError.Create('invalid command');
 end;
 
-{$ifdef ultibo}
-{ The Ultibo terminal has no line discipline. Read only the current command so the
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
+{ The Raspberry Pi terminal has no line discipline. Read only the current command so the
   next program can handle its own input, including a password. }
 function TSession.ReadTerminalLine(out Line: RawByteString): Boolean;
 var Buf: array[0..0] of Byte;
@@ -292,7 +292,7 @@ var Line: RawByteString;
 begin
   repeat
     if Interactive then Task.IO.Error(Prompt(Task));
-    {$ifdef ultibo}
+    {$if defined(ultibo) or defined(EX_RPI_BARE)}
     if Interactive then
     begin
       if not ReadTerminalLine(Line) then Break;

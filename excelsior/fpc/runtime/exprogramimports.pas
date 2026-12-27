@@ -17,7 +17,7 @@ procedure RegisterTranslated(Loader: TExLoader);
 
 implementation
 uses ExFootprints, ExSVGPlotter, ExProgramSetHost, ExProgramConfigNet, ExScreen, ExBMG, ExFonts, ExPmWnd, ExDefScreen, ExFormats, ExRegExp, ExKernel, ExExecute, osInodes, ExTT2Keys, ExTasks, ExThreads, ExFiles, ExMetrics, ExProgramMknode, ExCommand, ExAccounts, ExUsers, ExProgramChmode, ExProgramLn, ExProgramMv, ExProgramMkfs, ExProgramRm, ExProgramTmspo, ExTaskEnv, ExPartsTerminal, ExStreams, ExHeap, ExProgramPatch, ExProgramFind, ExPartsKeyboard, ExShellLib, ExFsWalk, ExKronos, ExFileTypes,
-     {$if defined(ultibo) and not defined(EX_RPI_UART)}ExRpiMouse,{$endif}
+     {$if defined(EX_BARE_GUI) or (defined(ultibo) and not defined(EX_RPI_UART))}ExRpiMouse,{$endif}
      ExTskArgs, ExProgramLoad, ExTime, ExProgramDt, ExProgramDiff, ExTerminal, ExDefErrors, ExXDDriver, ExStdIO,
      ExMxRuntime, ExPartsTskArgs, ExPartsStrings, ExStrings, ExProgramAscii, ExProgramMou, ExProgramTxc, ExProgramUnpkr;
 
@@ -95,7 +95,7 @@ type
     function WalkCall(const Name: string; const A: array of ICell): ICell;
     procedure UpdateWords;
     function IsTTY: Boolean;
-    {$if defined(ultibo) and not defined(EX_RPI_UART)}
+    {$if defined(EX_BARE_GUI) or (defined(ultibo) and not defined(EX_RPI_UART))}
     function PumpMouse(Timeout: Integer): Boolean;
     {$endif}
     function Windows: TDesktop;
@@ -244,7 +244,7 @@ begin
   if Task<>nil then Task.Files.RemoveMessages(Self);
   Footprints.Free;
   Plotter.Free;
-  {$if defined(ultibo) and not defined(EX_RPI_UART)}
+  {$if defined(EX_BARE_GUI) or (defined(ultibo) and not defined(EX_RPI_UART))}
   if WindowStack<>nil then DetachMouse(WindowStack.Cursor.Mouse);
   {$endif}
   WindowStack.Free;

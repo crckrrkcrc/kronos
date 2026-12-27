@@ -23,7 +23,7 @@ type
 procedure SaveNewImage(Stream: TStream; const Path: string);
 
 implementation
-{$ifndef ultibo}uses BaseUnix, Unix;{$endif}
+{$if not defined(ultibo) and not defined(EX_RPI_BARE)}uses BaseUnix, Unix;{$endif}
 
 constructor TXDImage.Create(const path: string);
 begin
@@ -89,9 +89,9 @@ begin
 end;
 
 procedure PublishImage(Stream: TStream; const Path: string; const overlay: array of TBytes);
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 begin
-  raise EBlockDevice.Create('Saving XD images is unavailable on Ultibo');
+  raise EBlockDevice.Create('Saving XD images is unavailable on Raspberry Pi');
 end;
 {$else}
 var Temp: string;
@@ -132,7 +132,7 @@ end;
 {$endif}
 
 procedure SaveNewImage(Stream: TStream; const Path: string);
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 var Temp: string; F: TFileStream;
 begin
   Temp:=Path+'.part';

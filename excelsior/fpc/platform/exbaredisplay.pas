@@ -4,6 +4,17 @@ interface
 uses ExPmCrs;
 
 const
+  { ARGB32 palette shared with the ANSI terminal. }
+  COLOR_BLACK = $FF000000;
+  COLOR_RED = $FFFF0000;
+  COLOR_GREEN = $FF00FF00;
+  COLOR_YELLOW = $FFFFFF00;
+  COLOR_BLUE = $FF0000FF;
+  COLOR_MAGENTA = $FFFF00FF;
+  COLOR_CYAN = $FF00FFFF;
+  COLOR_WHITE = $FFFFFFFF;
+  COLOR_DARKGRAY = $FF595959;
+
   DisplayWidth = 800;
   DisplayHeight = 600;
   Margin = 4;
@@ -29,7 +40,7 @@ procedure PollMouse;
 function PumpRpiMouse(Device: TPointerDevice; Poll: Boolean = True): Boolean;
 
 implementation
-uses BCM2835, GlobalConst, SysUtils, Math, ExFonts, ExValues, ExBareUSB;
+uses ExBCM2835, SysUtils, Math, ExFonts, ExValues, ExBareUSB;
 
 type
   TMessage = array[0..35] of LongWord;
@@ -71,8 +82,8 @@ end;
 
 function ConfigureScreen: Boolean;
 const
-  Inbox: PBCM2835Mailbox0Registers = Pointer(BCM2835_MAILBOX0_REGS_BASE);
-  Outbox: PBCM2835Mailbox1Registers = Pointer(BCM2835_MAILBOX1_REGS_BASE);
+  Inbox: PBCM2835MailboxRegisters = Pointer(BCM2835_MAILBOX0_REGS_BASE);
+  Outbox: PBCM2835MailboxRegisters = Pointer(BCM2835_MAILBOX1_REGS_BASE);
   { Property channel: set geometry, select little-endian BGR (ARGB32),
     allocate a page-aligned buffer and return its actual row stride. }
   Request: TMessage = (SizeOf(TMessage),0,
@@ -101,11 +112,11 @@ begin
   while (Outbox^.Status and BCM2835_MAILBOX_STATUS_FULL)<>0 do
     if GetTickCount64-Started>=500 then Exit;
   Barrier;
-  Outbox^.Write:=Data;
+  Outbox^.Data:=Data;
   while True do begin
     if GetTickCount64-Started>=500 then Exit;
     if (Inbox^.Status and BCM2835_MAILBOX_STATUS_EMPTY)<>0 then Continue;
-    Answer:=Inbox^.Read;
+    Answer:=Inbox^.Data;
     if Answer=Data then Break;
   end;
   Barrier;
@@ -214,26 +225,39 @@ begin
   if not Hidden then PutRect(X+DX,Y+DY,W,H,@ConsoleImage[Y+DY,X+DX],DisplayWidth)
 end;
 
+const
+  ArrowSize = Length(Cursor_arrow)+2;
+
 procedure ErasePointer;
 begin
   if not Hidden then
-    PutRect(PointerX,PointerY,Min(16,DisplayWidth-PointerX),Min(16,DisplayHeight-PointerY),
+    PutRect(PointerX,PointerY,Min(ArrowSize,DisplayWidth-PointerX),Min(ArrowSize,DisplayHeight-PointerY),
       @ConsoleImage[PointerY,PointerX],DisplayWidth)
 end;
 
 procedure DrawPointer;
-var I,J: Integer; Body,Color: Cardinal;
+var I,J: Integer; Body,Ink,Outline,Mask: Cardinal;
 begin
   if Hidden then Exit;
   { The saved text image contains neither cursor. Paint the arrow last. }
   if CaretVisible then FillRect(CaretX,CaretY,CellWidth,1,CaretInk);
   if Buttons=0 then Body:=COLOR_WHITE else Body:=COLOR_YELLOW;
-  for J:=0 to Min(15,DisplayHeight-PointerY-1) do
-    for I:=0 to Min(15,DisplayWidth-PointerX-1) do begin
-      Color:=CURSOR_ARROW_DEFAULT[J,I];
-      if Color=COLOR_WHITE then Color:=Body;
-      if Color<>COLOR_NONE then Pixel(PointerX+I,PointerY+J)^:=Color
+  { Reuse the desktop arrow mask. A one-pixel black outline keeps the
+    pointer visible over white console cells, including at the screen edges. }
+  for J:=0 to Min(ArrowSize,DisplayHeight-PointerY)-1 do begin
+    Ink:=0;
+    Outline:=0;
+    if (J>0) and (J<=Length(Cursor_arrow)) then Ink:=Cursor_arrow[J-1] shl 1;
+    if J<Length(Cursor_arrow) then Outline:=Cursor_arrow[J];
+    if J>1 then Outline:=Outline or Cursor_arrow[J-2];
+    Outline:=Outline or (Ink shr 1);
+    Outline:=Outline or (Outline shl 1) or (Outline shl 2);
+    for I:=0 to Min(ArrowSize,DisplayWidth-PointerX)-1 do begin
+      Mask:=Cardinal(1) shl I;
+      if (Ink and Mask)<>0 then Pixel(PointerX+I,PointerY+J)^:=Body
+      else if (Outline and Mask)<>0 then Pixel(PointerX+I,PointerY+J)^:=COLOR_BLACK
     end
+  end
 end;
 
 procedure ShowConsole(Visible: Boolean);

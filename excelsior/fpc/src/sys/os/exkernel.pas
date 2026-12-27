@@ -182,10 +182,10 @@ type
 function CurrentCommand: TCommandTask;
 
 implementation
-{$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
+{$if defined(CPUARM) and (defined(ULTIBO) or defined(EX_RPI_BARE)) and not defined(EX_RPI_THREAD_CONTEXT)}
 {$define EX_RPI_TIMER}
 {$endif}
-uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} {$ifdef ultibo}ExTerminal{$else}BaseUnix{$endif};
+uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} {$if defined(ultibo) or defined(EX_RPI_BARE)}ExTerminal{$else}BaseUnix{$endif};
 
 function KernelClockMS: QWord; inline;
 begin
@@ -874,12 +874,12 @@ begin
 end;
 
 procedure TExKernel.PollIO(TimeoutMS: Integer);
-var {$ifdef ultibo}Started: QWord;{$else}FDs: array of TPollFD; N: Integer;{$endif}
+var {$if defined(ultibo) or defined(EX_RPI_BARE)}Started: QWord;{$else}FDs: array of TPollFD; N: Integer;{$endif}
     I,Pending: Integer;
     P: TExProcess;
 begin
   if FIOWait.Count = 0 then Exit;
-  {$ifdef ultibo}
+  {$if defined(ultibo) or defined(EX_RPI_BARE)}
   Started := GetTickCount64;
   repeat
     Pending := 0;

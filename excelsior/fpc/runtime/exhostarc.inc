@@ -9,7 +9,9 @@
     Empty:=nil; R:=Default(TXDRequest); R.Op:=rqGetSpec;
     if Task.Files.DoIO('/dev/arc0',R,Empty)<>K_ok then Exit;
     if R.DMode and xdWriteProtected<>0 then
-      {$ifdef ultibo}
+      {$if defined(EX_RPI_BARE)}
+      raise ECommandError.Create('arc0 read-only');
+      {$elseif defined(ultibo)}
       raise ECommandError.Create('arc0 read-only: check C:\arc0.out and C:\arc0.out.part');
       {$else}
       raise ECommandError.Create('arc0 needs --save-device for replies');

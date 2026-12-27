@@ -14,7 +14,7 @@ procedure EnterEditor(T: TExTask; out State: TWMTerminal);
 procedure LeaveEditor(T: TExTask; const State: TWMTerminal);
 
 implementation
-uses {$ifndef ultibo}BaseUnix, Termio,{$endif} SysUtils, ExFsWalk;
+uses {$if not defined(ultibo) and not defined(EX_RPI_BARE)}BaseUnix, Termio,{$endif} SysUtils, ExFsWalk;
 
 function EditorChar(IO: TExStdIO): Integer;
 var B: array[0..0] of Byte;
@@ -63,12 +63,12 @@ begin
 end;
 
 procedure EnterEditor(T: TExTask; out State: TWMTerminal);
-{$ifndef ultibo}var Mode: Termios;{$endif}
+{$if not defined(ultibo) and not defined(EX_RPI_BARE)}var Mode: Termios;{$endif}
 begin
   State.Active:=not T.Background and (T.IO.Input<>nil) and T.IO.Input.IsTty
     and TerminalHandle(StdInputHandle);
   if not State.Active then Exit;
-  {$ifdef ultibo}
+  {$if defined(ultibo) or defined(EX_RPI_BARE)}
   BeginKeyInput(State.Old);
   {$else}
   if TCGetAttr(StdInputHandle,State.Old)<>0 then RaiseLastOSError;
@@ -83,7 +83,7 @@ end;
 procedure LeaveEditor(T: TExTask; const State: TWMTerminal);
 begin
   if not State.Active then Exit;
-  {$ifdef ultibo}
+  {$if defined(ultibo) or defined(EX_RPI_BARE)}
   EndKeyInput(State.Old);
   {$else}
   if TCSetAttr(StdInputHandle,TCSANOW,State.Old)<>0 then RaiseLastOSError;

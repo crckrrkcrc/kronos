@@ -3,7 +3,7 @@ unit ExRpiBoot;
 interface
 implementation
 
-uses ExBareHeap, SysUtils, BCM2835, UnicodeData;
+uses ExBareHeap, SysUtils, ExBCM2835, UnicodeData;
 
 procedure InitTLS; external name 'EX_BARE_INIT_TLS';
 procedure PascalMain; external name 'PASCALMAIN';
@@ -19,7 +19,7 @@ begin
   PascalMain;
 end;
 
-function Ticks64: QWord;
+function Ticks64: QWord; public name 'EX_BARE_TICKS64';
 const
   Timer: PBCM2835SystemTimerRegisters = Pointer(BCM2835_SYSTEM_TIMER_REGS_BASE);
 var Hi, Lo: LongWord;
@@ -31,17 +31,11 @@ begin
   Result := ((QWord(Hi) shl 32) or Lo) div 1000;
 end;
 
-function Ticks: LongWord;
-begin
-  Result := LongWord(Ticks64);
-end;
-
-function Delay(Milliseconds: LongWord): LongWord;
+procedure Delay(Milliseconds: Cardinal);
 var Started: QWord;
 begin
   Started := Ticks64;
   while Ticks64-Started<Milliseconds do ;
-  Result := 0;
 end;
 
 function StandardCodePage(const Kind: TStandardCodePageEnum): TSystemCodePage;
@@ -92,6 +86,18 @@ begin
   Result := CompareBytesN(A,B,High(PtrUInt));
 end;
 
+{ fpwidestring calls the previous manager when no collation is installed.
+  AnsiString can contain #0, unlike the zero-terminated StrComp arguments. }
+function CompareAnsi(const A,B: AnsiString): PtrInt;
+var I,N: SizeInt;
+begin
+  N := Length(A);
+  if Length(B)<N then N := Length(B);
+  for I := 1 to N do
+    if A[I]<>B[I] then Exit(PtrInt(Ord(A[I]))-PtrInt(Ord(B[I])));
+  Result := Length(A)-Length(B);
+end;
+
 procedure InitStrings;
 var Manager: TUnicodeStringManager;
 begin
@@ -100,6 +106,7 @@ begin
   GetUnicodeStringManager(Manager);
   Manager.GetStandardCodePageProc := @StandardCodePage;
   Manager.CompareUnicodeStringProc := @CompareUnits;
+  Manager.CompareStrAnsiStringProc := @CompareAnsi;
   Manager.StrLCompAnsiStringProc := @CompareBytesN;
   Manager.StrCompAnsiStringProc := @CompareBytes;
   SetUnicodeStringManager(Manager);
@@ -107,7 +114,5 @@ end;
 
 initialization
   InitStrings;
-  SysUtilsGetTickCountHandler := @Ticks;
-  SysUtilsGetTickCount64Handler := @Ticks64;
-  SysUtilsSleepHandler := @Delay;
+  SleepHandler := @Delay;
 end.

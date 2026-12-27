@@ -62,6 +62,7 @@ begin
   OpenBareText(Input,fmInput);
   OpenBareText(Output,fmOutput);
   OpenBareText(ErrOutput,fmOutput);
-  OpenBareText(StdOut,fmOutput);
-  OpenBareText(StdErr,fmOutput);
+  { The embedded RTL aliases StdOut and StdErr to Output and ErrOutput. }
+  if @StdOut<>@Output then OpenBareText(StdOut,fmOutput);
+  if @StdErr<>@ErrOutput then OpenBareText(StdErr,fmOutput);
 end;

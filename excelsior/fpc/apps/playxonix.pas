@@ -1,5 +1,5 @@
 {$mode objfpc}{$H+}
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 unit PlayXonix;
 interface
 procedure StartGame;
@@ -13,7 +13,7 @@ uses SysUtils, {$ifdef Darwin}Math,{$endif} Xonix;
 const
   Width = Cls*8;
   Height = Lns*4;
-  {$ifndef ultibo}
+  {$if not defined(ultibo) and not defined(EX_RPI_BARE)}
   SDL_INIT_VIDEO = $20;
   SDL_WINDOWPOS_CENTERED = $2FFF0000;
   SDL_PIXELFORMAT_ARGB8888 = $16362004;
@@ -65,7 +65,7 @@ const
     '   **      **      **      **   ');  { iii }
 
 var
-  {$ifdef ultibo}
+  {$if defined(ultibo) or defined(EX_RPI_BARE)}
   Host: TRpiGraph;
   {$else}
   Window, Renderer, Texture: Pointer;
@@ -73,7 +73,7 @@ var
   Game: TGame;
   Pixels: array[0..Height*Width-1] of Cardinal;
 
-{$ifndef ultibo}
+{$if not defined(ultibo) and not defined(EX_RPI_BARE)}
 procedure Check(Success: Boolean);
 begin
   if not Success then raise Exception.Create(SDL_GetError);
@@ -103,7 +103,7 @@ begin
     nextRound: Title := Format('Xonix | Captured %d | Press a key for next round',[Game.Full]);
     gameOver: Title := Format('Xonix | Game over | Total %d | Press a key to restart',[Game.Total]);
   end;
-  {$ifdef ultibo}
+  {$if defined(ultibo) or defined(EX_RPI_BARE)}
   Host.Draw(Pixels);
   Host.Caption(Title);
   {$else}
@@ -114,7 +114,7 @@ begin
   {$endif}
 end;
 
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 function ReadEvents(var Key: TKey): Boolean;
 begin
   Host.Pump(0);
@@ -181,7 +181,7 @@ begin
   Game.Init;
   Game.Advance(noKey,0);
   Draw;
-  {$ifndef ultibo}
+  {$if not defined(ultibo) and not defined(EX_RPI_BARE)}
   if ParamStr(1)='--smoke' then begin
     SmokeTest;
     Exit;
@@ -202,7 +202,7 @@ begin
   end;
 end;
 
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 procedure StartGame;
 begin
   if Host<>nil then Exit;

@@ -419,9 +419,10 @@ compare-hosted: excelsior
 
 test-hosted: test-boot test-kernel test-loader test-files test-serviceedge test-tasks test-bio test-libraries test-shell test-net compare-hosted
 
-# Ultibo emits the board image in the current directory.
+# Keep the two ARM compilers and their PPUs on separate search paths.
 RPI_FPC ?= ppcrossarm
-RPI_TARGET = -Sc -Tultibo -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi-
+RPI_ARM = -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi-
+RPI_TARGET = -Sc -Tultibo $(RPI_ARM) -Wp$(RPI_BOARD)
 RPI_FLAGS ?=
 ifeq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)
 RPI_APP_LINK = -k-Texapps.ld
@@ -495,8 +496,17 @@ ifneq ($(filter -dEX_RPI_BARE,$(RPI_FLAGS)),)
 ifneq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)
 $(error EX_RPI_BARE requires application preemption and cannot use EX_RPI_THREAD_CONTEXT)
 endif
-# Compile the local startup unit before -WpQEMURPIA adds BootRPi implicitly.
-RPI_BOOT = -Fu. -Fo. -k-T../../../platform/bare/memory.ld
+# Build the standard FPC compiler and RTL once per source tree.
+RPI_FPCSRC ?= /usr/share/fpcsrc/3.2.2
+RPI_MSG ?= $(firstword $(wildcard $(RPI_FPCSRC)/compiler/msg/errore.msg /usr/lib/*/fpc/3.2.2/msg/errore.msg))
+RPI_EMBEDDED = $(abspath build/rpi1/arm-embedded)
+RPI_FPC = $(RPI_EMBEDDED)/ppcrossarm
+RPI_TARGET = -n -Sc -Tembedded $(RPI_ARM) -Fu$(RPI_EMBEDDED)/rtl -Fu../../../platform/bare -k-T../../../platform/bare/memory.ld
+.PHONY: rpi1-embedded-rtl
+rpi1: rpi1-embedded-rtl
+
+rpi1-embedded-rtl:
+	$(PYTHON) tools/rpi_embedded.py "$(RPI_EMBEDDED)" "$(RPI_FPCSRC)" "$(RPI_MSG)" "$(FPC)" $(RPI_ARM)
 endif
 
 rpi1:
@@ -508,13 +518,13 @@ endif
 ifdef RPI_APP_LINK
 	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) $(if $(RPI_CAD),--cad)
 endif
-ifdef RPI_BOOT
-	cd $(RPI_DIR) && $(RPI_FPC) -B $(RPI_TARGET) $(RPI_FLAGS) -FU. -FE. ../../../platform/bare/bootrpi.pas
+	cd $(RPI_DIR) && $(RPI_FPC) -B $(RPI_TARGET) $(RPI_APP_LINK) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CAD) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
+ifdef RPI_EMBEDDED
+	cp $(RPI_DIR)/excelsior_rpi1.bin $(RPI_DIR)/kernel.qimg
 endif
-	cd $(RPI_DIR) && $(RPI_FPC) -B $(RPI_TARGET) -Wp$(RPI_BOARD) $(RPI_BOOT) $(RPI_APP_LINK) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CAD) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
 
 ifdef RPI_APP_LINK
-	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) --patch $(if $(filter QEMURPIA,$(RPI_BOARD)),kernel.qimg,kernel.img) $(if $(RPI_BOOT),--bare)
+	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) --patch $(if $(filter QEMURPIA,$(RPI_BOARD)),kernel.qimg,kernel.img) $(if $(RPI_EMBEDDED),--bare)
 endif
 
 ifeq ($(RPI_BOARD),QEMURPIA)

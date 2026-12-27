@@ -1,15 +1,15 @@
 unit ExTerminal;
 {$mode objfpc}{$H+}
 interface
-uses SysUtils{$ifndef ultibo}, Termio{$endif};
+uses SysUtils{$if not defined(ultibo) and not defined(EX_RPI_BARE)}, Termio{$endif};
 
 type
-  TTerminalState = {$ifdef ultibo}Boolean{$else}Termios{$endif};
+  TTerminalState = {$if defined(ultibo) or defined(EX_RPI_BARE)}Boolean{$else}Termios{$endif};
   TInputMode = (keyInput, interruptibleInput);
 procedure BeginKeyInput(out Old: TTerminalState; Mode: TInputMode = keyInput);
 procedure EndKeyInput(const Old: TTerminalState; Flush: Boolean = False);
 function InputReady(TimeoutMS: Integer): Boolean;
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 procedure OpenTerminal;
 function TerminalReady(Writing: Boolean): Boolean;
 {$ifndef EX_RPI_UART}
@@ -23,14 +23,12 @@ function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integ
 function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: Integer): Cardinal;
 
 implementation
-uses {$ifdef ultibo}GlobalConst,
-       {$ifdef EX_RPI_UART}
-         {$ifdef EX_RPI_BARE}BCM2835,{$else}{$ifdef EX_QEMU}UART, Threads,{$endif}Serial,{$endif}
-       {$else}
-         {$ifdef EX_BARE_GUI}ExBareDisplay, ExBareUSB, ExRpiTimer, Math,
-         {$else}GlobalTypes, Console, Keyboard, ExRpiMouse,
-           Math, Font, ExFonts, ExValues,{$endif}
-       {$endif}
+uses {$if defined(EX_RPI_BARE)}ExBCM2835,
+       {$ifdef EX_BARE_GUI}ExBareDisplay, ExBareUSB, ExRpiTimer, Math,{$endif}
+     {$elseif defined(ultibo)}GlobalConst,
+       {$ifdef EX_RPI_UART}{$ifdef EX_QEMU}UART, Threads,{$endif}Serial,
+       {$else}GlobalTypes, Console, Keyboard, ExRpiMouse,
+         Math, Font, ExFonts, ExValues,{$endif}
      {$else}BaseUnix,{$endif} ExDefErrors;
 
 { ANSI CSI/SS3 sequence following ESC. Codes from Keyboard.d. }
@@ -62,7 +60,7 @@ begin
   end;
 end;
 
-{$ifdef ultibo}
+{$if defined(ultibo) or defined(EX_RPI_BARE)}
 function TerminalHandle(H: THandle): Boolean;
 begin
   Result := (H=StdInputHandle) or (H=StdOutputHandle) or (H=StdErrorHandle);
