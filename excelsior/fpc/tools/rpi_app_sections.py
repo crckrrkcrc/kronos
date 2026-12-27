@@ -41,7 +41,7 @@ def app_units(directory, cad):
             yield f'exaot{number}_*'
 
 
-def patch_image(directory, image):
+def patch_image(directory, image, bare=False):
     elf = directory/'excelsior_rpi1.elf'
     headers = subprocess.check_output(['arm-none-eabi-objdump', '-h', elf], text=True)
     sections = {}
@@ -57,6 +57,14 @@ def patch_image(directory, image):
     veneers = {}
     functions = []
     listing = subprocess.check_output(['arm-none-eabi-nm', '-nS', elf], text=True)
+    if bare:
+        # The controller unit is implicit. A stale search path can silently
+        # pull the default platform startup and its scheduler into the image.
+        for line in listing.splitlines():
+            name = line.split()[-1].upper()
+            if name.startswith(('THREADS_', 'PLATFORMRPI_', 'PLATFORM_', 'UNICODE_', 'ULTIBO_', 'HEAPMANAGER_',
+                                'BOOTRPI_$$_STARTUP')):
+                raise ValueError(f'Unexpected Ultibo kernel symbol: {name}')
     for line in listing.splitlines():
         fields = line.split()
         if len(fields) in (3, 4) and fields[-2] in ('T', 't'):
@@ -68,6 +76,9 @@ def patch_image(directory, image):
                 functions.append((addr, addr+int(fields[1], 16)))
 
     base, text_size, text_offset = sections['.text']
+    if bare and (symbols.get('_START') != base or base != 0x10000 or
+                 not {'EX_BARE_ENTRY', 'EX_BARE_IRQ', 'EX_BARE_INIT_TLS'} <= symbols.keys()):
+        raise ValueError('Missing Excelsior boot, IRQ or TLS entry')
     start, size, offset = sections['.exapps']
     end = symbols['__exapps_end']
     limit = symbols['__exguards_end']
@@ -144,9 +155,10 @@ def main():
     parser.add_argument('directory', type=Path)
     parser.add_argument('--cad', action='store_true')
     parser.add_argument('--patch')
+    parser.add_argument('--bare', action='store_true')
     args = parser.parse_args()
     if args.patch:
-        patch_image(args.directory, args.patch)
+        patch_image(args.directory, args.patch, args.bare)
         return
     with (args.directory/'exapps.ld').open('w', encoding='ascii') as script:
         script.write('SECTIONS {\n  .exapps : {\n    __exapps_start = .;\n')

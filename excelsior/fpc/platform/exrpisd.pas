@@ -19,7 +19,11 @@ function OpenXDDevice(AllowWrites: Boolean; out HasFat, Writable: Boolean): IBlo
 {$endif}
 
 implementation
+{$ifdef EX_BARE_SD}
+uses ExBareSD;
+{$else}
 {$ifdef ultibo}uses GlobalConst, Devices, Storage;{$endif}
+{$endif}
 
 const
   SectorSize = 512;
@@ -263,6 +267,16 @@ begin
   raise EBlockDevice.Create('SD partition has no image path');
 end;
 
+{$ifdef EX_BARE_SD}
+function OpenXDDevice(AllowWrites: Boolean; out HasFat, Writable: Boolean): IBlockDevice;
+var Sectors: Int64; Writer: TWriteSD;
+begin
+  Sectors := InitCard(Writable);
+  Writable := Writable and AllowWrites;
+  if Writable then Writer := @WriteCard else Writer := nil;
+  Result := OpenXDDevice(nil,Sectors,@ReadCard,Writer,HasFat);
+end;
+{$else}
 {$ifdef ultibo}
 function Ready(Card: PStorageDevice): Boolean;
 begin
@@ -321,5 +335,6 @@ begin
     Sleep(100);
   until False;
 end;
+{$endif}
 {$endif}
 end.

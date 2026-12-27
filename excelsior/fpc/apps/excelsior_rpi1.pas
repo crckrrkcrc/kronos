@@ -3,11 +3,20 @@ program Excelsior_RPi1;
 {$if defined(CPUARM) and defined(ULTIBO) and not defined(EX_RPI_THREAD_CONTEXT)}
 {$define EX_RPI_TIMER}
 {$endif}
-uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} {$ifdef EX_QEMU}ExQemuSD,{$endif} RaspberryPi, Ultibo, GlobalConst, Platform, Threads, SysUtils, Classes,
+{$if defined(EX_RPI_BARE) and not defined(EX_BARE_SD)}
+{$define EX_BOOT_RAM}
+{$endif}
+uses {$ifdef EX_RPI_BARE}ExRpiBoot, ExBareTLS,{$endif}
+     {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif}
+     {$ifndef EX_RPI_BARE}
+     {$ifdef EX_QEMU}ExQemuSD,{$endif} RaspberryPi, Ultibo, GlobalConst, Platform, Threads,
+     {$endif}
+     SysUtils, Classes,
      {$ifdef EX_RPI_TEST_CONTEXT}TestRpiContext,{$endif}
-     osKernel, osLoader, osBoot, osFileSystem, osBlockDevice, ExRpiSD,
+     osKernel, osLoader, osBoot, osFileSystem, osBlockDevice, {$ifdef EX_BOOT_RAM}ExRpiRam,{$else}ExRpiSD,{$endif}
      ExCommand, ExPrograms, ExSession, ExTerminal;
 
+{$ifndef EX_RPI_BARE}
 procedure AttachImages(Disk: TExcVolume);
 var Started: QWord;
   procedure Attach(const Name,Path: string; Raw: Boolean; const SaveAs: string = '');
@@ -38,20 +47,36 @@ begin
   Attach('dk5','C:\dk5.img',True,'C:\dk5.out');
   Attach('dos0','C:\dos0.img',True,'C:\dos0.out');
 end;
+{$endif}
 
 procedure startShell(const volume: IExVolume; user: Word; kernel: TKernel; loader: TLoader);
 begin
   RunMounted(volume,'shell',@Shell,nil,@RegisterPrograms,user,'',kernel,loader);
 end;
 
+{$ifdef EX_BOOT_RAM}
+procedure BootRAM;
+var Device: IBlockDevice;
+begin
+  WriteLn('Excelsior RPi1, booting XD1 from RAM');
+  Device := OpenRamXD1;
+  {$ifdef EX_RPI_TEST_CONTEXT}CheckRamXD1(Device);{$endif}
+  BootShellDevice(Device,@startShell);
+end;
+{$else}
 procedure BootSD;
 var Device: IBlockDevice; HasFat, Writable: Boolean; Attach: TAttachDevices;
 begin
   WriteLn('Excelsior RPi1, booting XD1 from SD');
-  Device := OpenXDDevice({$ifdef EX_RPI_CAD}True{$else}False{$endif},HasFat,Writable);
+  Device := OpenXDDevice({$if defined(EX_RPI_CAD) or defined(EX_BARE_SD)}True{$else}False{$endif},HasFat,Writable);
+  {$ifdef EX_BARE_SD}
+  Attach := nil;
+  {$else}
   if HasFat then Attach := @AttachImages else Attach := nil;
+  {$endif}
   BootShellDevice(Device,@startShell,Attach,Writable);
 end;
+{$endif}
 
 begin
   SetMultiByteConversionCodePage(CP_UTF8);
@@ -64,7 +89,11 @@ begin
     {$ifdef EX_RPI_TEST_CONTEXT}
     TestRpiContext.CheckRpiContexts;
     {$endif}
+    {$ifdef EX_BOOT_RAM}
+    BootRAM;
+    {$else}
     BootSD;
+    {$endif}
     WriteLn('Excelsior stopped');
     {$ifdef EX_RPI_TIMER}
     finally
@@ -74,5 +103,5 @@ begin
   except
     on E: Exception do WriteLn('Excelsior failed: ',E.ClassName,': ',E.Message);
   end;
-  ThreadHalt(0);
+  {$ifndef EX_RPI_BARE}ThreadHalt(0);{$endif}
 end.

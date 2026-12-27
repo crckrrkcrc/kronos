@@ -12,7 +12,7 @@ from threading import Timer
 from PIL import Image, ImageChops
 
 
-def check_cad(key, click, start, wait_for, reopen):
+def check_cad(key, click, start, wait_for, reopen, leave):
     def line_position(frame):
         area = frame.crop((272, 153, 308, 227))
         points = {(i % 36, 153 + i // 36) for i, rgb in enumerate(area.getdata())
@@ -63,7 +63,7 @@ def check_cad(key, click, start, wait_for, reopen):
         for name in ('end', 'ret', 't', 'ret'):
             key(name)
         time.sleep(2)
-    key('f12')
+    leave()
     return line_position(frame)
 
 
@@ -143,6 +143,11 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         return bounds and 40 <= bounds[2] <= 64
 
     boot = wait_for(prompt, 'shell prompt', 90)
+    if mode == 'bare-cad':
+        move(-340, -275)
+        move(340, 275)
+        wait_for(lambda frame: row(frame, 1, 8).tobytes() == row(boot, 1, 8).tobytes(),
+                 'shell caret after pointer movement')
     if mode == 'graphics':
         from test_rpi_graphics import check_graphics
         check_graphics(key, move, click, start, wait_for, row, boot)
@@ -192,7 +197,10 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             # Use a new document on the private SD card. WordMaker uses
             # green text. Compare its glyphs to the shell's grey echo.
             def glyphs(frame, line):
-                return row(frame, line, 3).convert('L').point(
+                # The editor can underline the first cell with its cursor
+                # on the bottom scanline. Compare only the ink of "axb".
+                cells = row(frame, line, 3)
+                return cells.crop((0, 0, cells.width, cells.height - 1)).convert('L').point(
                     lambda value: 255 if value < 190 else 0).tobytes()
 
             type_line('echo axb')
@@ -228,8 +236,17 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             wait_for(matches, 'four matching source files', 45)
         request('quit')
         return
-    if mode == 'cad':
-        line = check_cad(key, click, start, wait_for, reopen)
+    if mode in ('cad', 'bare-cad'):
+        def leave():
+            if mode == 'cad':
+                key('f12')
+                return
+            # Queue several HID reports together before returning to the shell.
+            request('input-send-event', events=[
+                dict(type='key', data=dict(down=down, key=dict(type='qcode', data=name)))
+                for name in ('f12', 'x', 'y') for down in (True, False)])
+
+        line = check_cad(key, click, start, wait_for, reopen, leave)
         wait_for(lambda frame: row(frame, 3).tobytes() == row(boot, 1).tobytes(),
                  'shell prompt after F12', 15)
         for name in ('p', 'w', 'd', 'ret'):
@@ -322,7 +339,7 @@ def check_write(command, card):
 
 
 if __name__ == '__main__':
-    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--graphics', '--editor', '--apps', '--write') else 'gui'
+    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--bare-cad', '--graphics', '--editor', '--apps', '--write') else 'gui'
     args = sys.argv[2:] if mode != 'gui' else sys.argv[1:]
     if mode == 'write':
         card = Path(args[0])
@@ -332,7 +349,7 @@ if __name__ == '__main__':
         check_write(command, card)
         sys.exit(0)
     line = run(command, mode, False)
-    if mode == 'cad':
+    if mode in ('cad', 'bare-cad'):
         # Reopen the drawing in a new VM with the same private SD card.
         run(command, mode, line)
         print('RPi 1 bCad: draw, save, reopen after reboot, F12 and pwd OK')

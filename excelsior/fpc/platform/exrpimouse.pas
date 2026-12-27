@@ -10,6 +10,34 @@ procedure PollMouse;
 function PumpRpiMouse(Device: TPointerDevice): Boolean;
 
 implementation
+{$ifdef EX_BARE_GUI}
+uses ExBareDisplay;
+
+procedure InitMouse;
+begin
+  InitDisplay;
+end;
+
+procedure UseGraphMouse(Device: TPointerDevice);
+begin
+  ExBareDisplay.UseGraphMouse(Device);
+end;
+
+procedure DetachMouse(Device: TPointerDevice);
+begin
+  ExBareDisplay.DetachMouse(Device);
+end;
+
+procedure PollMouse;
+begin
+  ExBareDisplay.PollMouse;
+end;
+
+function PumpRpiMouse(Device: TPointerDevice): Boolean;
+begin
+  Result:=ExBareDisplay.PumpRpiMouse(Device);
+end;
+{$else}
 uses Mouse, Framebuffer, GlobalConst, Math;
 
 var
@@ -91,5 +119,6 @@ procedure PollMouse;
 begin
   PumpRpiMouse(Active);
 end;
+{$endif}
 
 end.

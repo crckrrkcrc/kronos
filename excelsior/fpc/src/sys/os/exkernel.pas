@@ -900,6 +900,14 @@ begin
       Exit;
     end;
     if (TimeoutMS>=0) and (GetTickCount64-Started>=QWord(TimeoutMS)) then Exit;
+    {$ifdef EX_RPI_BARE}
+    if WaitForRpiTick then
+    begin
+      { Poll once more for input before the caller expires timed waits. }
+      if TimeoutMS>=0 then TimeoutMS := 0;
+      Continue;
+    end;
+    {$endif}
     Sleep(1);
   until False;
   {$else}
@@ -1042,7 +1050,11 @@ begin
     if Remaining > 0 then
     begin
       if FIOWait.Count > 0 then PollIO(Remaining)
+      {$ifdef EX_RPI_BARE}
+      else if not WaitForRpiTick then Sleep(Remaining);
+      {$else}
       else Sleep(Remaining);
+      {$endif}
     end;
     PollTimer;
     if FReady.Count > 0 then Exit;
