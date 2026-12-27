@@ -3,7 +3,7 @@ unit ExUserDirect;
 {$modeswitch advancedrecords}
 interface
 
-{ AOT ABI 4. Stubs holds the SVC entry addresses. MX points into the
+{ AOT ABI follows ExArmFormat.ArmABI. Stubs holds the SVC entry addresses. MX points into the
   task's writable guest memory. Limit bounds direct access in guest words.
   The dispatcher refreshes Frame, the fast-path bounds and the continuation
   word at DataBase whenever it enters a user block. }

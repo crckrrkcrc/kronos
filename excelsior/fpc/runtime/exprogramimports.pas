@@ -20,13 +20,17 @@ procedure InstallTaskConsole(Services: TImports; Port: TSerialPort; UnitNo: Inte
 procedure RestoreTaskConsole(Services: TImports);
 procedure LoadCommand(T: TExTask; const Tokens: TStringArray; Overrides: TExEnvironment);
 procedure RegisterTranslated(Loader: TExLoader);
+procedure RunTemplate(Task: TExTask; const CurrentPath,Expanded: string);
 
 implementation
-uses ExFootprints, ExSVGPlotter, ExProgramSetHost, ExProgramConfigNet, ExScreen, ExBMG, ExFonts, ExPmWnd, ExDefScreen, ExFormats, ExRegExp, ExKernel, ExExecute, osInodes, ExTT2Keys, ExTasks, ExThreads, ExFiles, ExMetrics, ExProgramMknode, ExCommand, ExAccounts, ExUsers, ExProgramChmode, ExProgramLn, ExProgramMv, ExProgramMkfs, ExProgramRm, ExProgramTmspo, ExTaskEnv, ExPartsTerminal, ExStreams, ExHeap, ExProgramPatch, ExProgramFind, ExPartsKeyboard, ExShellLib, ExFsWalk, ExKronos, ExFileTypes,
+uses ExFootprints, ExSVGPlotter, ExProgramSetHost, ExProgramConfigNet, ExScreen, ExBMG, ExFonts, ExPmWnd, ExDefScreen, ExFormats, ExRegExp, ExKernel, ExExecute, osInodes, ExTT2Keys, ExTasks, ExThreads, ExFiles, ExMetrics, ExProgramMknode, ExCommand, ExAccounts, ExUsers, ExProgramChmode,
+     {$ifndef EX_RPI_BARE}ExProgramLn, ExProgramMv, ExProgramRm, ExProgramFind,
+     ExProgramDiff, ExProgramAscii, ExProgramTxc, ExProgramUnpkr,{$endif}
+     ExProgramMkfs, ExProgramTmspo, ExTaskEnv, ExPartsTerminal, ExStreams, ExHeap, ExProgramPatch, ExPartsKeyboard, ExShellLib, ExFsWalk, ExKronos, ExFileTypes,
      {$ifdef EX_RPI_PORTS}ExRpiDrivers, osFiles,{$endif}
      {$if defined(EX_BARE_GUI) or (defined(ultibo) and not defined(EX_RPI_UART))}ExRpiMouse,{$endif}
-     ExTskArgs, ExProgramLoad, ExTime, ExProgramDt, ExProgramDiff, ExTerminal, ExDefErrors, ExXDDriver, ExStdIO,
-     ExMxRuntime, ExPartsTskArgs, ExPartsStrings, ExStrings, ExProgramAscii, ExProgramMou, ExProgramTxc, ExProgramUnpkr;
+     ExTskArgs, ExProgramLoad, ExTime, ExProgramDt, ExTerminal, ExDefErrors, ExXDDriver, ExStdIO,
+     ExMxRuntime, ExPartsTskArgs, ExPartsStrings, ExStrings, ExProgramMou;
 
 type
   TTaskImports = class(TImports)
@@ -96,7 +100,6 @@ type
     Std: TStandardStreams;
     Paths: array of string;
     Dirs: array of Boolean;
-    procedure RunTemplate(const Expanded: string);
     function DeviceIndex(H: Integer): Integer;
     function ReleaseDevice(I: Integer): Cardinal;
     {$ifdef EX_RPI_PORTS}
@@ -1495,7 +1498,7 @@ begin
       Task.Env.Get('ECHO',S);
       Args[0].V.Put(TextValue(S));
     end;
-    'Shell.system': RunTemplate(Args[0].V.AsText);
+    'Shell.system': RunTemplate(Task,CurrentPath,Args[0].V.AsText);
     'Keyboard.bell','Keyboard.set_raw','Keyboard.set_break','Keyboard.set_foreign',
     'Keyboard.set_bell','Keyboard.set_caps','Keyboard.set_shift','Keyboard.set_nums',
     'Keyboard.set_autorep','Keyboard.reset':
@@ -1810,6 +1813,7 @@ begin Execute(T,@ExProgramMknode.Run) end;
 procedure ChangeMode(T: TExTask);
 begin Execute(T,@ExProgramChmode.Run,False,not T.Args.Flag('-','q')) end;
 
+{$ifndef EX_RPI_BARE}
 procedure LinkFiles(T: TExTask);
 begin Execute(T,@ExProgramLn.Run,False,not T.Args.Flag('-','q')) end;
 
@@ -1818,6 +1822,7 @@ begin Execute(T,@ExProgramMv.Run,False,not T.Args.Flag('-','q'),False,True) end;
 
 procedure RemoveTree(T: TExTask);
 begin Execute(T,@ExProgramRm.Run,False,not T.Args.Flag('-','q')) end;
+{$endif}
 
 procedure TimeSpooler(T: TExTask);
 begin Execute(T,@ExProgramTmspo.Run) end;
@@ -1835,18 +1840,20 @@ procedure Dt(T: TExTask);
 begin
   Execute(T,@ExProgramDt.Run,T.Args.Flag('-','c') or T.Args.Flag('-','e'));
 end;
+procedure Mou(T: TExTask);
+begin Execute(T,@ExProgramMou.Run) end;
+{$ifndef EX_RPI_BARE}
 procedure FindFiles(T: TExTask);
 begin Execute(T,@ExProgramFind.Run) end;
 procedure Diff(T: TExTask);
 begin Execute(T,@ExProgramDiff.Run) end;
 procedure Ascii(T: TExTask);
 begin Execute(T,@ExProgramAscii.Run) end;
-procedure Mou(T: TExTask);
-begin Execute(T,@ExProgramMou.Run) end;
 procedure Txc(T: TExTask);
 begin Execute(T,@ExProgramTxc.Run) end;
 procedure Unpkr(T: TExTask);
 begin Execute(T,@ExProgramUnpkr.Run) end;
+{$endif}
 
 procedure SetHost(T: TExTask);
 begin Execute(T,@ExProgramSetHost.Run) end;
@@ -1861,17 +1868,21 @@ begin
   Loader.RegisterModule('mkfs',[],0,nil,nil,@MakeFileSystem);
   Loader.RegisterModule('mknode',[],0,nil,nil,@MakeNode);
   Loader.RegisterModule('chmode',[],0,nil,nil,@ChangeMode);
+  {$ifndef EX_RPI_BARE}
   Loader.RegisterModule('ln',[],0,nil,nil,@LinkFiles);
   Loader.RegisterModule('mv.mx',[],0,nil,nil,@MoveFiles);
   Loader.RegisterModule('rm.mx',[],0,nil,nil,@RemoveTree);
+  {$endif}
   Loader.RegisterModule('tmspo',[],0,nil,nil,@TimeSpooler);
   Loader.RegisterModule('patch',[],0,nil,nil,@PatchFile);
   Loader.RegisterModule('dt',[],0,nil,nil,@Dt);
+  {$ifndef EX_RPI_BARE}
   Loader.RegisterModule('find',[],0,nil,nil,@FindFiles);
   Loader.RegisterModule('diff',[],0,nil,nil,@Diff);
   Loader.RegisterModule('ascii',[],0,nil,nil,@Ascii);
-  Loader.RegisterModule('mou',[],0,nil,nil,@Mou);
   Loader.RegisterModule('txc',[],0,nil,nil,@Txc);
   Loader.RegisterModule('unpkr',[],0,nil,nil,@Unpkr);
+  {$endif}
+  Loader.RegisterModule('mou',[],0,nil,nil,@Mou);
 end;
 end.

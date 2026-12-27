@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
-from rpi_arm import (ABI, AOT, CLI, HEADER, MAGIC, META, arm_roots, checksum,
+from rpi_arm import (ABI, AOT, CLI, HEADER, MAGIC, META, arm_roots, checksum, cli_name,
                      pack, publish, relocations, user_source)
 
 
@@ -136,14 +136,34 @@ def check_publish():
 
 def check_directory(directory):
     files = {path.stem for path in directory.glob('*.arm')}
-    cli = {path.stem for path in (ROOT/'apps/arm').glob('*.pas')}
+    cli = {cli_name(path) for path in (ROOT/'apps/arm').glob('*.pas')}
+    required = {'cp.mx', 'mv.mx', 'ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr'}
+    assert required <= cli, sorted(required - cli)
+    assert {'cpmx', 'mvmx', 'rmmx'}.isdisjoint(files)
     cli.add('ls.mx')
     assert (directory/'ls.mx.arm').read_bytes() == (directory/'ls.arm').read_bytes()
     assert cli <= files
     for name in cli:
         verify((directory/(name+'.arm')).read_bytes())
     if files != cli:
+        for alias, source in [('oldls.pas', 'ls'), ('oldmv.pas', 'mv.mx')]:
+            assert (directory/(alias+'.arm')).read_bytes() == (directory/(source+'.arm')).read_bytes()
         from rpi_arm_gui import COMMANDS
+        migrated = {
+            'oldls.pas', 'oldmv.pas', 'stat.pas', 're.m86o.pas', 'rom.i41.pas',
+            'roms.pas', 'vmstat.pas', 'vmstat2.pas', 'vobj.pas',
+            'cremdl.pas', 'cremdl10.pas', 'genlib.pas', 'genlib6.pas',
+            'genlib_iv.pas', 'genlib_cds.pas', 'genlib10.pas',
+        }
+        assert migrated <= files, sorted(migrated - files)
+        required = directory.parent/'exrequiredoptional.inc'
+        if required.exists():
+            commands = set(re.findall(r"Name='([^']+)'", required.read_text()))
+            assert migrated <= commands, sorted(migrated - commands)
+        registry = directory.parent/'exoptionalapps.pas'
+        if registry.exists():
+            entries = set(re.findall(r"RegisterModule\('([^']+)'", registry.read_text(encoding='utf-8')))
+            assert migrated.isdisjoint(entries), sorted(migrated & entries)
         roots = arm_roots()
         assert len(roots) == 199
         assert roots[158].command == 'config' and roots[839].command == 'abc.839'

@@ -6,6 +6,7 @@ uses ExLoader;
 procedure RegisterExtraApps(Loader: TExLoader);
 
 implementation
+{$ifndef EX_BARE_GUI}
 uses SysUtils, ExStdIO, ExFiles, ExFileTypes, ExFsWalk;
 
 const
@@ -234,12 +235,16 @@ begin
   until False
 end;
 
+{$endif}
+
 procedure RegisterExtraApps(Loader: TExLoader);
 begin
+  {$ifndef EX_BARE_GUI}
   Loader.RegisterModule('roms.pas',[],0,nil,nil,@Roms);
   Loader.RegisterModule('vmstat.pas',[],0,nil,nil,@VMStat);
   Loader.RegisterModule('vmstat2.pas',[],0,nil,nil,@VMStat);
   Loader.RegisterModule('vobj.pas',[],0,nil,nil,@ViewObject)
+  {$endif}
 end;
 
 end.

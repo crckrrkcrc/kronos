@@ -2,6 +2,7 @@
   Directory order grows upwards in this arena, names and attributes down.
   No allocation or pointer from the privileged RTL crosses an SVC. }
 type
+  TListStyle = (lsSimple, lsMx, lsOld);
   TListArena = array[0..448*1024-1] of Byte;
   PListEntry = ^TListEntry;
   TListEntry = record
@@ -43,7 +44,7 @@ begin
   Order^[Index] := Result
 end;
 
-function CompareEntries(A,B: PListEntry; ByTime,Mx: Boolean): Integer;
+function CompareEntries(A,B: PListEntry; ByTime: Boolean; Style: TListStyle): Integer;
 var I: Integer;
 begin
   if ByTime then begin
@@ -51,16 +52,19 @@ begin
     Exit(Ord(A^.Attr^.Stamp<B^.Attr^.Stamp))
   end;
   Result := Integer(B^.Mode and 1)-Integer(A^.Mode and 1);
-  if Result<>0 then Exit;
+  if Result<>0 then begin
+    if Style=lsOld then Result := -Result;
+    Exit
+  end;
   I := 0;
   while (A^.Name[I]<>#0) and (A^.Name[I]=B^.Name[I]) do Inc(I);
   Result := Ord(A^.Name[I])-Ord(B^.Name[I]);
-  if Mx then Result := -Result
+  if Style<>lsSimple then Result := -Result
 end;
 
 { Use the original MX midpoint partition so equal dates remain in the
   same order. Tail iteration bounds the user stack even for a skewed tree. }
-procedure SortEntries(Order: PEntryOrder; Left,Right: Integer; ByTime,Mx: Boolean);
+procedure SortEntries(Order: PEntryOrder; Left,Right: Integer; ByTime: Boolean; Style: TListStyle);
 var I,J: Integer;
     Pivot,Temp: PListEntry;
 begin
@@ -69,8 +73,8 @@ begin
     J := Right;
     Pivot := Order^[(I+J) shr 1];
     repeat
-      while CompareEntries(Order^[I],Pivot,ByTime,Mx)<0 do Inc(I);
-      while CompareEntries(Pivot,Order^[J],ByTime,Mx)<0 do Dec(J);
+      while CompareEntries(Order^[I],Pivot,ByTime,Style)<0 do Inc(I);
+      while CompareEntries(Pivot,Order^[J],ByTime,Style)<0 do Dec(J);
       if I<=J then begin
         Temp := Order^[I];
         Order^[I] := Order^[J];
@@ -80,10 +84,10 @@ begin
       end
     until I>J;
     if J-Left<Right-I then begin
-      if Left<J then SortEntries(Order,Left,J,ByTime,Mx);
+      if Left<J then SortEntries(Order,Left,J,ByTime,Style);
       Left := I
     end else begin
-      if I<Right then SortEntries(Order,I,Right,ByTime,Mx);
+      if I<Right then SortEntries(Order,I,Right,ByTime,Style);
       Right := J
     end
   end
@@ -98,7 +102,9 @@ var
   Directories,FileCount,Volume: Integer;
   All,Reverse,ByTime,One,Full,Creation,Inode,Names,Invisible,Seconds,
     Dirs,FilesOnly,NoSort,Detailed,TTY: Boolean;
+  Style: TListStyle;
   I: Integer;
+  Command: PAnsiChar;
   Today: TListDate;
 
   function Service(Op: Integer; Value: Integer=0; Buffer: Pointer=nil): Integer;
@@ -292,7 +298,7 @@ var
       if TextLength(E^.Name)>MaxName then MaxName := TextLength(E^.Name)
     end;
     Count := J;
-    if (Count>1) and not NoSort then SortEntries(Order,0,Count-1,ByTime,True);
+    if (Count>1) and not NoSort then SortEntries(Order,0,Count-1,ByTime,Style);
     if MaxName<16 then Width := 17 else Width := 33;
     Offset := 0; Column := 0; Files := 0; Bytes := 0;
     if (Prefix[0]='.') and (Prefix[1]=#0) then Prefix := '';
@@ -392,7 +398,12 @@ begin
   TTY := Service(lmIsTty)<>0;
   All := Flag('a');
   ByTime := Flag('t');
-  Reverse := Flag('r') xor (ByTime and not Flag('s'));
+  { In major/#/ls.m both directory grouping and the final scan direction
+    differ. The latter is observable even with -s and equal timestamps. }
+  Style := lsMx;
+  if Api.GetEnv(Api.Context,'NAME',Command,I) and (I=9) and StartsWith(Command,'oldls.pas') then
+    Style := lsOld;
+  Reverse := Flag('r') xor (Style=lsOld) xor (ByTime and not Flag('s'));
   One := Flag('1');
   Full := Flag('f');
   Creation := Flag('c');

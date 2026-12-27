@@ -15,14 +15,24 @@ OPTIONAL = {
     'pc_t9p5d7.pas': 't9p5d7', 'm2_t9p5d7.pas': 't9p5d7',
     'plotter.pas': 'plotter', 'plotter_leo.pas': 'plotter_leo',
     'heap_tst.pas': 'heaptst', 'apps.pas': 'apps',
+    'stat.pas': 'stat', 're.m86o.pas': 're', 'rom.i41.pas': 'rom',
+    'roms.pas': 'roms', 'vmstat.pas': 'vmstat', 'vmstat2.pas': 'vmstat',
+    'vobj.pas': 'vobj',
+    'oldls.pas': 'ls', 'oldmv.pas': 'mv.mx',
+    'cremdl.pas': 'cremdl', 'cremdl10.pas': 'cremdl',
+    'genlib.pas': 'genlib', 'genlib6.pas': 'genlib', 'genlib_iv.pas': 'genlib',
+    'genlib_cds.pas': 'genlib', 'genlib10.pas': 'genlib',
 }
+CLI_ALIASES = {'ls', 'mv.mx'}
+ARCHIVE_UNITS = {'stat', 're', 'rom', 'roms', 'vmstat', 'vobj'}
 COMMANDS = (*GUI, *OPTIONAL)
 
 
 def resources(work):
-    from rpi_cad import launchers
+    from rpi_cad import launchers, build_extra
     from hosted_apps import RUN, ROOT
     launchers(work, bare=True)
+    build_extra(work)
     # Use the same reviewed registry, including aliases, as the static launcher.
     # The character table is the byte string in hel.m, including 8-bit DCS.
     path = next(path for path, name in RUN.items() if name == 'hel')
@@ -37,13 +47,20 @@ def resources(work):
 
 def build_gui(work, compiler, rtl):
     resources(work)
-    flags = compiler_flags(rtl, work) + ['-dEX_BARE_GUI', '-Fusrc/users/leo/game', f'-Fi{work}']
-    for name in (*GUI, *sorted(set(OPTIONAL.values()))):
+    flags = compiler_flags(rtl, work) + ['-dEX_BARE_GUI', '-Fusrc/users/leo/game', '-Fuapps/armgui', f'-Fi{work}']
+    for command, name in OPTIONAL.items():
+        if name in CLI_ALIASES:
+            (work / (command+'.arm')).write_bytes((work / (name+'.arm')).read_bytes())
+    for name in (*GUI, *sorted(set(OPTIONAL.values()) - CLI_ALIASES)):
         source = Path('apps/armgui') / ('usr'+name.removesuffix('_leo')+'.pas')
         defines = ['-dLEO_PLOT'] if name == 'plotter_leo' else []
         subprocess.run([compiler, *flags, *defines, source], check=True)
         elf = work / (name+'.elf')
         objects = [work / (source.stem+'.o')]
+        if name in ARCHIVE_UNITS:
+            objects.append(work / 'usrfileio.o')
+        if name in ('cremdl', 'genlib'):
+            objects.append(work / 'usrfootprint.o')
         if name in GUI:
             objects.append(work / 'exarmgui.o')
         if name == 'xonix':

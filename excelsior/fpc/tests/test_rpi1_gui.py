@@ -153,18 +153,21 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         check_graphics(key, move, click, start, wait_for, row, boot)
         request('quit')
         return
-    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove'):
+    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model'):
         def type_line(line):
             for char in line:
                 key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot',
-                     '_': 'shift-minus', '=': 'equal'}.get(
+                     '_': 'shift-minus', '-': 'minus', '=': 'equal'}.get(
                     char, 'shift-' + char.lower() if char.isupper() else char))
             key('ret')
 
         def shell(frame, number):
             return row(frame, number).tobytes() == row(boot, 1).tobytes()
 
-        if mode == 'create':
+        if mode == 'model':
+            type_line('cremdl.pas -q strip p=4 s=2')
+            wait_for(lambda frame: shell(frame, 3), 'cremdl.pas model creation', 45)
+        elif mode == 'create':
             type_line('echo original > /sdtest')
             wait_for(lambda frame: shell(frame, 2), 'XD1 file creation', 45)
             # Quit at the prompt, before the shell's final flush.
@@ -251,6 +254,17 @@ def check_gui(vm, filename, mode='gui', reopen=False):
                 wait_for(lambda frame: shell(frame, 16) and
                          row(frame, 15, 9).tobytes() == row(frame, 14, 25).crop(
                              (16*8, 0, 25*8, 16)).tobytes(), 'apps.pas filter', 25)
+                type_line('stat.pas')
+                statistics = wait_for(lambda frame: shell(frame, 19), 'stat.pas volume usage', 25)
+                type_line('echo Max')
+                wait_for(lambda frame: shell(frame, 21) and all(
+                    row(statistics, n, 3).tobytes() == row(frame, 20, 3).tobytes()
+                    for n in (17, 18)), 'stat.pas block and inode counters', 20)
+                type_line('vobj.pas')
+                wait_for(lambda frame: shell(frame, 23) and
+                         row(frame, 22, 4).tobytes() == row(frame, 21, 11).crop(
+                             (7*8, 0, 11*8, 16)).tobytes(),
+                         'vobj.pas usage', 25)
         request('quit')
         return
     if mode in ('cad', 'bare-cad'):
@@ -319,7 +333,7 @@ def run(command, mode, reopen):
                     process.kill()
 
 
-def check_write(command, card):
+def check_write(command, card, bare=False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
     import mkxd
 
@@ -333,13 +347,13 @@ def check_write(command, card):
         if end > card.stat().st_size:
             raise ValueError('XD1 exceeds SD template')
 
-    def inspect():
+    def inspect(name='sdtest'):
         with card.open('rb') as image:
             outside = hashlib.sha256(image.read(first))
             volume = mkxd.Volume(image.read(end - first))
             outside.update(image.read())
         files = {name: inode for name, inode, _ in volume.read_dir(volume.inode(0))}
-        data = volume.read_file(volume.inode(files['sdtest'])) if 'sdtest' in files else None
+        data = volume.read_file(volume.inode(files[name])) if name in files else None
         return outside.digest(), data
 
     baseline, existing = inspect()
@@ -352,18 +366,39 @@ def check_write(command, card):
             raise AssertionError(f'Write outside XD1 after {mode}')
         if data != expected:
             raise AssertionError(f'XD1 after {mode}: expected {expected!r}, got {data!r}')
+    if bare:
+        # The launcher gives this test a disposable copy of the SD card.
+        if inspect('strip.mdl')[1] is not None:
+            raise AssertionError('/strip.mdl already exists on the template')
+        run(command, 'model', False)
+        outside, model = inspect('strip.mdl')
+        if outside != baseline or not model or len(model) % 4:
+            raise AssertionError('Invalid cremdl.pas write or partition bounds')
+        words = struct.unpack(f'<{len(model)//4}i', model)
+        assert words[:2] == (22, 5)
+        root = words[2]
+        assert 0 <= root <= len(words)-5
+        for i in range(4):
+            pins = words[root+4]
+            assert 0 <= pins <= len(words)-5
+            index = words[pins+1+i]
+            assert 0 < index < 5
+            start = words[2+index]
+            assert 0 <= start <= len(words)-6
+            assert words[start:start+6] == (index*256+2, -1, i, 0, 96*i, 0)
+        print('RPi 1 cremdl.pas: four pins on XD1 OK')
     print('RPi 1 XD1: create, reboot, overwrite, reboot, delete and partition bounds OK')
 
 
 if __name__ == '__main__':
-    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--bare-cad', '--graphics', '--editor', '--apps', '--write') else 'gui'
+    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--bare-cad', '--graphics', '--editor', '--apps', '--write', '--bare-write') else 'gui'
     args = sys.argv[2:] if mode != 'gui' else sys.argv[1:]
-    if mode == 'write':
+    if mode in ('write', 'bare-write'):
         card = Path(args[0])
         args = args[1:]
     command = [str(Path(args[0]).resolve()), *args[1:], '-qmp', 'stdio']
-    if mode == 'write':
-        check_write(command, card)
+    if mode in ('write', 'bare-write'):
+        check_write(command, card, mode == 'bare-write')
         sys.exit(0)
     line = run(command, mode, False)
     if mode in ('cad', 'bare-cad'):

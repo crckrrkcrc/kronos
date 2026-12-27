@@ -17,6 +17,8 @@ sys.path.insert(0, str(ROOT/'tools'))
 from mkxd import Volume
 from rpi_arm import ABI, AOT, CLI, HEADER, MAGIC, checksum
 
+FILE_COMMANDS = ('ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr')
+
 
 def issue(vm, line, expected):
     vm.stdin.write(line+b'\r')
@@ -114,6 +116,37 @@ def install_tests(folder):
         ('badpath', 'mov r1, #0\nmov r2, #0x10000\nsvc #11'),
         ('badread', 'sub r1, sp, #4\nmov r2, #5\nsvc #13'),
         ('badusage', 'mov r1, sp\nmov r2, pc\nmov r3, sp\nsvc #15'),
+        ('badcopy', 'mov r1, #0\nmov r2, #0\nmov r3, #0x10000\nsvc #19'),
+        # cmRunTemplate must reject a well-formed request without a live entry.
+        ('badtemplate', '''sub sp, sp, #64
+mov r3, sp
+add r1, sp, #60
+str r1, [sp]
+mov r2, #0
+str r2, [sp, #60]
+mov r1, #34
+svc #19
+add sp, sp, #64'''),
+        ('badsubst', 'sub sp, sp, #64\nmov r3, sp\nstr sp, [sp]\nmov r1, #3\nmov r2, #0\nsvc #19\nadd sp, sp, #64'),
+        ('badorder', '''sub sp, sp, #64
+mov r3, sp
+mov r1, #65
+str r1, [sp, #60]
+add r1, sp, #60
+str r1, [sp]
+mov r1, #30
+mov r2, #2
+svc #19
+mov r3, sp
+str sp, [sp, #44]
+mov r2, #1
+str r2, [sp, #48]
+str r2, [sp, #52]
+mov r1, #22
+mov r2, #0
+svc #19
+add sp, sp, #64'''),
+        ('badmove', 'mov r1, #0\nmov r2, #0\nsub r3, sp, #4\nsvc #21'),
     ):
         probe(folder, name, instructions)
 
@@ -124,7 +157,8 @@ def check_user(vm):
                  b'badsp', b'badsvc', b'fakeexit'):
         issue(vm, name, b'user fault')
         assert issue(vm, b'pwd', b'/\n') == [b'/']
-    for name in (b'unmapped', b'overrun', b'nostop', b'outptr', b'noentry', b'badpath', b'badread', b'badusage'):
+    for name in (b'unmapped', b'overrun', b'nostop', b'outptr', b'noentry', b'badpath', b'badread',
+                 b'badusage', b'badcopy', b'badorder', b'badsubst', b'badmove', b'badtemplate'):
         issue(vm, name, b'invalid user buffer')
     # Use the actual section number reported by the running task. A fixed
     # address could hit an unused page and miss leaked permissions on IRQ.
@@ -147,7 +181,8 @@ def verify(kernel, source, installer, apps):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)/'apps'
         folder.mkdir()
-        for name in ('pwd','whoami','ls','env','echo','cat','rm','mkdir','cp','mv','du','help','cd','ls.mx','time'):
+        for name in ('pwd','whoami','ls','env','echo','cat','rm','mkdir','cp','mv','du','help','cd',
+                     'ls.mx','time','cp.mx','mv.mx',*FILE_COMMANDS):
             shutil.copyfile(apps/(name+'.arm'), folder/(name+'.arm'))
         (folder/'noend.arm').write_bytes(b'ABC')
         install_tests(folder)
@@ -173,6 +208,19 @@ def verify(kernel, source, installer, apps):
                 (b'mkdir', b'make directories'), (b'du /', b'at "/"  total:'),
                 (b'rm', b'usage: rm PATH'), (b'cp file', b'usage: cp SOURCE DEST'),
                 (b'mv', b'usage: mv SOURCE DEST'),
+                (b'cp.mx -h', b'cp.mx [-qvicmrdoxUbABylWC]'),
+                (b'mv.mx', b'files move utility program'),
+                (b'mv.mx -ox src dst', b"invalid flag's combination -o -x"),
+                (b'mv.mx after=BAD src dst', b'illegal time specification'),
+                (b'ln -h', b'files link utility program'),
+                (b'rm.mx -h', b'remove files tree utility program'),
+                (b'find /bin/noend.arm', b'/bin/noend.arm\n'),
+                (b'find /bin/noend.arm -qv cmd="echo [%s] %s"', b'[/bin/noend.arm] /bin/noend.arm'),
+                (b'find /bin/noend.arm -qv cmd="echo %s >out"', b'expected a fixed command without redirection'),
+                (b'diff /bin/noend.arm ofs=1', b'00001: 42 43'),
+                (b'ascii -t', b'000c:   ^@ ^A ^B'),
+                (b'txc -h', b'text converter utility'),
+                (b'unpkr /bin/noend.arm', b'unpkr pkr_file destination_file'),
                 (b'pwd x', b'pwd: unexpected argument'), (b'env BADKEY', b'unknown variable: BADKEY'),
                 (b'ls -DF', b'ls: -D and -F cannot be combined'), (b'broken', b'invalid .arm checksum'),
                 (b'badabi', b'invalid .arm type or ABI'), (b'oldabi', b'invalid .arm type or ABI'),
@@ -215,12 +263,21 @@ def verify(kernel, source, installer, apps):
             assert issue(vm, b'echo retained', b'retained\n') == [b'retained']
         (folder/'pwd.arm').unlink()
         (folder/'cat.arm').unlink()
+        (folder/'cp.mx.arm').unlink()
+        (folder/'mv.mx.arm').unlink()
+        for name in FILE_COMMANDS:
+            (folder/(name+'.arm')).unlink()
         missing = Path(tmp)/'missing.dsk'
         subprocess.run([installer, source, missing, folder], check=True)
         with serial(command(kernel, missing)) as vm:
             receive(vm, ROOT_PROMPT, 90)
             issue(vm, b'pwd', b'missing program: /bin/pwd.arm')
             issue(vm, b'cat -h', b'missing program: /bin/cat.arm')
+            issue(vm, b'cp.mx -h', b'missing program: /bin/cp.mx.arm')
+            issue(vm, b'mv.mx', b'missing program: /bin/mv.mx.arm')
+            for name in FILE_COMMANDS:
+                command_name = name.encode('ascii')
+                issue(vm, command_name+b' -h', b'missing program: /bin/'+command_name+b'.arm')
             assert issue(vm, b'whoami', b'su\n') == [b'su']
     assert sha256(kernel.read_bytes()).digest() == fingerprint
     assert sha256(source.read_bytes()).digest() == original
