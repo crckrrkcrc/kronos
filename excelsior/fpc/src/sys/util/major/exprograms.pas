@@ -11,9 +11,9 @@ procedure List(T: TExTask);
 {$endif}
 implementation
 uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$ifdef EX_RPI_CAD}ExRpiCAD,ExRpiArchive,ExRpiExtra,ExRpiSK,ExRpiLRK,{$endif}
-  {$ifdef EX_AOT}ExCode,{$endif} ExCopy, ExProgramImports, ExStdIO
+  {$ifdef EX_AOT}ExCode,{$endif} ExProgramImports, ExStdIO
   {$ifndef EX_RPI_BARE}, ExTimeCmd, ExFileTypes, ExMxCat, ExMxDu, ExMxMkdir, ExMxLs,
-  ExFileCommands, ExMxEcho{$endif};
+  ExFileCommands, ExMxEcho, ExCopy{$endif};
 
 {$ifndef EX_RPI_BARE}
 procedure Cat(T: TExTask);
@@ -197,8 +197,8 @@ begin
   Loader.RegisterModule('rm',[],0,nil,nil,@Modify);
   Loader.RegisterModule('cp',[],0,nil,nil,@Modify);
   Loader.RegisterModule('mv',[],0,nil,nil,@Modify);
-{$endif}
   Loader.RegisterModule('cp.mx',[],0,nil,nil,@ExCopy.Run);
+{$endif}
 end;
 
 end.

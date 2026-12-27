@@ -13,7 +13,7 @@ from pathlib import Path
 
 # Keep in sync with runtime/exarmformat.pas. The FPC ABI of ExUserDirect
 # and the generated module numbering are part of the application ABI.
-MAGIC, ABI, CLI, AOT = 0x314D5241, 4, 1, 2
+MAGIC, ABI, CLI, AOT = 0x314D5241, 5, 1, 2
 HEADER = struct.Struct('<9I')
 META = struct.Struct('<7I')
 
@@ -247,9 +247,14 @@ def compile_unit(source, work, compiler, flags):
     return work / (unit.stem+'.o')
 
 
+def cli_name(source):
+    # Pascal units use identifiers. The shell selects the dotted MX names.
+    return {'cpmx': 'cp.mx', 'mvmx': 'mv.mx', 'rmmx': 'rm.mx'}.get(source.stem, source.stem)
+
+
 def build(output, compiler, rtl, cad):
     output.mkdir(parents=True, exist_ok=True)
-    programs = [(path, path.stem, 'ArmMain', b'') for path in sorted(Path('apps/arm').glob('*.pas'))]
+    programs = [(path, cli_name(path), 'ArmMain', b'') for path in sorted(Path('apps/arm').glob('*.pas'))]
     if cad:
         roots = arm_roots()
         for slot in sorted(roots, key=lambda n: (dependency(roots[n].source) is not None, n)):

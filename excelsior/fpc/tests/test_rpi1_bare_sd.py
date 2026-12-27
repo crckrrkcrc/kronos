@@ -3,11 +3,15 @@ import argparse
 import hashlib
 from pathlib import Path
 import struct
+import sys
 import tempfile
 
 from test_rpi1 import (BOOT_FAILURE, PARTITION_TABLE, ROOT_PROMPT, SD_SIZE, SECTOR,
                        XD_LBA, prepare_sd)
 from test_rpi1_bare import receive, serial
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
+from mkxd import D_FILE, Volume
 
 
 def command(kernel, card):
@@ -28,8 +32,25 @@ def outside_xd(card, size):
     return digest.digest()
 
 
+def seed_archive(card, size):
+    # Cross a 4 KiB boundary both during extraction and while reading CR LF.
+    payload = b'a'*4095 + b'\r\nb'
+    label = struct.pack('<4I', len(payload), 0x302, 0, 0)
+    with card.open('r+b') as image:
+        image.seek(XD_LBA * SECTOR)
+        volume = Volume(image.read(size))
+        entries = list(volume.read_dir(volume.inode(0)))
+        for name, data in [('armcli.pkr', bytes(4080)+label+payload),
+                           ('armcli.cut', bytes(4080)+label+payload[:-1])]:
+            entries.append((name, volume.store_file(data, 0, 0), D_FILE))
+        volume.write_dir(0, entries, 0, 0)
+        image.seek(XD_LBA * SECTOR)
+        image.write(volume.data)
+
+
 def check_writes(kernel, card, size):
     baseline = outside_xd(card, size)
+    seed_archive(card, size)
     for expected, line in ((None, b'echo original > /sdtest'),
                            (b'original', b'echo new > /sdtest'),
                            (b'new', b'rm /sdtest')):
@@ -52,20 +73,109 @@ def check_writes(kernel, card, size):
         # filesystem clients with both explicit paths and redirected input.
         for line, expected in ((b'mkdir /armcli', []), (b'echo sample > /armcli/in', []),
                                (b'cp /armcli/in /armcli/tmp', []),
+                               (b'cp.mx -qvd /armcli/in /armcli/new/', [b'/armcli/new/in']),
+                               (b'cat /armcli/new/in', [b'sample']),
+                               (b'cp.mx -qmx /armcli/in /armcli/new/in', []),
+                               (b'cat /armcli/in', [b'sample']),
+                               (b'cp.mx -qmv /armcli/new/in /armcli/moved', [b'/armcli/moved']),
+                               (b'cat /armcli/moved', [b'sample']),
+                               (b'rm /armcli/new', []), (b'rm /armcli/moved', []),
                                (b'mv /armcli/tmp /armcli/out', []),
+                               (b'mv.mx -q /armcli/out /armcli/in',
+                                [b'/armcli/in', b'link("in")  (defErrors 141)']),
                                (b'cat /armcli/in /armcli/out', [b'sample', b'sample']),
+                               (b'mv.mx -qx /armcli/out /armcli/in', []),
+                               (b'mv.mx -q /armcli/out /armcli/done', [b'/armcli/done']),
+                               (b'mkdir /armcli/dst', []), (b'mkdir /armcli/dst/done', []),
+                               # Destination checks precede the source timestamp filter.
+                               (b'mv.mx -qx /armcli/done /armcli/dst/ after=01/01/99,00:00',
+                                [b'"done"  (defErrors 160)', b'exshell: HALT 160']),
+                               (b'mv.mx -qo /armcli/done /armcli/dst/ after=01/01/99,00:00',
+                                [b'"done"  (defErrors 160)', b'exshell: HALT 160']),
+                               (b'rm /armcli/dst/done', []), (b'rm /armcli/dst', []),
+                               (b'mkdir /armcli/sub', []),
+                               (b'mv.mx -q /armcli/done /armcli/sub/', [b'/armcli/sub/done']),
+                               (b'mv.mx -qd /armcli/sub /armcli/moved', [b'/armcli/moved']),
+                               (b'mv.mx -q /armcli/moved/done /armcli/out', [b'/armcli/out']),
+                               (b'rm /armcli/moved', []),
                                (b'cat < /armcli/out', [b'sample']),
+                               (b'ln -q /armcli/out /armcli/link', [b'/armcli/link']),
+                               (b'echo changed > /armcli/link', []),
+                               (b'cat /armcli/out', [b'changed']),
+                               (b'rm.mx -q /armcli/link', [b'/armcli/link']),
+                               (b'cat /armcli/out', [b'changed']),
+                               (b'find /armcli/o* -q cmd="echo [%s]"', [b'[/armcli/out]']),
+                               (b'txc /armcli/out /armcli/kr -Fp', []),
+                               (b'txc /armcli/kr /armcli/pc -Tp', []),
+                               (b'cat /armcli/pc', [b'changed']),
+                               (b'txc /armcli/in /armcli/pc -Fp',
+                                [b'"/armcli/pc":  (defErrors 141)', b'exshell: HALT 1']),
+                               (b'cat /armcli/pc', [b'changed']),
+                               (b'unpkr /armcli/out /armcli/broken',
+                                [b'', b'"/armcli/out"  (defErrors 163) "/armcli/broken"']),
+                               # A short payload must leave the name available for retry.
+                               (b'unpkr /armcli.cut /armcli.data',
+                                [b'This is disk 2 [3]. It has 4098 bytes of pkr data',
+                                 b'', b'"/armcli.cut"  (defErrors 163) "/armcli.data"']),
+                               (b'unpkr /armcli.pkr /armcli.data',
+                                [b'This is disk 2 [3]. It has 4098 bytes of pkr data']),
+                               (b'txc /armcli.data /armcli.text -Fp', []),
+                               (b'txc /armcli.text /armcli.dos -Tp', []),
+                               (b'txc /armcli.data /armcli.dos2 -Tp', []),
+                               (b'rm /armcli/kr', []), (b'rm /armcli/pc', []),
                                (b'rm /armcli/out', []), (b'rm /armcli/in', []), (b'rm /armcli', [])):
             vm.stdin.write(line+b'\r')
             lines = receive(vm, ROOT_PROMPT).splitlines()
             if lines != [line, *expected, ROOT_PROMPT]:
                 raise AssertionError(f'Filesystem command failed: {lines!r}')
+        def verify_line(line, expected=b''):
+            vm.stdin.write(line+b'\r')
+            output = receive(vm, ROOT_PROMPT)
+            if sorted(output.splitlines()[1:-1]) != sorted(expected.splitlines()):
+                raise AssertionError(output)
+
+        verify_line(b'mkdir x y y/p y/pa y/pb')
+        verify_line(b'echo one >x/a')
+        verify_line(b'echo two >x/b')
+        # A final A in a cursor sequence must never confirm all links.
+        vm.stdin.write(b'ln x/* y/p/\r')
+        for _ in range(2):
+            prompt = receive(vm, b'?')
+            if ROOT_PROMPT in prompt:
+                raise AssertionError(f'ln stopped before confirmation: {prompt!r}')
+            vm.stdin.write(b'\x1b[A\x1bOA\x9bA\x1b[1;2A\x1b[[A\x9b[An')
+        receive(vm, ROOT_PROMPT)
+        verify_line(b'ls y/p', b'y/p/\n')
+        verify_line(b'cat x/a', b'one\n')
+        verify_line(b'cat x/b', b'two\n')
+        vm.stdin.write(b'rm.mx x/*\r')
+        for answer in (b'A', b'n', b'n'):
+            receive(vm, b'?')
+            vm.stdin.write(answer)
+        receive(vm, ROOT_PROMPT)
+        verify_line(b'cat x/a', b'one\n')
+        verify_line(b'cat x/b', b'two\n')
+        verify_line(b'ln -q x/* y/p$./$.', b'y/pa/a\ny/pb/b\n')
+        verify_line(b'cat y/pa/a', b'one\n')
+        verify_line(b'cat y/pb/b', b'two\n')
+        # A second open must not replace the first stream used by diff.
+        vm.stdin.write(b'diff /armcli.data /armcli.text\r')
+        output = receive(vm, ROOT_PROMPT)
+        if b'2 differences' not in output.splitlines() or b'00FF8:' not in output or b'01000:' not in output:
+            raise AssertionError(f'Incorrect two-file comparison: {output[-512:]!r}')
         vm.stdin.write(b'ls\r')
         names = receive(vm, ROOT_PROMPT).splitlines()
         if b'bin/' not in names or b'sdtest' in names:
             raise AssertionError('Expected the original directory after deletion')
         vm.stdin.write(b'exit\r')
         receive(vm, b'Excelsior stopped\r\n')
+    with card.open('rb') as image:
+        image.seek(XD_LBA * SECTOR)
+        volume = Volume(image.read(size))
+    # Compare persisted bytes. Terminal output normalizes line endings.
+    files = {name: i for name, i, _ in volume.read_dir(volume.inode(0))}
+    for name, tail in [('data', b'\r\nb'), ('text', b'\x1eb'), ('dos', b'\r\nb'), ('dos2', b'\r\r\nb')]:
+        assert volume.read_file(volume.inode(files['armcli.'+name])) == b'a'*4095 + tail, name
 
 
 def check_invalid(kernel, card):

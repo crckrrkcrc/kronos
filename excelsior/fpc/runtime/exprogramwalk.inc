@@ -31,20 +31,64 @@ begin
   end;
 end;
 
-procedure TTaskImports.RunTemplate(const Expanded: string);
+procedure RunTemplate(Task: TExTask; const CurrentPath,Expanded: string);
 var Template: string;
     Tokens: TStringArray;
     Redir: TRedirect;
-    I: Integer;
+    I,Budget: Integer;
+
+  { A forged USR request may supply a tiny Expanded and a template with
+    thousands of substitutions. Bound the expansion before allocating it. }
+  function MatchesExpansion: Boolean;
+  var T,P,N: Integer;
+  begin
+    T := 1;
+    P := 1;
+    while T<=Length(Template) do begin
+      if (Template[T]='%') and (T<Length(Template)) and (Template[T+1]='s') then begin
+        N := Length(CurrentPath);
+        if (N>Length(Expanded)-P+1) or
+           ((N>0) and not CompareMem(@Expanded[P],@CurrentPath[1],N)) then Exit(False);
+        Inc(P,N);
+        Inc(T,2)
+      end else begin
+        if (P>Length(Expanded)) or (Expanded[P]<>Template[T]) then Exit(False);
+        Inc(P);
+        Inc(T)
+      end
+    end;
+    Result := P=Length(Expanded)+1
+  end;
+
+  procedure ReserveArgument(const Token: string);
+  var J: Integer;
+  begin
+    J := 1;
+    while J<=Length(Token) do begin
+      if (Token[J]='%') and (J<Length(Token)) and (Token[J+1]='s') then begin
+        Dec(Budget,Length(CurrentPath));
+        Inc(J,2)
+      end else begin
+        Dec(Budget);
+        Inc(J)
+      end;
+      if Budget<0 then raise ECommandError.Create('find: command too long')
+    end
+  end;
+
 begin
   { Parse before substitution so a filename cannot introduce shell syntax. }
-  if not Task.Args.Value('cmd',Template) or
-     (StringReplace(Template,'%s',CurrentPath,[rfReplaceAll])<>Expanded) then
+  if not Task.Args.Value('cmd',Template) or (Pos('%s',Template)=0) or not MatchesExpansion then
     raise ECommandError.Create('find: invalid command expansion');
   Tokens := SplitCommand(Template,Redir);
   if (Length(Tokens)=0) or (Pos('%s',Tokens[0])<>0) or
      (Redir.Input<>'') or (Redir.Output<>'') then
     raise ECommandError.Create('find: expected a fixed command without redirection');
+  { Quotes may join two halves of a placeholder. Check the actual tokens
+    before replacement as well as the original command. }
+  Budget := 128*1024-Length(Tokens[0])-Length(Tokens);
+  if Budget<0 then raise ECommandError.Create('find: command too long');
+  for I := 1 to High(Tokens) do ReserveArgument(Tokens[I]);
   for I := 1 to High(Tokens) do
     Tokens[I] := StringReplace(Tokens[I],'%s',CurrentPath,[rfReplaceAll]);
   Task.RunChild(Tokens[0],System.Copy(Tokens,1,Length(Tokens)-1),Redir);

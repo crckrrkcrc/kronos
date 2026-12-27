@@ -23,7 +23,8 @@ var I,J: LongInt;
     S: PAnsiChar;
     N: LongInt;
 begin
-  if Api.GetEnv(Api.Context,'NAME',S,N) and (N=5) and StartsWith(S,'ls.mx') then Exit(True);
+  if Api.GetEnv(Api.Context,'NAME',S,N) and
+     (((N=5) and StartsWith(S,'ls.mx')) or ((N=9) and StartsWith(S,'oldls.pas'))) then Exit(True);
   { Wildcards, date filters and the additional mx flags use the tree walk. }
   for I := 0 to Api.Argc-1 do
   begin
@@ -104,7 +105,7 @@ begin
     E^.Mode := Ord(Node.Directory);
     E^.Index := I;
   end;
-  if Count>1 then SortEntries(Order,0,Count-1,False,False);
+  if Count>1 then SortEntries(Order,0,Count-1,False,lsSimple);
   N := 0;
   while Path[N] <> #0 do Inc(N);
   Api.Write(C,Path,N);

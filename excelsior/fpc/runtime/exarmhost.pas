@@ -8,11 +8,21 @@ procedure RunArmCommand(Context: TObject; Space: TUserSpace; Entry: Pointer);
 implementation
 uses Classes, SysUtils, ExArmApi, ExLoader, ExFiles, ExFileTypes, ExFsWalk,
      ExUsers, ExCommand, ExStdIO, ExBIO, ExDefErrors, ExKronos, ExArmLs,
-     ExMxListing, ExMxRuntime, ExTime, ExShellLib
-     {$ifdef EX_BARE_GUI}, ExArmGui, ExRpiCAD, ExRpiGraph, ExPed, ExValues,
+     ExMxListing, ExMxRuntime, ExTime, ExShellLib, ExTerminal, ExAccounts, ExArmCopy, ExArmMove, ExProgramImports
+     {$ifdef EX_BARE_GUI}, ExArmFile, ExArmGui, ExRpiCAD, ExRpiGraph, ExPed, ExValues,
      ExScreen, ExBMG, ExFonts, ExPmWM{$endif};
 
 type
+  { A single, task-owned walk and two seekable staging buffers. Medium data
+    and file contents can be larger than the entire user address space. }
+  TCopySession = class
+    Tree: TWalkTree;
+    Active,InDirectory,HasEntry,Writable: Boolean;
+    FileData,DeviceData: TBytes;
+    Device,Output: string;
+    Replacing: Boolean;
+    Written: Integer;
+  end;
   {$ifdef EX_BARE_GUI}
   TGuiSession = class
     Graph: TRpiGraph;
@@ -34,6 +44,7 @@ type
     Pending: UTF8String;
     Reader: TExBIO;
     {$I exarmlsdata.inc}
+    CopyState: TCopySession;
     Detailed: Boolean;
     {$ifdef EX_BARE_GUI}Gui: TGuiSession;{$endif}
   end;
@@ -62,6 +73,9 @@ const
   SysHasFlag = 16;
   SysClock = 17;
   SysExecArgs = 18;
+  SysCopy = 19;
+  {$ifdef EX_BARE_GUI}SysFile = 20;{$endif}
+  SysMove = 21;
 
 procedure InvalidBuffer;
 begin
@@ -375,7 +389,10 @@ begin
 end;
 
 {$I exarmlshost.inc}
-{$ifdef EX_BARE_GUI}{$I exarmopthost.inc}{$endif}
+{$I exarmopthost.inc}
+{$I exarmcopyhost.inc}
+{$I exarmmovehost.inc}
+{$ifdef EX_BARE_GUI}{$I exarmfilehost.inc}{$endif}
 
 procedure ServiceCall(var Call: TInvocation; Service: Cardinal);
 var Msg: string;
@@ -405,7 +422,10 @@ begin
       SysHasFlag: R[0] := Ord(Call.Task.Args.Flag(AnsiChar(Byte(R[1])),AnsiChar(Byte(R[2]))));
       SysClock: R[0] := SysTime(Call.Task.Kernel,tuMilisec);
       SysExecArgs: ExecuteArgs(Call);
-      {$ifdef EX_BARE_GUI}31,32: OptionalCall(Call,Service);{$endif}
+      SysCopy: CopyService(Call);
+      {$ifdef EX_BARE_GUI}SysFile: FileService(Call);{$endif}
+      SysMove: MoveService(Call);
+      31,32: OptionalCall(Call,Service);
       {$ifdef EX_BARE_GUI}SysGui: GuiCall(Call);{$endif}
     else
       raise ECommandError.Create('user fault: unknown CLI service');
@@ -463,11 +483,13 @@ begin
   Pointer(Api.DiskUsage) := Space.Stub(SysDiskUsage);
   Pointer(Api.ClockMs) := Space.Stub(SysClock);
   Pointer(Api.ExecArgs) := Space.Stub(SysExecArgs);
-  {$ifdef EX_BARE_GUI}
   InitOptional(Api,Space);
+  Pointer(Api.CopyOp) := Space.Stub(SysCopy);
+  Pointer(Api.MoveOp) := Space.Stub(SysMove);
+  {$ifdef EX_BARE_GUI}
+  Pointer(Api.FileOp) := Space.Stub(SysFile);
   {$else}
-  Pointer(Api.ArgumentNumber) := nil;
-  Pointer(Api.ArgumentValue) := nil;
+  Pointer(Api.FileOp) := nil;
   {$endif}
   System.Move(Api,Pointer(Result)^,SizeOf(Api));
 end;
@@ -480,6 +502,7 @@ begin
   Call.Space := Space;
   Call.Order := nil;
   Call.Reader := nil;
+  Call.CopyState := nil;
   {$ifdef EX_BARE_GUI}Call.Gui := nil;{$endif}
   try
     InitListing(Call);
@@ -487,12 +510,16 @@ begin
     repeat
       Service := Space.Next;
       if Service=0 then Break;
+      { HALT without an error status is a normal return, including the
+        pending output flush below. }
+      if (Service=SysCopy) and (Space.R[1]=cmStop) and (Space.R[2]=0) then Break;
       ServiceCall(Call,Service);
     until False;
     if Call.Pending <> '' then Call.Task.IO.Write(Call.Pending);
   finally
     {$ifdef EX_BARE_GUI}Call.Gui.Free;{$endif}
     Call.Reader.Free;
+    Call.CopyState.Free;
     FreeListing(Call);
     Call.Order.Free;
   end;

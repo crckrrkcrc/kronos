@@ -5,7 +5,10 @@ begin
   Result := (Name='pwd') or (Name='whoami') or (Name='env') or
             (Name='echo') or (Name='ls') or (Name='ls.mx') or
             (Name='cat') or (Name='rm') or (Name='mkdir') or (Name='cp') or
-            (Name='mv') or (Name='time') or (Name='du') or (Name='cd') or (Name='help')
+            (Name='mv') or (Name='cp.mx') or (Name='mv.mx') or
+            (Name='ln') or (Name='rm.mx') or (Name='find') or (Name='diff') or
+            (Name='ascii') or (Name='txc') or (Name='unpkr') or
+            (Name='time') or (Name='du') or (Name='cd') or (Name='help')
             {$ifdef EX_BARE_GUI}or (Name='desktop') or (Name='ped') or (Name='xonix')
             or ({$I exrequiredoptional.inc}){$endif};
 end;

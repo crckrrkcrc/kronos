@@ -34,6 +34,7 @@ begin
   finally Editor.Free end
 end;
 
+{$ifndef EX_BARE_GUI}
 procedure Statistics(T: TExTask);
 var Name: string; Blocks,FreeBlocks,Files,FreeFiles: Cardinal;
 begin
@@ -48,8 +49,11 @@ begin
   T.IO.WriteLn(Format('Max # of files:  %d, used/free %d/%d',[Files,Files-FreeFiles,FreeFiles]))
 end;
 
+{$endif}
+
 {$I exrpilint.inc}
 
+{$ifndef EX_BARE_GUI}
 { In src/users/eugene/m86o/re.m, Main opens the .obj file and closes it
   immediately. Its disassembly procedures have no caller in this revision. }
 procedure CheckObject(T: TExTask);
@@ -60,6 +64,8 @@ begin
   Check(T.Files.Open(Path,H),Path);
   Check(T.Files.Close(H),Path)
 end;
+
+{$endif}
 
 function ReadData(T: TExTask; const Path: string; MaxSize: Integer=MaxFileBytes): TBytes;
 var H: TExHandle; N: Integer;
@@ -77,6 +83,7 @@ begin
   finally T.Files.Close(H) end
 end;
 
+{$ifndef EX_BARE_GUI}
 { src/users/eugene/i41/rom.m writes complemented words in reverse order
   separated by all-ones fill. Byte opcodes are from sys/cool/visCode.m. }
 procedure MakeROM(T: TExTask);
@@ -120,6 +127,8 @@ begin
   Put((Code+Strings+3)*4+2-Entry);
   Check(T.Files.CreateData(Stem+'.rom',Output,Length(Output)),Stem+'.rom')
 end;
+
+{$endif}
 
 procedure BadData;
 begin
@@ -381,9 +390,11 @@ begin
   Loader.RegisterModule('excal.pas',[],0,nil,nil,@Calculator);
   Loader.RegisterModule('abc_t.pas',[],0,nil,nil,@Dictionary);
   Loader.RegisterModule('abc_old_t.pas',[],0,nil,nil,@Dictionary);
+  {$ifndef EX_BARE_GUI}
   Loader.RegisterModule('re.m86o.pas',[],0,nil,nil,@CheckObject);
   Loader.RegisterModule('stat.pas',[],0,nil,nil,@Statistics);
   Loader.RegisterModule('rom.i41.pas',[],0,nil,nil,@MakeROM);
+  {$endif}
   Loader.RegisterModule('lint.pas',[],0,nil,nil,@ExtractLint)
 end;
 

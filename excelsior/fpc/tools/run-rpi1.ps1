@@ -86,6 +86,7 @@ try {
         $test = Join-Path $PSScriptRoot '..\tests\test_rpi1_gui.py'
         $options = @()
         if ($Bare -and $TestCad) { $options += '--bare-cad' }
+        elseif ($Bare -and $TestWrite) { $options += '--bare-write' }
         elseif (-not $TestGui) { $options += '--' + $checks[0].Substring(4).ToLowerInvariant() }
         if ($TestWrite) { $options += $card }
         & python $test @options $Qemu @vmArgs
