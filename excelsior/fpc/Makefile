@@ -421,12 +421,18 @@ test-hosted: test-boot test-kernel test-loader test-files test-serviceedge test-
 
 # Ultibo emits the board image in the current directory.
 RPI_FPC ?= ppcrossarm
+RPI_TARGET = -Sc -Tultibo -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi-
 RPI_FLAGS ?=
 ifeq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)
 RPI_APP_LINK = -k-Texapps.ld
 endif
 RPI_BOARD ?= RPIA
 RPI_DIR = build/rpi1/$(RPI_BOARD)
+ifneq ($(filter -dEX_BARE_GUI,$(RPI_FLAGS)),)
+ifneq ($(filter -dEX_RPI_UART,$(RPI_FLAGS)),)
+$(error EX_BARE_GUI conflicts with EX_RPI_UART)
+endif
+endif
 ifeq ($(filter -dEX_RPI_UART,$(RPI_FLAGS)),)
 RPI_CAD = -dEX_RPI_CAD -dEX_AOT -dEX_STATIC_UNITS -dEX_HOSTED_APPS -Fi. -Fu. \
           -Fu../../../apps -Fu../../../src/users/leo/game $(addprefix -Fu../../../,$(shell find src -type d)) -Fu../../../tests
@@ -442,7 +448,8 @@ test-rpi1-sd:
 	./build/rpi1/sd-host/testrpirecover
 
 # Host units and ARM units have different ABIs. Only share the generated include.
-RPI_SEED = $(FPC) $(FLAGS) -FUbuild/rpi1/seed -FEbuild/rpi1/seed
+RPI_SEED_DIR = build/rpi1/seed
+RPI_SEED = $(FPC) $(FLAGS) -FU$(RPI_SEED_DIR) -FE$(RPI_SEED_DIR)
 test-rpi1-resources:
 	mkdir -p build/rpi1/seed
 	$(PYTHON) tools/rpi_resources.py build/rpi1/seed
@@ -462,6 +469,36 @@ test-rpi1-apps:
 	$(FPC) $(FLAGS) -FUbuild/rpi1/host -FEbuild/rpi1/host tests/testrpilrk.pas
 	$(PYTHON) tests/testrpilrk.py build/rpi1/host/testrpilrk
 
+.PHONY: rpi1-bare test-rpi1-bare run-rpi1-bare rpi1-bare-sd test-rpi1-bare-sd rpi1-bare-gui
+RPI_BARE_DIR = build/rpi1/QEMURPIA-bare
+RPI_BARE_FLAGS = $(RPI_FLAGS) -dEX_RPI_BARE -dEX_RPI_UART
+RPI_BARE_SD_FLAGS = $(RPI_FLAGS) -dEX_RPI_BARE -dEX_BARE_SD
+
+rpi1-bare-sd:
+	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR)-sd RPI_FLAGS="$(RPI_BARE_SD_FLAGS) -dEX_RPI_UART"
+
+test-rpi1-bare-sd: rpi1-bare-sd
+	$(PYTHON) tests/test_rpi1_bare_sd.py $(RPI_BARE_DIR)-sd/kernel.qimg "$(BOOT_IMAGE)"
+
+rpi1-bare:
+	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR) RPI_FLAGS="$(RPI_BARE_FLAGS)"
+
+test-rpi1-bare:
+	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR)-test RPI_FLAGS="$(RPI_BARE_FLAGS) -dEX_RPI_TEST_CONTEXT -Fu../../../tests -Fu../../../apps"
+	$(PYTHON) tests/test_rpi_sections.py $(RPI_BARE_DIR)-test/excelsior_rpi1.elf
+	$(PYTHON) tests/test_rpi1_bare.py $(RPI_BARE_DIR)-test/kernel.qimg "$(BOOT_IMAGE)"
+
+run-rpi1-bare: rpi1-bare
+	$(PYTHON) tests/test_rpi1_bare.py $(RPI_BARE_DIR)/kernel.qimg "$(BOOT_IMAGE)" --interactive
+
+ifneq ($(filter -dEX_RPI_BARE,$(RPI_FLAGS)),)
+ifneq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)
+$(error EX_RPI_BARE requires application preemption and cannot use EX_RPI_THREAD_CONTEXT)
+endif
+# Compile the local startup unit before -WpQEMURPIA adds BootRPi implicitly.
+RPI_BOOT = -Fu. -Fo. -k-T../../../platform/bare/memory.ld
+endif
+
 rpi1:
 	mkdir -p $(RPI_DIR)
 ifdef RPI_CAD
@@ -471,10 +508,13 @@ endif
 ifdef RPI_APP_LINK
 	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) $(if $(RPI_CAD),--cad)
 endif
-	cd $(RPI_DIR) && $(RPI_FPC) -B -Sc -Tultibo -Parm -CpARMV6 -CfVFPV2 -CaEABIHF -CIARM -XParm-none-eabi- -Wp$(RPI_BOARD) $(RPI_APP_LINK) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CAD) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
+ifdef RPI_BOOT
+	cd $(RPI_DIR) && $(RPI_FPC) -B $(RPI_TARGET) $(RPI_FLAGS) -FU. -FE. ../../../platform/bare/bootrpi.pas
+endif
+	cd $(RPI_DIR) && $(RPI_FPC) -B $(RPI_TARGET) -Wp$(RPI_BOARD) $(RPI_BOOT) $(RPI_APP_LINK) $(if $(filter QEMURPIA,$(RPI_BOARD)),-dEX_QEMU) $(RPI_FLAGS) $(RPI_CAD) $(RPI_CORE) -FU. -FE. ../../../apps/excelsior_rpi1.pas
 
 ifdef RPI_APP_LINK
-	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) --patch $(if $(filter QEMURPIA,$(RPI_BOARD)),kernel.qimg,kernel.img)
+	$(PYTHON) tools/rpi_app_sections.py $(RPI_DIR) --patch $(if $(filter QEMURPIA,$(RPI_BOARD)),kernel.qimg,kernel.img) $(if $(RPI_BOOT),--bare)
 endif
 
 ifeq ($(RPI_BOARD),QEMURPIA)
@@ -490,17 +530,22 @@ endif
 # Custom boot disks keep their exact contents, including on nearly full volumes.
 ifeq ($(BOOT_IMAGE),../xd/xd1.dsk)
 ifdef RPI_CAD
-RPI_SEED_ARGS = --seed-resources build/rpi1/seed/rpi_seed
+RPI_SEED_ARGS = --seed-resources $(RPI_SEED_DIR)/rpi_seed
 endif
 endif
 
-rpi1-gui:
-	$(MAKE) rpi1 RPI_BOARD=QEMURPIA
+rpi1-bare-gui: RPI_SEED_DIR = build/rpi1/seed-bare
+rpi1-bare-gui: RPI_GUI_DIR = $(RPI_BARE_DIR)-gui
+rpi1-bare-gui: RPI_GUI_FLAGS = $(RPI_BARE_SD_FLAGS) -dEX_BARE_GUI
+rpi1-gui: RPI_GUI_DIR = build/rpi1/QEMURPIA
+rpi1-gui: RPI_GUI_FLAGS = $(RPI_FLAGS)
+rpi1-gui rpi1-bare-gui:
+	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_GUI_DIR) RPI_FLAGS="$(RPI_GUI_FLAGS)"
 ifdef RPI_SEED_ARGS
-	mkdir -p build/rpi1/seed
-	$(RPI_SEED) -Fibuild/rpi1/QEMURPIA tools/rpi_seed.pas
+	mkdir -p $(RPI_SEED_DIR)
+	$(RPI_SEED) -Fi$(RPI_GUI_DIR) tools/rpi_seed.pas
 endif
-	$(PYTHON) tests/test_rpi1.py build/rpi1/QEMURPIA/kernel.qimg "$(BOOT_IMAGE)" --prepare-sd build/rpi1/QEMURPIA/sd.img $(RPI_SEED_ARGS)
+	$(PYTHON) tests/test_rpi1.py $(RPI_GUI_DIR)/kernel.qimg "$(BOOT_IMAGE)" --prepare-sd $(RPI_GUI_DIR)/sd.img $(RPI_SEED_ARGS)
 
 test-rpi1-context:
 ifneq ($(filter -dEX_RPI_THREAD_CONTEXT,$(RPI_FLAGS)),)

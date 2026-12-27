@@ -5,19 +5,24 @@ uses SysUtils, ExLoader, ExBIO;
 
 type
   TRpiDrawings = class
+  {$ifndef EX_RPI_BARE}
   private
     procedure SaveDrawing(const Path: UTF8String; const Data: TBytes; Count: Integer);
+  {$endif}
   public
     procedure Prepare(T: TExTask);
     function CreateDrawing(F: TExBIO; const Path: UTF8String): Cardinal;
   end;
 
 implementation
-uses Classes, ExFiles, ExFileTypes, ExDefErrors{$ifdef ultibo}, FileSystem{$endif};
+uses ExDefErrors{$ifndef EX_RPI_BARE}, Classes, ExFiles, ExFileTypes{$ifdef ultibo}, FileSystem{$endif}{$endif};
 
 const
   GuestDir = '/drawings/';
+  {$ifndef EX_RPI_BARE}
   CardDir = 'C:\drawings\';
+
+  {$endif}
 
 function DrawingName(const Name: string): Boolean;
 var Ext: string; C: Char;
@@ -30,11 +35,15 @@ begin
 end;
 
 procedure TRpiDrawings.Prepare(T: TExTask);
-var Entry: TSearchRec; Data: TBytes; Code: Cardinal; H: TExHandle; Name: string;
+var Code: Cardinal;
+    {$ifndef EX_RPI_BARE}
+    Entry: TSearchRec; Data: TBytes; H: TExHandle; Name: string;
+    {$endif}
 begin
   Code:=T.Files.MakeDir('/drawings',False,$FA0);
   if Code in [K_ok,K_duplicate] then Code:=T.Files.ChDir('/drawings');
   if Code<>K_ok then raise Exception.CreateFmt('/drawings: %d',[Code]);
+  {$ifndef EX_RPI_BARE}
   if not DirectoryExists(ExcludeTrailingPathDelimiter(CardDir)) and
      not CreateDir(ExcludeTrailingPathDelimiter(CardDir)) then
     raise Exception.Create('Cannot create '+CardDir);
@@ -58,6 +67,7 @@ begin
       if Code<>K_ok then raise Exception.CreateFmt('%s: %d',[Name,Code]);
     until FindNext(Entry)<>0;
   finally FindClose(Entry) end;
+  {$endif}
 end;
 
 function TRpiDrawings.CreateDrawing(F: TExBIO; const Path: UTF8String): Cardinal;
@@ -69,9 +79,12 @@ begin
   if Copy(Name,1,2)='./' then Delete(Name,1,2);
   if not DrawingName(Name) then Exit(K_bad_name);
   Result:=F.OpenRedirect(GuestDir+LowerCase(Name),'w');
+  {$ifndef EX_RPI_BARE}
   if Result=K_ok then F.OnCommit:=@SaveDrawing;
+  {$endif}
 end;
 
+{$ifndef EX_RPI_BARE}
 procedure TRpiDrawings.SaveDrawing(const Path: UTF8String; const Data: TBytes; Count: Integer);
 var Name,Target,Temp,Backup: string; Replacing: Boolean;
 begin
@@ -106,4 +119,5 @@ begin
     if FileExists(Temp) then DeleteFile(Temp);
   end;
 end;
+{$endif}
 end.

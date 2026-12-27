@@ -1,12 +1,16 @@
 unit TestRpiContext;
 {$mode objfpc}{$H+}
 interface
+{$ifdef EX_RPI_BARE}
+uses osBlockDevice;
+procedure CheckRamXD1(const Disk: IBlockDevice);
+{$endif}
 
 procedure CheckRpiContexts;
 
 implementation
 
-uses SysUtils, Threads, ExContext, ExKronos, osKernel, osLoader, ExRpiTimer, ExKernel, ExRpiLRK, ExPreemptProbe;
+uses SysUtils, {$ifdef EX_RPI_BARE}ExBareTLS, ExTerminal, osFileSystem,{$else}Threads,{$endif} ExContext, ExKronos, osKernel, osLoader, ExRpiTimer, ExKernel, ExRpiLRK, ExPreemptProbe;
 
 threadvar
   Tag: Integer;
@@ -52,12 +56,61 @@ asm
   str r1, [r0, #16]
 end;
 
+{$ifdef EX_RPI_BARE}
+procedure CheckBareStrings(const Slot: string);
+const
+  Upper: UnicodeString = #$0410#$0401;
+  Lower: UnicodeString = #$0430#$0451;
+  Utf8Bytes: array[0..7] of Byte = ($D0,$90,$D0,$B0,$D0,$81,$D1,$91);
+var
+  Manager: TUnicodeStringManager;
+  Decoded: UTF8String;
+  Line: string;
+  CP: TStandardCodePageEnum;
+begin
+  GetUnicodeStringManager(Manager);
+  with Manager do begin
+    for CP := Low(CP) to High(CP) do
+      Require(GetStandardCodePageProc(CP)=1252,'standard code page');
+    Require((CompareUnicodeStringProc(Upper,Lower,[coIgnoreCase])=0) and
+      (CompareUnicodeStringProc(Upper,Lower,[])<>0) and
+      (CompareUnicodeStringProc(#$0401,#$0451,[])<>0),'Cyrillic case');
+    Require((CompareUnicodeStringProc('','',[])=0) and
+      (CompareUnicodeStringProc('','a',[])<0) and
+      (CompareUnicodeStringProc('a','ab',[])<0) and
+      (CompareUnicodeStringProc('a'#0'b','a'#0'c',[])<0),'Unicode lengths');
+    Require((StrCompAnsiStringProc('a'#0'b','a'#0'c')=0) and
+      (StrLCompAnsiStringProc('a'#0'b','a'#0'c',3)=0) and
+      (StrLCompAnsiStringProc('ab','ac',0)=0) and
+      (StrLCompAnsiStringProc('ab','ac',1)=0) and
+      (StrLCompAnsiStringProc('ab','ac',2)<0),'ANSI limits');
+  end;
+  Decoded := DecodeKOI8(TBytes.Create($E1,$C1,$B3,$A3),0,4);
+  Require((Length(Decoded)=SizeOf(Utf8Bytes)) and
+    CompareMem(@Decoded[1],@Utf8Bytes,SizeOf(Utf8Bytes)),'KOI8-R bytes');
+  Require((TextRec(Input).Mode=fmInput) and (TextRec(Output).Mode=fmOutput) and
+    (TextRec(ErrOutput).Mode=fmOutput) and (TextRec(StdOut).Mode=fmOutput) and
+    (TextRec(StdErr).Mode=fmOutput),'standard streams');
+  Write(Output,'RTL '); Flush(Output);
+  Write(ErrOutput,Slot); Flush(ErrOutput);
+  Write(StdOut,' input'); Flush(StdOut);
+  WriteLn(StdErr,' requested'); Flush(StdErr);
+  ReadLn(Input,Line);
+  Require(Line=Slot,'RTL input');
+end;
+{$endif}
+
 procedure TProbe.Child;
 var
   Expected, Actual: TVfpState;
   Local: string;
 begin
   Require((Tag=0) and (ThreadGetCurrent=Owner),'child entry');
+  {$ifdef EX_RPI_BARE}
+  Require((CurrentTLS<>nil) and (GetCurrentThreadID=PtrUInt(CurrentTLS)) and
+    (ThreadID=GetCurrentThreadID),'process TLS slot');
+  CheckBareStrings('child');
+  {$endif}
   try
     Outer.YieldToHost;
     raise Exception.Create('foreign yield accepted');
@@ -259,9 +312,19 @@ procedure TTickProbe.Worker;
 var
   Id, I, Round: Integer;
   Expected, Actual: TVfpState;
+  {$ifdef EX_RPI_BARE}
+  Block: PByte;
+  {$endif}
 begin
   Id := Ord(K.active=B);
   Tag := 100+Id;
+  {$ifdef EX_RPI_BARE}
+  if Mode=OpenWindow then begin
+    Block := GetMem(257);
+    Require(Block<>nil,'worker allocation');
+    FillChar(Block^,257,Tag);
+  end;
+  {$endif}
   if (Mode=NegativePriority) and (Id=0) then K.set_prio(A,-1);
   Expected.First := 101+Id;
   Expected.Last := 201+Id;
@@ -276,6 +339,13 @@ begin
     SaveState(Actual);
   Valid[Id] := (Tag=100+Id) and (Actual.First=Expected.First) and
     (Actual.Last=Expected.Last) and (Actual.Control=Expected.Control);
+  {$ifdef EX_RPI_BARE}
+  if Mode=OpenWindow then begin
+    for I := 0 to 256 do
+      if Block[I]<>100+Id then Valid[Id] := False;
+    FreeMem(Block);
+  end;
+  {$endif}
   if (Id=0) and (Mode<>OpenWindow) then Valid[0] := Valid[0] and (Progress[1]=0);
 end;
 
@@ -605,10 +675,161 @@ begin
   WriteLn('ARM preemption OK');
 end;
 
+{$ifdef EX_RPI_BARE}
+procedure CheckHeapFragmentation;
+const
+  Count = 20000;
+var
+  Blocks: array of PByte;
+  I, J, Size: Integer;
+  Before, After: TFPCHeapStatus;
+begin
+  Before := GetFPCHeapStatus;
+  SetLength(Blocks,Count);
+  for I := 0 to Count-1 do begin
+    Blocks[I] := GetMem(8);
+    Require(Blocks[I]<>nil,'small heap block');
+    FillChar(Blocks[I]^,8,Byte(I));
+  end;
+  for I := 0 to Count div 2-1 do FreeMem(Blocks[2*I]);
+  for I := 0 to Count div 2-1 do begin
+    Blocks[2*I] := GetMem(16);
+    Require(Blocks[2*I]<>nil,'fragmented heap allocation');
+    FillChar(Blocks[2*I]^,16,Byte(2*I));
+  end;
+  for I := 0 to Count-1 do begin
+    if Odd(I) then Size := 8 else Size := 16;
+    for J := 0 to Size-1 do
+      Require(Blocks[I][J]=Byte(I),'fragmented heap data');
+    FreeMem(Blocks[I]);
+  end;
+  SetLength(Blocks,0);
+  After := GetFPCHeapStatus;
+  Require((Before.CurrHeapUsed=After.CurrHeapUsed) and
+    (Before.CurrHeapFree=After.CurrHeapFree),'fragmented heap accounting');
+end;
+
+procedure CheckBareHeap;
+const
+  BoundarySizes: array[0..2] of PtrUInt = (240,248,256);
+var
+  Before, After: TFPCHeapStatus;
+  P, Guard, Left, Middle, Right: Pointer;
+  Size, Depth: PtrUInt;
+  I: Integer;
+begin
+  Depth := CriticalDepth;
+  Before := GetFPCHeapStatus;
+  Require(Before.CurrHeapSize=Before.CurrHeapUsed+Before.CurrHeapFree,'heap totals');
+  FreeMem(nil);
+  P := GetMem(0);
+  Require((P<>nil) and (MemSize(P)>0) and (PtrUInt(P) mod 8=0),'minimum heap block');
+  FreeMem(P);
+  P := AllocMem(27);
+  Require((P<>nil) and (PtrUInt(P) mod 8=0) and (MemSize(P)>=27),'aligned allocation');
+  for I := 0 to 26 do Require(PByte(P)[I]=0,'AllocMem clearing');
+  FillChar(P^,27,$A5);
+  Guard := GetMem(17);
+  Require((Guard<>nil) and (PtrUInt(Guard) mod 8=0),'heap guard block');
+  Require(ReAllocMem(P,8193)<>nil,'heap growth');
+  for I := 0 to 26 do Require(PByte(P)[I]=$A5,'heap growth data');
+  Require(ReAllocMem(P,13)<>nil,'heap shrink');
+  Left := P;
+  Require(GetMem(High(PtrUInt))=nil,'heap size overflow');
+  Require(GetMem(Before.CurrHeapSize)=nil,'heap exhaustion');
+  Require(ReAllocMem(P,High(PtrUInt))=nil,'reallocation overflow');
+  Require(P=Left,'heap pointer after overflow');
+  Require(ReAllocMem(P,Before.CurrHeapSize)=nil,'reallocation exhaustion');
+  Require(P=Left,'heap pointer after exhaustion');
+  for I := 0 to 12 do Require(PByte(P)[I]=$A5,'heap shrink and failed growth data');
+  ReAllocMem(P,0);
+  Require(P=nil,'zero size reallocation');
+  FreeMem(Guard,17);
+  CheckHeapFragmentation;
+  Left := GetMem(240);
+  Middle := GetMem(248);
+  Right := GetMem(256);
+  Require((Left<>nil) and (Middle<>nil) and (Right<>nil),'heap boundary guards');
+  FreeMem(Middle);
+  P := GetMem(248);
+  Require(P=Middle,'heap span 256 reuse');
+  Guard := GetMem(248);
+  Require((Guard<>nil) and (Guard<>P),'heap span 256 fallback');
+  FreeMem(Guard);
+  FreeMem(P);
+  FreeMem(Right);
+  FreeMem(Left);
+  for Size in BoundarySizes do begin
+    P := GetMem(Size);
+    Require((P<>nil) and (MemSize(P)>=Size),'heap size class boundary');
+    FillChar(P^,Size,$A5);
+    FreeMem(P);
+  end;
+
+  { Three quarters leave less than one block free after header costs.
+    A larger request then needs two adjacent blocks to be merged. }
+  Size := Before.CurrHeapFree div 4;
+  Left := GetMem(Size);
+  Middle := GetMem(Size);
+  Right := GetMem(Size);
+  Require((Left<>nil) and (Middle<>nil) and (Right<>nil),'heap split');
+  FreeMem(Middle);
+  P := GetMem(Size);
+  Require(P=Middle,'heap reuse');
+  FreeMem(Left);
+  FreeMem(P);
+  P := GetMem(Size+Size div 2);
+  Require(P<>nil,'heap coalescing');
+  FreeMem(P);
+  FreeMem(Right);
+  After := GetFPCHeapStatus;
+  Require((Before.CurrHeapSize=After.CurrHeapSize) and
+    (Before.CurrHeapUsed=After.CurrHeapUsed) and
+    (Before.CurrHeapFree=After.CurrHeapFree),'heap accounting after release');
+  Require(CriticalDepth=Depth,'heap critical depth');
+end;
+
+procedure CheckBareRTL;
+var
+  Event: PEventState;
+  Section: TRTLCriticalSection;
+  Depth: SizeUInt;
+begin
+  Require((CurrentTLS<>nil) and (ThreadID=GetCurrentThreadID),'kernel TLS slot');
+  CheckBareStrings('kernel');
+  Depth := CriticalDepth;
+  InitCriticalSection(Section);
+  try
+    EnterCriticalSection(Section);
+    try
+      Require(CriticalDepth=Depth+1,'RTL critical section');
+      CheckBareHeap;
+    finally
+      LeaveCriticalSection(Section);
+    end;
+  finally
+    DoneCriticalSection(Section);
+  end;
+  Require(CriticalDepth=Depth,'RTL critical section release');
+  Event := BasicEventCreate(nil,False,False,'');
+  try
+    Require(BasicEventWaitFor(0,Event)=1,'unset RTL event');
+    BasicEventSetEvent(Event);
+    Require(BasicEventWaitFor(0,Event)=0,'signalled RTL event');
+    Require(BasicEventWaitFor(0,Event)=1,'auto-reset RTL event');
+  finally
+    BasicEventDestroy(Event);
+  end;
+end;
+{$endif}
+
 procedure CheckRpiContexts;
 var
   Probe: TProbe;
 begin
+  {$ifdef EX_RPI_BARE}
+  CheckBareRTL;
+  {$endif}
   with TTickProbe.Create do
   try
     Run(OpenWindow);
@@ -616,6 +837,9 @@ begin
     Free;
   end;
   WriteLn('ARM application preemption OK');
+  {$ifdef EX_RPI_BARE}
+  WriteLn('ARM heap OK');
+  {$endif}
   Flush(Output);
   Probe := TProbe.Create;
   try
@@ -628,4 +852,85 @@ begin
   Flush(Output);
 end;
 
+{$ifdef EX_RPI_BARE}
+type
+  TUartProbe = class(TInterfacedObject,IExWork)
+    Passed: Boolean;
+    Failure: string;
+    procedure Execute(K: TExKernel);
+  end;
+
+procedure TUartProbe.Execute(K: TExKernel);
+var Attempt, N: Integer;
+    Ch: Byte;
+begin
+  Require(K.WaitIODel(StdInputHandle,ioReadable,1)=WaitTimeout,'idle UART timeout');
+  WriteLn('PL011 input requested');
+  Flush(Output);
+  for Attempt := 1 to 200 do begin
+    if K.WaitIODel(StdInputHandle,ioReadable,1)=WaitOK then begin
+      TryHostRead(StdInputHandle,Ch,1,N);
+      if N<>1 then Failure := 'PL011 WaitOK without byte'
+      else if Ch<>Ord('z') then Failure := 'PL011 WaitOK byte '+IntToStr(Ch)
+      else Passed := True;
+      Exit;
+    end;
+    { A pending byte must not be consumed by the next immediate poll. }
+    if TerminalReady(False) then begin
+      Failure := 'PL011 ready after timeout';
+      Exit;
+    end;
+  end;
+  Failure := 'PL011 wait attempts exhausted';
+end;
+
+procedure CheckUartDeadline;
+var K: TExKernel;
+    Probe: TUartProbe;
+    Work: IExWork;
+begin
+  K := TExKernel.Create(clockHost);
+  try
+    Probe := TUartProbe.Create;
+    Work := Probe;
+    K.StartThread(Work,nil,4096);
+    K.Run;
+    Require(Probe.Passed,'PL011 one-tick wait '+Probe.Failure);
+    WriteLn('PL011 deadline OK');
+  finally
+    K.Free;
+  end;
+end;
+
+procedure CheckRamXD1(const Disk: IBlockDevice);
+var Page: TBytes;
+  procedure Reject(Offset: Int64; Count: Integer);
+  begin
+    try
+      Disk.ReadAt(Offset,Page[0],Count);
+    except
+      on EBlockDevice do Exit;
+    end;
+    raise Exception.Create('Invalid XD1 RAM range accepted');
+  end;
+begin
+  SetLength(Page,PageBytes);
+  Disk.ReadAt(Disk.Size-512,Page[0],512);
+  Reject(Disk.Size,1);
+  Reject(Disk.Size-1,2);
+  Reject(High(Int64),1);
+  Reject(-1,1);
+  Reject(PageBytes-1,2);
+  try
+    Disk.Reserve(0,Page);
+  except
+    on EBlockDevice do begin
+      if Disk.Size>512 then CheckUartDeadline;
+      WriteLn('XD1 RAM bounds OK');
+      Exit;
+    end;
+  end;
+  raise Exception.Create('Writable XD1 RAM');
+end;
+{$endif}
 end.

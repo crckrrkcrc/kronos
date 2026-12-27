@@ -24,8 +24,13 @@ function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: In
 
 implementation
 uses {$ifdef ultibo}GlobalConst,
-       {$ifdef EX_RPI_UART}{$ifdef EX_QEMU}UART, Threads,{$endif}Serial,{$else}GlobalTypes, Console, Keyboard, ExRpiMouse,
-         Math, Font, ExFonts, ExValues,{$endif}
+       {$ifdef EX_RPI_UART}
+         {$ifdef EX_RPI_BARE}BCM2835,{$else}{$ifdef EX_QEMU}UART, Threads,{$endif}Serial,{$endif}
+       {$else}
+         {$ifdef EX_BARE_GUI}ExBareDisplay, ExBareUSB, ExRpiTimer, Math,
+         {$else}GlobalTypes, Console, Keyboard, ExRpiMouse,
+           Math, Font, ExFonts, ExValues,{$endif}
+       {$endif}
      {$else}BaseUnix,{$endif} ExDefErrors;
 
 { ANSI CSI/SS3 sequence following ESC. Codes from Keyboard.d. }
@@ -64,7 +69,11 @@ begin
 end;
 
 {$ifdef EX_RPI_UART}
+{$ifdef EX_RPI_BARE}
+{$I expl011.inc}
+{$else}
 {$I exuart.inc}
+{$endif}
 {$else}
 {$I exdisplay.inc}
 {$endif}
