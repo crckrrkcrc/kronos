@@ -1,0 +1,60 @@
+"""Build the freestanding ARM GUI programs for the standalone Pi image."""
+
+from pathlib import Path
+import re
+import subprocess
+
+from rpi_arm import CLI, compiler_flags, pack
+
+
+GUI = ('desktop', 'ped', 'xonix')
+# Commands that used to enter through ExOptionalApps. Build the two
+# translations of the same original program from a single Pascal unit.
+OPTIONAL = {
+    'hello.pas': 'hello', 'hel.pas': 'hel', 'strtest.pas': 'strtest',
+    'pc_t9p5d7.pas': 't9p5d7', 'm2_t9p5d7.pas': 't9p5d7',
+    'plotter.pas': 'plotter', 'plotter_leo.pas': 'plotter_leo',
+    'heap_tst.pas': 'heaptst', 'apps.pas': 'apps',
+}
+COMMANDS = (*GUI, *OPTIONAL)
+
+
+def resources(work):
+    from rpi_cad import launchers
+    from hosted_apps import RUN, ROOT
+    launchers(work, bare=True)
+    # Use the same reviewed registry, including aliases, as the static launcher.
+    # The character table is the byte string in hel.m, including 8-bit DCS.
+    path = next(path for path, name in RUN.items() if name == 'hel')
+    source = (ROOT.parent/path).read_text(encoding='utf-8')
+    data = bytes(int(n,8) for n in re.findall(r'([0-7]+)c',source.split('{',1)[1].split('}',1)[0]))
+    if not data or 0 in data:
+        raise ValueError('Unexpected hel soft character table')
+    (work/'usrhel.inc').write_text(
+        'const Font: array[0..'+str(len(data)-1)+'] of Byte = (\n'
+        + ',\n'.join('  '+','.join(map(str,data[i:i+24])) for i in range(0,len(data),24))+');\n')
+
+
+def build_gui(work, compiler, rtl):
+    resources(work)
+    flags = compiler_flags(rtl, work) + ['-dEX_BARE_GUI', '-Fusrc/users/leo/game', f'-Fi{work}']
+    for name in (*GUI, *sorted(set(OPTIONAL.values()))):
+        source = Path('apps/armgui') / ('usr'+name.removesuffix('_leo')+'.pas')
+        defines = ['-dLEO_PLOT'] if name == 'plotter_leo' else []
+        subprocess.run([compiler, *flags, *defines, source], check=True)
+        elf = work / (name+'.elf')
+        objects = [work / (source.stem+'.o')]
+        if name in GUI:
+            objects.append(work / 'exarmgui.o')
+        if name == 'xonix':
+            objects += [work / 'xonix.o', work / 'exusermath.o']
+        subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
+                        '-T', 'platform/bare/app.ld', '-e', 'ArmMain', '-o', elf, *objects],
+                       check=True)
+        image = pack(elf, CLI, b'')
+        if name in GUI:
+            (work / (name+'.arm')).write_bytes(image)
+        else:
+            for command, unit in OPTIONAL.items():
+                if unit == name:
+                    (work / (command+'.arm')).write_bytes(image)

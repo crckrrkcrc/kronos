@@ -20,9 +20,256 @@
     ArmSlot := Slot;
   end;
 
-  procedure RunArmRoot(var Counter: Integer; const API: TDirectContext);
-  type TRunArm = procedure(var Counter: Integer; const API: TDirectContext);
+  procedure RunArmRoot(var Counter: Integer; const API: TDirectContext; LibraryEntry: Pointer=nil);
+  type PArmDirect = ^TArmDirect;
+       TPair = packed record case Boolean of
+         False: (Wide: Int64);
+         True: (Lo,Hi: Cardinal);
+       end;
+  var Space: TUserSpace;
+      Entry: Pointer;
+      User: PArmDirect;
+      Resume: PLongInt;
+      Operation: TArmOperation;
+      Number: Cardinal;
+      A,B,C,K,Index,Left,Right: Integer;
+      V: TPair;
+
+    function Import(Ordinal: Integer): Integer;
+    begin
+      { Resolve against the currently executing module, including callbacks. }
+      Result := API.Target(Ordinal);
+      if (Result<0) or (Result>=Length(Modules)) then Trap('ARM import bounds');
+    end;
+
+    procedure CheckProc(Slot,ProcNo: Integer);
+    begin
+      if (Slot<0) or (Slot>=Length(Modules)) or (ProcNo<0) or
+         (ProcNo>255) or ((Globals[Slot]<>0) and (ProcNo>=Modules[Slot].Procs)) then
+        Trap('ARM procedure bounds');
+    end;
+
+    procedure CheckIndirect;
+    var T,Slot,N: Integer;
+    begin
+      { IndirectCall uses Take on the MX process stack. The expression
+        stack contains only call arguments at this point. }
+      if S<=Floor then Trap('process stack underflow');
+      T := Mem[S-1];
+      if (T=SourceReader) or (T=StreamWriter) then Exit;
+      Slot := ProcedureModule(T);
+      CheckProc(Slot,Cardinal(T) shr 24);
+      { A library may call back into a prepared importer. Native services
+        without globals still require an explicit import by the caller. }
+      if (Slot=Current) or ((Slot<LegacyBase) and (Globals[Slot]<>0)) then Exit;
+      for N := 1 to Length(M.Imports) do
+        if Slot=Import(N) then Exit;
+      Trap('ARM procedure import');
+    end;
+
+    function OutputWord(Address: Cardinal): PLongInt;
+    begin
+      if (Address and 3<>0) or (Address<Space.DataBase) or
+         (Address>Space.DataBase+UserSectionSize-SizeOf(Integer)) then
+        Trap('ARM output bounds');
+      Result := PLongInt(Address);
+    end;
+
+    procedure CheckSpan(Address,Count: Integer);
+    begin
+      { Check the contiguous host range after translating video aliases.
+        Translating only the last word could hide an oversized interval. }
+      Index := TranslateAddress(Address,False);
+      if (Count<0) or (Count>Length(Mem)-Index) then Trap('ARM copy bounds');
+    end;
+
+    procedure SavePC;
+    begin
+      if Resume^<0 then Trap('ARM continuation');
+      Counter := Resume^;
+    end;
+
   begin
-    if (ArmImage=nil) or (Current<>ArmSlot) then Trap('unloaded ARM module');
-    TRunArm(ArmImage.Entry)(Counter,API);
+    if ArmImage=nil then Trap('unloaded ARM module');
+    if LibraryEntry=nil then begin
+      if Current<>ArmSlot then Trap('invalid ARM root');
+      Entry := ArmImage.Entry;
+    end else Entry := LibraryEntry;
+    Space := ArmImage.Space;
+    Resume := PLongInt(Space.DataBase);
+    Resume^ := Counter;
+    User := PArmDirect(Space.DataBase+SizeOf(LongInt));
+    User^.Frame := L;
+    User^.MX := PLongInt(Space.MXBase);
+    User^.Limit := Space.MXWords;
+    if User^.Limit>$1F0000 then User^.Limit := $1F0000;
+    User^.VideoPoll := PedVideo+$20;
+    User^.GlobalBase := G;
+    User^.GlobalLimit := M.Globals-Length(M.Imports)-1;
+    User^.PoolBase := Pools[Current];
+    for Operation := Low(TArmOperation) to High(TArmOperation) do
+      User^.Stubs[Operation] := Space.Stub(Ord(Operation)+1);
+    Space.Start(Entry,PtrUInt(Resume),PtrUInt(User));
+    repeat
+      Number := Space.Next;
+      { A generated branch can set PC and leave Run without calling Enter
+        or Invoke. Next accepts service zero only from the return stub.
+        The next dispatcher entry checks the continuation in its case. }
+      if Number=0 then begin SavePC; Exit end;
+      if Number>Ord(High(TArmOperation))+1 then Trap('invalid AOT service');
+      Operation := TArmOperation(Number-1);
+      V.Lo := Space.R[0];
+      V.Hi := Space.R[1];
+      A := Integer(V.Lo);
+      B := Integer(V.Hi);
+      C := Integer(Space.R[2]);
+      case Operation of
+        aoReadWord: Space.R[0] := Cardinal(Mem[API.Check(V.Wide)]);
+        aoWriteWord: Mem[API.Check(V.Wide)] := C;
+        aoReadByte: Space.R[0] := API.Bytes[API.ByteIndex(A,B)];
+        aoWriteByte: API.Bytes[API.ByteIndex(A,B)] := Byte(C);
+        aoAddWord: begin
+          Index := API.Check(A);
+          Mem[Index] := Integer(Int64(Mem[Index])+B)
+        end;
+        aoCheck: Space.R[0] := API.Check(V.Wide);
+        aoGlobal: begin
+          if A<0 then Trap('global bounds');
+          Space.R[0] := API.Global(A)
+        end;
+        aoReserve: Space.R[0] := API.Reserve(A);
+        aoExternalAddress: Space.R[0] := API.ExternalAddress(Import(A),B);
+        aoExternalWord: Space.R[0] := Cardinal(API.ExternalWord(Import(A),B));
+        aoToken: begin
+          if B<0 then Trap('invalid procedure token');
+          Space.R[0] := Cardinal(API.Token(A,B))
+        end;
+        aoPool: Space.R[0] := API.Pool();
+        aoArgument: Space.R[0] := Cardinal(API.Argument());
+        aoTake: Space.R[0] := Cardinal(API.Take());
+        aoResultWord: API.ResultWord(A);
+        aoStore: API.Store(A);
+        aoRelease: API.Release(A);
+        aoRestoreValues: API.RestoreValues(A);
+        aoStep: begin
+          if A<0 then Trap('ARM continuation');
+          API.Step(A)
+        end;
+        aoTrap: case A of
+          0: Trap('invalid continuation');
+          1: Trap('invalid procedure');
+          2: Trap('range');
+          3: Trap('set element');
+          4: Trap('dynamic array range');
+          5: Trap('TRAP 69');
+          6: Trap('TRAP 72');
+          7: Trap('NIL');
+          8: Trap('division by zero');
+          9: Trap('real division by zero');
+          10: Trap('TRAP 65');
+          11: Trap('TRAP 67');
+          12: Trap('TRAP 68');
+          13: Trap('TRAP 70');
+          14: Trap('TRAP 74');
+          15: Trap('TRAP 75');
+          16: Trap('TRAP 79');
+          17: Trap('TRAP 80');
+          18: Trap('TRAP 81');
+          19: Trap('TRAP 94');
+          20: Trap('TRAP 129');
+          21: Trap('TRAP 132');
+          22: Trap('TRAP 142');
+          23: Trap('TRAP 165');
+          24: Trap('TRAP 273');
+        else Trap('invalid AOT diagnostic') end;
+        aoTrapValue: case A of
+          0: Trap('TRAP '+IntToStr(B));
+          1: Trap('HALT '+IntToStr(B));
+          2: Trap('CPU diagnostic stop $'+IntToHex(B,4));
+        else Trap('invalid AOT diagnostic') end;
+        aoReadMask: Space.R[0] := Cardinal(Mask);
+        aoReadProcessBase: Space.R[0] := ProcessBase;
+        aoWriteMask: Mask := A;
+        aoReadPort,aoWritePort: begin
+          { Ports belong to the MX task. These are never MMIO addresses. }
+          if (A<0) or (A>=Length(Ports)) then Trap('ARM port bounds');
+          if Operation=aoReadPort then Space.R[0] := Cardinal(Ports[A])
+          else API.WritePort(A,B)
+        end;
+        aoGraphics: begin
+          if (A<0) or (A>9) then Trap('invalid bitmap operation');
+          API.Graphics(A)
+        end;
+        aoStaticDisk: begin
+          { The guest video window aliases ordinary memory. Validate the
+            actual buffer before the disk service uses its raw word index. }
+          if SP<5 then Trap('ARM disk arguments');
+          if (Stack[SP-5] in [3..5]) and (Stack[SP-4] in [0..7]) then begin
+            Index := Stack[SP-2];
+            if (Index<=0) or (Index>=Length(Mem)) then Trap('ARM disk address');
+            if (Stack[SP-5]<>3) and (Stack[SP-1]>0) and
+               (Stack[SP-1]>(Length(Mem)-Index)*SizeOf(LongInt)) then Trap('ARM disk bounds');
+          end;
+          API.StaticDisk()
+        end;
+        aoTestResetByte: API.TestResetByte();
+        aoResetPorts: API.ResetPorts();
+        aoBoxesIntersect: API.BoxesIntersect();
+        aoBitTransfer,aoBitField: begin
+          if Cardinal(A)>1 then Trap('ARM bit mode');
+          if Operation=aoBitTransfer then API.BitTransfer(A<>0)
+          else API.BitField(A<>0)
+        end;
+        aoCopyWords,aoForwardWords: if C<>0 then begin
+          if Operation=aoForwardWords then begin
+            A := A and $3FFFFFFF;
+            B := B and $3FFFFFFF;
+          end;
+          CheckSpan(A,C);
+          CheckSpan(B,C);
+          if Operation=aoCopyWords then API.CopyWords(A,B,C)
+          else API.ForwardWords(A,B,C)
+        end;
+        aoCompareText: begin
+          OutputWord(Space.R[2]);
+          OutputWord(Space.R[3]);
+          API.CompareText(A,B,Left,Right);
+          PLongInt(Space.R[2])^ := Left;
+          PLongInt(Space.R[3])^ := Right
+        end;
+        aoSaveValues: API.SaveValues();
+        { These calls end the generated block. Return to the trusted
+          dispatcher immediately, before any nested guest callback can
+          reuse the same user stack. Never resume an old ARM frame. }
+        aoInterrupt: begin
+          if A<0 then Trap('ARM interrupt bounds');
+          SavePC;
+          API.Interrupt(A);
+          Exit
+        end;
+        aoTransferProcess: begin SavePC; API.TransferProcess(); Exit end;
+        aoIdle: begin SavePC; API.Idle(); Exit end;
+        aoEnter: begin
+          CheckProc(Current,A);
+          SavePC;
+          API.Enter(A,B);
+          Exit
+        end;
+        aoInvoke: begin
+          K := Import(A);
+          CheckProc(K,B);
+          SavePC;
+          API.Invoke(K,B);
+          Exit
+        end;
+        aoReturnFrame: begin API.ReturnFrame(); Exit end;
+        aoIndirectCall: begin
+          CheckIndirect;
+          SavePC;
+          API.IndirectCall();
+          Exit
+        end;
+        aoFinish: begin Finished := True; Exit end;
+      end;
+    until False;
   end;

@@ -4,16 +4,18 @@ interface
 uses ExLoader;
 
 procedure RegisterPrograms(Loader: TExLoader);
-procedure Cat(T: TExTask);
 {$ifndef EX_RPI_BARE}
+procedure Cat(T: TExTask);
 procedure List(T: TExTask);
 
 {$endif}
 implementation
 uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$ifdef EX_RPI_CAD}ExRpiCAD,ExRpiArchive,ExRpiExtra,ExRpiSK,ExRpiLRK,{$endif}
-  {$ifdef EX_AOT}ExCode,{$endif} ExCopy, ExProgramImports, ExTimeCmd, ExStdIO, ExFileTypes, ExMxCat, ExMxDu, ExMxMkdir, ExMxLs
-  {$ifndef EX_RPI_BARE}, ExFileCommands, ExMxEcho{$endif};
+  {$ifdef EX_AOT}ExCode,{$endif} ExCopy, ExProgramImports, ExStdIO
+  {$ifndef EX_RPI_BARE}, ExTimeCmd, ExFileTypes, ExMxCat, ExMxDu, ExMxMkdir, ExMxLs,
+  ExFileCommands, ExMxEcho{$endif};
 
+{$ifndef EX_RPI_BARE}
 procedure Cat(T: TExTask);
 begin
   if (Length(T.Args.Words) = 0) and (T.IO.Input = nil) and not T.Args.Flag('-','h') then
@@ -21,7 +23,6 @@ begin
   ExMxCat.Run(T);
 end;
 
-{$ifndef EX_RPI_BARE}
 procedure List(T: TExTask);
 var S: string;
     I: Integer;
@@ -68,7 +69,6 @@ begin
   end;
 end;
 
-{$endif}
 procedure Info(T: TExTask);
 var Cmd: string;
     {$ifndef EX_RPI_BARE}S: string;{$endif}
@@ -127,6 +127,8 @@ begin
   end;
 end;
 
+{$endif}
+
 {$ifdef EX_AOT}
 procedure StaticProgram(T: TExTask);
 var Graph: TCodeGraph;
@@ -179,26 +181,24 @@ begin
   Loader.RegisterModule('parity.pas',[],0,nil,nil,@StaticProgram);
   {$endif}
   {$endif}
+{$ifndef EX_RPI_BARE}
   Loader.RegisterModule('time',[],0,nil,nil,@ExTimeCmd.Run);
   Loader.RegisterModule('du',[],0,nil,nil,@ExMxDu.Run);
   Loader.RegisterModule('cat',[],0,nil,nil,@Cat);
   Loader.RegisterModule('ls.mx',[],0,nil,nil,@ExMxLs.Run);
-{$ifndef EX_RPI_BARE}
   Loader.RegisterModule('ls',[],0,nil,nil,@List);
   Loader.RegisterModule('echo',[],0,nil,nil,@Echo);
   Loader.RegisterModule('env',[],0,nil,nil,@Environment);
   Loader.RegisterModule('pwd',[],0,nil,nil,@Info);
-{$endif}
   Loader.RegisterModule('cd',[],0,nil,nil,@Info);
-{$ifndef EX_RPI_BARE}
   Loader.RegisterModule('whoami',[],0,nil,nil,@Info);
-{$endif}
   Loader.RegisterModule('help',[],0,nil,nil,@Info);
   Loader.RegisterModule('mkdir',[],0,nil,nil,@ExMxMkdir.Run);
   Loader.RegisterModule('rm',[],0,nil,nil,@Modify);
-  Loader.RegisterModule('cp.mx',[],0,nil,nil,@ExCopy.Run);
   Loader.RegisterModule('cp',[],0,nil,nil,@Modify);
   Loader.RegisterModule('mv',[],0,nil,nil,@Modify);
+{$endif}
+  Loader.RegisterModule('cp.mx',[],0,nil,nil,@ExCopy.Run);
 end;
 
 end.

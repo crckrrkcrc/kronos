@@ -118,7 +118,46 @@ try {
     Check-Byte $card ($start + 8192) 0x99
     Check-Byte $card $xd 0x42
     Check-Byte $card ($xd + 512) 0x45
-    Write-Output 'RPi 1 SD: fresh copy, locked card, invalid MBR/BPB, FAT16 migration and reuse OK'
+    # Replace the dummy partition in this temporary card with a real XD1.
+    $sourceDisk = Join-Path $PSScriptRoot '..\..\xd\xd1.dsk'
+    $raw = [IO.File]::ReadAllBytes($sourceDisk)
+    Set-CardBytes $card 474 ([BitConverter]::GetBytes([uint32]($raw.Length / 512)))
+    Set-CardBytes $card $xd $raw
+    Set-CardBytes $card ($xd + 48MB - 1) 0x55
+    $occupiedHash = (Get-FileHash $card).Hash
+    try {
+        & $prepare $template $folder -GrowXD -InstallApps $apply | Out-Null
+        throw 'Overwrote SD data after XD1'
+    } catch {
+        if ($_.Exception.Message -notmatch 'Cannot grow XD1') { throw }
+    }
+    if ((Get-FileHash $card).Hash -ne $occupiedHash) { throw 'Changed occupied card' }
+    Set-CardBytes $card ($xd + 48MB - 1) 0
+    Set-CardBytes $card ($xd + 48MB) 0x56
+    $oldHash = (Get-FileHash $card).Hash
+    $install = {
+        param($Source, $Target)
+        if ([IO.FileInfo]::new($Source).Length -ne 48MB) { throw 'Incorrect grown XD1 size' }
+        [IO.File]::Copy($Source, $Target)
+        Set-CardBytes $Target (48MB - 1) 0x33
+    }
+    & $prepare $template $folder -GrowXD -InstallApps $install | Out-Null
+    $saved = @(Get-ChildItem -LiteralPath $folder -Filter 'sd-partitions.img.*.bak')
+    if ($saved.Count -ne 2 -or $oldHash -notin @($saved | ForEach-Object { (Get-FileHash $_.FullName).Hash })) {
+        throw 'No exact backup before growing XD1'
+    }
+    $stream = [IO.File]::OpenRead($card)
+    try {
+        $reader = [IO.BinaryReader]::new($stream)
+        $stream.Position = 474
+        if ($reader.ReadUInt32() -ne 48MB / 512) { throw 'Incorrect MBR after growth' }
+        $stream.Position = $xd + 4096 + 20
+        if ($reader.ReadUInt32() -ne 48MB / 4096) { throw 'Incorrect XD1 block count' }
+    } finally { $stream.Dispose() }
+    Check-Byte $card ($start + 8192) 0x99
+    Check-Byte $card ($xd + 48MB - 1) 0x33
+    Check-Byte $card ($xd + 48MB) 0x56
+    Write-Output 'RPi 1 SD: fresh copy, locked card, invalid MBR/BPB, FAT16 migration, reuse and XD1 growth OK'
 } finally {
     [IO.Directory]::Delete($folder, $true)
 }

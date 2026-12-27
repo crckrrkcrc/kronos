@@ -2,8 +2,8 @@ unit ExBCM2835;
 {$mode objfpc}{$H+}
 interface
 
-{ BCM2835 ARM physical addresses, as seen by QEMU raspi1ap. The boot code
-  runs with the MMU off. Device registers are accessed as 32-bit words. }
+{ BCM2835 ARM physical addresses, as seen by QEMU raspi1ap. The MMU maps
+  peripherals at their physical addresses. Device registers are accessed as 32-bit words. }
 const
   BCM2835_PERIPHERALS_BASE = $20000000;
   BCM2835_SYSTEM_TIMER_REGS_BASE = BCM2835_PERIPHERALS_BASE+$3000;

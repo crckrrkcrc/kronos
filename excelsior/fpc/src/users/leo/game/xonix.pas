@@ -146,7 +146,9 @@ begin
 end;
 
 procedure TGame.MoveLetters;
+{$push}{$J-}
 const Fishes: array[0..4] of TFish = (xxx,ooo,nnn,iii,xxx);
+{$pop}
 var I: Integer;
 begin
   for I := 0 to High(Letters) do begin

@@ -4,12 +4,16 @@ interface
 uses ExLoader, ExCode;
 
 procedure RegisterRpiApps(Loader: TExLoader);
+{$ifdef EX_BARE_GUI}
+procedure CheckForeground(T: TExTask);
+procedure PrepareResources(T: TExTask; const Folder: string; Number: Integer=0);
+{$endif}
 procedure RunGraph(T: TExTask; G: TCodeGraph; const ModuleName: string; Number: Integer);
 
 procedure RunCAD(T: TExTask);
 
 implementation
-uses SysUtils, ExFiles, ExFileTypes, ExUsers, ExStdIO, ExDefErrors, ExFonts, ExValues, ExRpiGraph, ExRpiDrawings, PlayXonix, ExDesktop, ExPed;
+uses SysUtils, ExFiles, ExFileTypes, ExUsers, ExStdIO, ExDefErrors, ExFonts, ExValues, ExRpiGraph, ExRpiDrawings{$ifndef EX_BARE_GUI}, PlayXonix, ExDesktop, ExPed{$endif};
 
 {$I exrpiresources.inc}
 
@@ -19,7 +23,7 @@ begin
   T.IO.WriteLn('Examples ready. Use cd /graph')
 end;
 
-procedure PrepareResources(T: TExTask; const Folder: string; Number: Integer=0);
+procedure PrepareResources(T: TExTask; const Folder: string; Number: Integer{$ifndef EX_BARE_GUI}=0{$endif});
 var Code: Cardinal;
 begin
   InstallResources(T.Files,Folder,Number);
@@ -70,6 +74,7 @@ begin
   finally Host.Free end
 end;
 
+{$ifndef EX_BARE_GUI}
 procedure RunPed(T: TExTask);
 var Model: string;
 begin
@@ -92,12 +97,15 @@ begin
   PlayXonix.StartGame
 end;
 
+{$endif}
 procedure RegisterRpiApps(Loader: TExLoader);
 begin
   Loader.RegisterModule('examples',[],0,nil,nil,@RunExamples);
+  {$ifndef EX_BARE_GUI}
   Loader.RegisterModule('xonix',[],0,nil,nil,@RunXonix);
   Loader.RegisterModule('desktop',[],0,nil,nil,@RunDesktop);
-  Loader.RegisterModule('ped',[],0,nil,nil,@RunPed)
+  Loader.RegisterModule('ped',[],0,nil,nil,@RunPed);
+  {$endif}
 end;
 
 procedure RunCAD(T: TExTask);

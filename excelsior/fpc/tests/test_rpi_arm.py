@@ -10,7 +10,52 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
-from rpi_arm import ABI, AOT, CLI, HEADER, MAGIC, META, arm_roots, checksum, pack, publish, relocations
+from rpi_arm import (ABI, AOT, CLI, HEADER, MAGIC, META, arm_roots, checksum,
+                     pack, publish, relocations, user_source)
+
+
+def check_user_source():
+    interface = 'uses ExCodeTypes, ExDirectApi;\n'
+    source = interface + """D.Words[D.Check(D.Frame^+4)] := D.Words[D.Global(2)];
+Inc(D.Words[D.Check(v3)],4);
+Dec(D.Words[D.Check(v2)],v7);
+D.Bytes[D.ByteIndex(v2,v4)] := D.Bytes[D.ByteIndex(v1,v5)];
+D.Invoke(D.Target(1),5);
+D.Mask^ := v2;
+if D.Mask^ and 2<>0 then Exit;
+D.Words[D.Check(D.ProcessBase^+6)]:=$41;
+v1 := D.Ports[Word(32698)];
+D.Trap('HALT '+IntToStr(D.Argument()));
+D.Trap('TRAP '+IntToStr(v1));
+D.Trap('CPU diagnostic stop $'+IntToHex(D.Words[D.Global(3)],4));
+v2 := Trunc(RealValue(v1));
+v3 := D.Bytes[D.ByteIndex(D.Words[D.Check(D.Frame^+5)],0)];
+D.Finished^ := True;
+"""
+    assert user_source(source) == """uses ExUserDirect;
+D.WriteWord(D.Frame+4,D.ReadWord(D.Global(2)));
+D.AddWord(v3,4);
+D.AddWord(v2,-v7);
+D.WriteByte(v2,v4,D.ReadByte(v1,v5));
+D.Invoke(1,5);
+D.WriteMask(v2);
+if D.ReadMask() and 2<>0 then Exit;
+D.WriteWord(D.ReadProcessBase()+6,$41);
+v1 := D.ReadPort(Word(32698));
+D.TrapValue(1,D.Argument());
+D.TrapValue(0,v1);
+D.TrapValue(2,D.ReadWord(D.Global(3)));
+v2 := TruncBits(v1);
+v3 := D.ReadByte(D.ReadWord(D.Frame+5),0);
+D.Finish();
+"""
+    for unsupported in ('D.Words[D.Words[v1]];', "D.Trap('new diagnostic');",
+                         'D.Ports[0] := 1;', 'D.Ports[Word(0)] := 1;', 'D.Mask^ := v2+3;'):
+        try:
+            user_source(interface+unsupported)
+        except ValueError:
+            continue
+        raise AssertionError(f'Unsupported user operation: {unsupported}')
 
 
 def verify(data, meta=b''):
@@ -92,12 +137,19 @@ def check_publish():
 def check_directory(directory):
     files = {path.stem for path in directory.glob('*.arm')}
     cli = {path.stem for path in (ROOT/'apps/arm').glob('*.pas')}
+    cli.add('ls.mx')
+    assert (directory/'ls.mx.arm').read_bytes() == (directory/'ls.arm').read_bytes()
     assert cli <= files
     for name in cli:
         verify((directory/(name+'.arm')).read_bytes())
     if files != cli:
+        from rpi_arm_gui import COMMANDS
         roots = arm_roots()
-        assert files == cli | {root.command for root in roots.values()}
+        assert len(roots) == 199
+        assert roots[158].command == 'config' and roots[839].command == 'abc.839'
+        assert files == cli | set(COMMANDS) | {root.command for root in roots.values()}
+        for name in COMMANDS:
+            verify((directory/(name+'.arm')).read_bytes())
         for root in roots.values():
             assert META.unpack_from(root.metadata)[0] == root.slot
             verify((directory/(root.command+'.arm')).read_bytes(), root.metadata)
@@ -105,13 +157,21 @@ def check_directory(directory):
         if kernel.exists():
             symbols = subprocess.check_output(['arm-none-eabi-nm', kernel], text=True)
             slots = set(map(int, re.findall(r'\bEXAOT(\d+)_', symbols)))
-            assert slots and not slots.intersection(roots), sorted(slots.intersection(roots))
+            assert not slots.intersection(roots), sorted(slots.intersection(roots))
+            # Native services still have Init, but no generated Run body may
+            # remain in privileged code. Some library wrappers share a body
+            # with a module outside the dispatcher's reachable slot set.
+            assert not re.search(r'\bEXAOT\d+_\w+_\$\$_RUN\d+\$', symbols)
+            users = set(map(int, re.findall(r'\bT USR_EXAOT(\d+)_', symbols)))
+            assert len(users) >= 300 and not users.intersection(roots)
+            assert not users.intersection(slots), sorted(users.intersection(slots))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', nargs='?', type=Path)
     args = parser.parse_args()
+    check_user_source()
     check_publish()
     check_linker()
     check_rejections()

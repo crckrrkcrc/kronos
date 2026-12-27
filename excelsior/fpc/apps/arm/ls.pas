@@ -2,7 +2,7 @@ unit ls;
 {$mode objfpc}{$H+}{$B-}
 interface
 implementation
-uses ExArmApi;
+uses ExArmApi, ExArmLs;
 
 type
   TOptions = set of (optAll, optReverse, optLong, optNames, optDirs, optFiles);
@@ -21,8 +21,10 @@ end;
 function UseMx(const Api: TArmApi): Boolean;
 var I,J: LongInt;
     S: PAnsiChar;
+    N: LongInt;
 begin
-  { Wildcards, date filters and the additional mx flags use ls.mx. }
+  if Api.GetEnv(Api.Context,'NAME',S,N) and (N=5) and StartsWith(S,'ls.mx') then Exit(True);
+  { Wildcards, date filters and the additional mx flags use the tree walk. }
   for I := 0 to Api.Argc-1 do
   begin
     S := Api.Argv[I];
@@ -79,14 +81,30 @@ begin
     Api.Fail(Api.Context,'ls: -D and -F cannot be combined',nil);
 end;
 
+{$I ../../runtime/exarmlsuser.inc}
+
 procedure Show(const Api: TArmApi; Path: PAnsiChar; Options: TOptions);
 var Count,I,Index,N: LongInt;
     Node: TArmNode;
     C: Pointer;
+    Entries: TListArena;
+    Order: PEntryOrder;
+    Room: PtrUInt;
+    E: PListEntry;
 begin
   C := Api.Context;
   Count := Api.OpenDir(C,Path,optAll in Options,optDirs in Options,
                        optFiles in Options,optLong in Options);
+  Room := PtrUInt(@Entries)+SizeOf(Entries);
+  Order := PEntryOrder(@Entries);
+  for I := 0 to Count-1 do
+  begin
+    Api.ReadDir(C,I,False,Node);
+    E := AddEntry(Api,Order,Room,I,Node.SortKey);
+    E^.Mode := Ord(Node.Directory);
+    E^.Index := I;
+  end;
+  if Count>1 then SortEntries(Order,0,Count-1,False,False);
   N := 0;
   while Path[N] <> #0 do Inc(N);
   Api.Write(C,Path,N);
@@ -95,7 +113,7 @@ begin
   for I := 0 to Count-1 do
   begin
     if optReverse in Options then Index := Count-1-I else Index := I;
-    Api.ReadDir(C,Index,optNames in Options,Node);
+    Api.ReadDir(C,Order^[Index]^.Index,optNames in Options,Node);
     if optLong in Options then
     begin
       Api.Write(C,Node.Rights,-1);
@@ -122,7 +140,7 @@ var Options: TOptions;
 begin
   if UseMx(Api) then
   begin
-    Api.ListMx(Api.Context);
+    ListTree(Api);
     Exit;
   end;
   First := Parse(Api,Options);

@@ -16,7 +16,9 @@ function ReadMouse(out DX,DY,Buttons: Integer): Boolean;
 
 implementation
 
-uses ExBCM2835, SysUtils, ExBareTLS;
+uses ExBCM2835, SysUtils, ExBareTLS, ExStdIO, ExHidApi, osLoader, ExArmFormat, ExRpiTimer;
+
+{$I exuserhid.inc}
 
 const
   USBBase = BCM2835_USB_REGS_BASE;
@@ -73,6 +75,8 @@ var
   Bytes: array[0..MaxPacket-1] of Byte absolute Buffer;
   Keys, PointerPipe: TPipe;
   Initialized, Online: Boolean;
+  Decoder: TArmImage;
+  Polling: Boolean;
 
 function Packet(Address, Endpoint, Kind, PacketSize, PID, Count: LongWord;
                 Offset: LongWord=0): Integer;
@@ -197,6 +201,7 @@ end;
   separately so that only one new device will answer at address zero. }
 procedure InitUSB;
 var N,I: Integer;
+    Image: TBytes;
 begin
   if Initialized then Exit;
   Initialized := True;
@@ -222,60 +227,18 @@ begin
     Sleep(20);
     Enumerate(I+1);
   end;
+  if (Keys.Address=0) and (PointerPipe.Address=0) then Exit;
+  SetLength(Image,SizeOf(DecoderImage));
+  Move(DecoderImage,Image[0],Length(Image));
+  Decoder := TLoader.load_arm(Image,ArmCLI);
+  Decoder.Space.Driver := True;
 end;
-
-type
-  TUsages = array[0..5] of Byte;
 
 var
-  Previous: TUsages;
-  Pending: array[0..5] of Integer;
+  Pending: TKeyEvents;
   NextKey, KeyCount: Integer;
-  CapsLock, MouseReady: Boolean;
+  MouseReady: Boolean;
   MotionX,MotionY,MouseButtons: Integer;
-
-function KeyCode(Usage, Modifiers: Byte): Integer;
-const
-  Plain: ShortString = '1234567890'#13#27#8#9' -=[]\#;'''#96',./';
-  Shifted: ShortString = '!@#$%^&*()'#13#27#8#9' _+{}|~:"~<>?';
-var Shift: Boolean;
-begin
-  Shift := (Modifiers and $22)<>0;
-  case Usage of
-    4..29: begin
-      if (Modifiers and $11)<>0 then Exit(Usage-3);
-      if Shift xor CapsLock then Exit(Ord('A')+Usage-4);
-      Exit(Ord('a')+Usage-4);
-    end;
-    30..56: begin
-      if (Usage=43) and Shift then Exit(149);
-      if Shift then Exit(Ord(Shifted[Usage-29]));
-      Exit(Ord(Plain[Usage-29]));
-    end;
-    57: CapsLock := not CapsLock;
-    58..68: Exit(138+Usage-58);
-    69: Exit(-1);
-    73: Exit(137);
-    74: Exit(134);
-    75: Exit(132);
-    76: Exit(136);
-    77: Exit(135);
-    78: Exit(133);
-    79: Exit(130);
-    80: Exit(131);
-    81: Exit(129);
-    82: Exit(128);
-    84: Exit(Ord('/'));
-    85: Exit(Ord('*'));
-    86: Exit(Ord('-'));
-    87: Exit(Ord('+'));
-    88: Exit(13);
-    89..97: Exit(Ord('1')+Usage-89);
-    98: Exit(Ord('0'));
-    99: Exit(Ord('.'));
-  end;
-  Result := 0;
-end;
 
 function Report(var Pipe: TPipe): Integer;
 begin
@@ -285,29 +248,64 @@ begin
   else if (Status^ and Nak)=0 then Pipe.Address := 0;
 end;
 
-function PollKeyboard: Boolean;
-var I,J,Code: Integer;
-    Usage: Byte;
+{ Only the kernel may address the USB controller and its DMA buffer. Copy
+  the report while the channel is locked, then enter USR with a private
+  mailbox and a timer budget. The driver has no service dispatcher. }
+function Decode(var Pipe: TPipe; KeyboardReport: Boolean): Boolean;
+var Mail: PHidReport;
+    Size: Integer;
 begin
-  Result := (Keys.Address<>0) and (KeyCount=0) and (Report(Keys)=8);
-  if not Result then Exit;
-  { Ignore HID error reports, including key rollover. Only new presses
-    become events. A release lets the next press of the same key through. }
-  for I:=2 to 7 do
-    if Bytes[I] in [1..3] then Exit;
-  NextKey := 0;
-  for I:=2 to 7 do begin
-    Usage := Bytes[I];
-    if Usage=0 then Continue;
-    J := 0;
-    while (J<Length(Previous)) and (Previous[J]<>Usage) do Inc(J);
-    if J<Length(Previous) then Continue;
-    Code := KeyCode(Usage,Bytes[0]);
-    if Code=0 then Continue;
-    Pending[KeyCount] := Code;
-    Inc(KeyCount);
+  Result := False;
+  if Pipe.Address=0 then Exit;
+  Mail := Pointer(Decoder.Space.DataBase);
+  Inc(CriticalDepth);
+  try
+    Size := Report(Pipe);
+    if KeyboardReport then
+    begin
+      if Size<>8 then Exit;
+      Move(Bytes[0],Mail^.Report[0],8);
+    end
+    else
+    begin
+      if Size<3 then Exit;
+      Move(Bytes[0],Mail^.Report[0],3);
+    end;
+  finally
+    Dec(CriticalDepth);
   end;
-  Move(Bytes[2],Previous,SizeOf(Previous));
+  try
+    Decoder.Space.Start(Decoder.Entry,PtrUInt(Mail),Ord(KeyboardReport));
+    Result := Decoder.Space.Next=0;
+  except
+    on E: ECommandError do Result := False;
+  end;
+  { Quarantine a faulting endpoint or a driver requesting a service. }
+  if not Result then Pipe.Address := 0;
+end;
+
+function PollKeyboard: Boolean;
+var I: Integer;
+    Mail: PHidReport;
+begin
+  Result := (KeyCount=0) and Decode(Keys,True);
+  if not Result then Exit;
+  Mail := Pointer(Decoder.Space.DataBase);
+  if (Mail^.Count<0) or (Mail^.Count>Length(Pending)) then Exit;
+  for I:=0 to Mail^.Count-1 do
+    if (Mail^.Events[I]<-1) or (Mail^.Events[I]>149) then Exit;
+  NextKey := 0;
+  Pending := Mail^.Events;
+  KeyCount := Mail^.Count;
+end;
+
+{ A nested poll during a console switch must not reuse the driver's stack. }
+function BeginPoll: Boolean;
+begin
+  Inc(CriticalDepth);
+  Result := Online and (Decoder<>nil) and UserTimerReady and not Polling;
+  if Result then Polling := True;
+  Dec(CriticalDepth);
 end;
 
 procedure FlushKeys;
@@ -315,7 +313,7 @@ var I: Integer;
 begin
   { Drain complete reports, including releases, until NAK. Keep Previous
     so a key still held across the switch does not become a fresh press. }
-  Inc(CriticalDepth);
+  if not BeginPoll then Exit;
   try
     KeyCount := 0;
     for I:=1 to 256 do begin
@@ -323,26 +321,31 @@ begin
       KeyCount := 0;
     end;
   finally
-    Dec(CriticalDepth);
+    Polling := False;
   end;
 end;
 
 procedure PollUSB;
+var Mail: PHidReport;
 begin
-  if not Online then Exit;
+  if not BeginPoll then Exit;
   { Hold at most one boot report per device. Leave further reports at
     the endpoint until the corresponding consumer catches up. }
-  Inc(CriticalDepth);
   try
     PollKeyboard;
-    if (PointerPipe.Address<>0) and not MouseReady and (Report(PointerPipe)>=3) then begin
-      MouseButtons := Bytes[0] and 7;
-      MotionX := ShortInt(Bytes[1]);
-      MotionY := ShortInt(Bytes[2]);
+    if not MouseReady and Decode(PointerPipe,False) then
+    begin
+      Mail := Pointer(Decoder.Space.DataBase);
+      if (Mail^.Buttons<0) or (Mail^.Buttons>7) or
+         (Mail^.DX<Low(ShortInt)) or (Mail^.DX>High(ShortInt)) or
+         (Mail^.DY<Low(ShortInt)) or (Mail^.DY>High(ShortInt)) then Exit;
+      MouseButtons := Mail^.Buttons;
+      MotionX := Mail^.DX;
+      MotionY := Mail^.DY;
       MouseReady := True;
     end;
   finally
-    Dec(CriticalDepth);
+    Polling := False;
   end;
 end;
 
@@ -383,4 +386,6 @@ begin
   MouseReady := False;
 end;
 
+finalization
+  Decoder.Free;
 end.

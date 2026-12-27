@@ -48,6 +48,18 @@ def check_writes(kernel, card, size):
             raise AssertionError(f'Write outside XD1 after {line!r}')
     with serial(command(kernel, card)) as vm:
         receive(vm, ROOT_PROMPT, 60)
+        # The SD card is a private writable copy. Exercise the user
+        # filesystem clients with both explicit paths and redirected input.
+        for line, expected in ((b'mkdir /armcli', []), (b'echo sample > /armcli/in', []),
+                               (b'cp /armcli/in /armcli/tmp', []),
+                               (b'mv /armcli/tmp /armcli/out', []),
+                               (b'cat /armcli/in /armcli/out', [b'sample', b'sample']),
+                               (b'cat < /armcli/out', [b'sample']),
+                               (b'rm /armcli/out', []), (b'rm /armcli/in', []), (b'rm /armcli', [])):
+            vm.stdin.write(line+b'\r')
+            lines = receive(vm, ROOT_PROMPT).splitlines()
+            if lines != [line, *expected, ROOT_PROMPT]:
+                raise AssertionError(f'Filesystem command failed: {lines!r}')
         vm.stdin.write(b'ls\r')
         names = receive(vm, ROOT_PROMPT).splitlines()
         if b'bin/' not in names or b'sdtest' in names:

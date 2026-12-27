@@ -117,25 +117,44 @@ def inventory(output, programs):
         raise ValueError(f'Applications missing from PORT-HOSTED.csv: {sorted(entries)}')
 
 
-def generate(directory, bare=False):
+def registry(directory, user_commands=()):
+    """Generate launchers and return their canonical commands, before aliases."""
     extras = [(path,cmd,index) for path,(cmd,index) in STATIC.items()]
     extras += [(path,cmd,'') for path,cmd in {**ARCHIVE,**NATIVE}.items()]
     extras += [('apps/exped.pas','ped',''),('apps/exdesktop.pas','desktop',''),
                ('platform/exrpicad.pas','examples','')]
-    programs = build(directory, rpi=True, skip=COMPILERS | DEVICES, extra=extras)
+    programs = build(directory, rpi=True, skip=COMPILERS | DEVICES, extra=extras,
+                     user_commands=user_commands)
+    return programs, extras
+
+
+def launchers(directory, bare=False):
+    user_commands = ()
+    if bare:
+        from rpi_arm_gui import OPTIONAL
+        user_commands = tuple(OPTIONAL)
+        (directory/'exrequiredoptional.inc').write_text(
+            ' or\n'.join(f"(Name='{name}')" for name in sorted(user_commands))+'\n')
+    programs, extras = registry(directory, user_commands)
     inventory(directory, programs)
     with (directory/'rpi-apps.csv').open(encoding='utf-8') as stream:
         aliases = [(row['source'],row['command'],'') for row in csv.DictReader(stream)
                    if row['status']=='alias']
     if aliases:
-        build(directory, rpi=True, skip=COMPILERS | DEVICES, extra=extras+aliases)
-    cad_modules(directory, programs, bare)
+        build(directory, rpi=True, skip=COMPILERS | DEVICES, extra=extras+aliases,
+              user_commands=user_commands)
+    return programs
+
+
+def generate(directory, bare=False, compiler=None, rtl=None):
+    programs = launchers(directory, bare)
+    cad_modules(directory, programs, bare, compiler, rtl)
     build_extra(directory)
     fonts(directory)
     return programs
 
 
-def cad_modules(output, programs, bare=False):
+def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
     # Keep module IDs: generated Run procedures refer to the original slot numbers.
     static = Path('runtime/static')
     names = (static / 'exstaticuses.inc').read_text().split(',')
@@ -163,9 +182,11 @@ def cad_modules(output, programs, bare=False):
         pending.extend(targets)
 
     external = {}
+    libraries = {}
     if bare:
         from rpi_arm import arm_roots
-        external = arm_roots()
+        from rpi_lib import build as build_library
+        external = arm_roots(programs)
         commands = {n: cmd for _,cmd,n in programs if n != ''}
         commands.update({n: cmd for cmd,n in STATIC.values()})
         for n, root in external.items():
@@ -173,8 +194,14 @@ def cad_modules(output, programs, bare=False):
                 raise ValueError(f'Expected a registered leaf program for slot {n}')
             if f'      {n}: Run{n}(PC, Direct);\n' not in dispatcher:
                 raise ValueError(f'Custom dispatcher for ARM slot {n}')
+        # A slot can have a native service, a generated body or both. The
+        # bCad dispatcher handles selected PCs natively, including in USR builds.
+        generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', dispatcher)))
+        libraries = {n: sources[units[n].lower()] for n in (generated & used) - external.keys()}
+        build_library(output, compiler, rtl, sources, libraries)
+    linked = sorted(used - external.keys() - libraries.keys())
     (output / 'exstaticuses.inc').write_text(
-        ''.join(f'  {units[n]},\n' for n in sorted(used - external.keys())))
+        ('  ExLibInit,\n' if bare else '') + ''.join(f'  {units[n]},\n' for n in linked))
     # Drop unused initializers and complete case arms including nested CAD handlers.
     lines = []
     keep = True
@@ -196,6 +223,8 @@ def cad_modules(output, programs, bare=False):
         elif line.startswith('    else Trap('):
             keep = True
         if keep:
+            if bare:
+                line = re.sub(r'\bRun(\d+)\(PC, Direct\);', r'RunArmRoot(PC, Direct, @RunLib\1);', line)
             lines.append(line)
     (output / 'exstatic.inc').write_text(''.join(lines))
 
@@ -218,6 +247,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--bare', action='store_true')
+    parser.add_argument('--compiler')
+    parser.add_argument('--rtl', type=Path)
     args = parser.parse_args()
+    if args.bare and not (args.compiler and args.rtl):
+        parser.error('--bare requires --compiler and --rtl')
     args.directory.mkdir(parents=True, exist_ok=True)
-    generate(args.directory, args.bare)
+    generate(args.directory, args.bare, args.compiler, args.rtl)

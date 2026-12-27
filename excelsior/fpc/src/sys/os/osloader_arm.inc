@@ -13,27 +13,15 @@ begin
   end;
 end;
 
+destructor TArmImage.Destroy;
+begin
+  Space.Free;
+  inherited Destroy;
+end;
+
 function TArmImage.Bytes: Integer;
 begin
   Result := Length(Data);
-end;
-
-{ ARM1176, 32 byte lines. Clean to the point of unification, drain writes,
-  invalidate instruction cache and branch predictions, then flush prefetch. }
-procedure PublishArmCode(First,Limit: PtrUInt); assembler; nostackframe;
-asm
-  bic r0, r0, #31
-.Lclean_text:
-  mcr p15, #0, r0, cr7, cr10, #1
-  add r0, r0, #32
-  cmp r0, r1
-  bcc .Lclean_text
-  mov r0, #0
-  mcr p15, #0, r0, cr7, cr10, #4
-  mcr p15, #0, r0, cr7, cr5, #0
-  mcr p15, #0, r0, cr7, cr5, #6
-  mcr p15, #0, r0, cr7, cr10, #4
-  mcr p15, #0, r0, cr7, cr5, #4
 end;
 
 procedure InvalidArm(const Detail: string);
@@ -60,7 +48,8 @@ begin
   if (Header^.Magic<>ArmMagic) or (Header^.ABI<>ArmABI) or
      (Header^.Kind<>Kind) then InvalidArm('type or ABI');
   Remaining := Bytes-SizeOf(TArmHeader);
-  if (Header^.ImageSize>Cardinal(Remaining)) or (Header^.ImageSize mod 4<>0) or
+  if (Header^.ImageSize>UserCodeLimit) or (Header^.ImageSize>Cardinal(Remaining)) or
+     (Header^.ImageSize mod 4<>0) or
      (Header^.TextSize>Header^.ImageSize) or (Header^.TextSize mod 4<>0) or
      (Header^.Entry>=Header^.TextSize) or (Header^.Entry mod 4<>0) then
     InvalidArm('section or entry');
@@ -75,9 +64,11 @@ begin
   Header^.Checksum := 0;
   if ArmChecksum(Data)<>Sum then InvalidArm('checksum');
   Header^.Checksum := Sum;
-  TextStart := PtrUInt(@Data[SizeOf(TArmHeader)]);
-  TextEnd := TextStart+Header^.TextSize;
-  Entry := Pointer(TextStart+Header^.Entry);
+  { Keep the header, relocations and module metadata private. Only code and
+    its literals are published by TUserSpace on first entry. }
+  Space := TUserSpace.Create;
+  Move(Data[SizeOf(TArmHeader)],Pointer(Space.CodeBase)^,Header^.ImageSize);
+  Entry := Pointer(Space.CodeBase+Header^.Entry);
   Previous := 0;
   for I := 0 to Integer(Header^.RelocCount)-1 do
   begin
@@ -85,11 +76,10 @@ begin
     if (Offset mod 4<>0) or (Offset>Header^.ImageSize-4) or
        ((I>0) and (Offset<=Previous)) then InvalidArm('relocation offset');
     Previous := Offset;
-    Word := PCardinal(TextStart+Offset);
+    Word := PCardinal(Space.CodeBase+Offset);
     if Word^>=Header^.ImageSize then InvalidArm('relocation target');
-    Inc(Word^,TextStart);
+    Inc(Word^,Space.CodeBase);
   end;
-  PublishArmCode(TextStart,TextEnd);
 end;
 
 procedure TArmImage.InitModule(Slot: Integer; const Name: string;

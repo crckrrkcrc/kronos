@@ -25,6 +25,10 @@ def check_graphics(key, move, click, start, wait_for, row, boot):
         return colors and len(colors) == 2 and min(count for count, _ in colors) > 400
 
     first = start('xonix', xonix)
+    time.sleep(0.12)
+    header = wait_for(xonix, 'Xonix initial title', 3)
+    assert not ImageChops.difference(first.crop((0,160,800,440)),
+                                     header.crop((0,160,800,440))).getbbox(), 'early Xonix animation'
     key('right')
     wait_for(lambda frame: xonix(frame) and ImageChops.difference(
         first, frame).getbbox(), 'Xonix starts and moves', 15)
