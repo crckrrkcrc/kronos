@@ -133,7 +133,8 @@ type
     procedure Track(const Chain: TDirectory; Delta: Integer);
     function DoIO(const Name: string; var R: TXDRequest; var Bytes: array of Byte; sender: TPortDisk=nil): Cardinal;
     function Medium(const Name: string; var Data: TBytes; Op: TMediaOp): Cardinal;
-    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean): Cardinal;
+    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean): Cardinal; overload;
+    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean; var Media: ILiveDisk): Cardinal; overload;
     function Attach(const Chain: TDirectory; const Name: string; ReadOnly: Boolean; out LabelText: string; link: TPortDisk=nil): Cardinal;
     function Detach(const Point: TFileNode): Cardinal;
     function DiskStats: TDiskStats;
@@ -228,13 +229,16 @@ type
     function Change(Kind: TChangeKind; const Source,Target: UTF8String; Hidden: Boolean=False): Cardinal;
     function DoIO(const Name: string; var R: TXDRequest; var Bytes: array of Byte): Cardinal;
     function Medium(const Name: string; var Data: TBytes; Op: TMediaOp): Cardinal;
-    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean): Cardinal;
+    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean): Cardinal; overload;
+    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean; var Media: ILiveDisk): Cardinal; overload;
     function Mount(const Path,Name: string; ReadOnly: Boolean; out LabelText: string): Cardinal;
     function Unmount(const Path: string): Cardinal;
     function ChDir(const Path: UTF8String): Cardinal;
     function DiskStats: TDiskStats;
     function Resolve(const Path: UTF8String; out Chain: TDirectory): Cardinal;
     function Stat(const Path: UTF8String; out Node: TFileNode): Cardinal;
+    function StatForChange(const Path: UTF8String; var Node: TFileNode;
+                           var VolumeGeneration: Cardinal; CheckPrevious: Boolean): Cardinal;
     function Flush(H: TExHandle): Cardinal;
     function DiskUsage(H: TExHandle; out Available,Used: Integer): Cardinal;
     function VolumeUsage(const Name: string; out Blocks,FreeBlocks,Files,FreeFiles: Cardinal): Cardinal;
@@ -326,7 +330,8 @@ type
     procedure Track(const Chain: TDirectory; Delta: Integer);
     function DoIO(const Name: string; var R: TXDRequest; var Bytes: array of Byte; sender: TPortDisk=nil): Cardinal;
     function Medium(const Name: string; var Data: TBytes; Op: TMediaOp): Cardinal;
-    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean): Cardinal;
+    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean): Cardinal; overload;
+    function FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean; var Media: ILiveDisk): Cardinal; overload;
     function Attach(const Chain: TDirectory; const DeviceName: string; ReadOnly: Boolean; out LabelText: string; link: TPortDisk=nil): Cardinal;
     function Detach(const Point: TFileNode): Cardinal;
     function DiskStats: TDiskStats;

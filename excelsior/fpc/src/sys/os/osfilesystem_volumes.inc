@@ -251,6 +251,16 @@ begin
 end;
 
 function TExcVolume.FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean): Cardinal;
+var Media: ILiveDisk;
+begin
+  if Confirmed then begin
+    Result := FormatDevice(Name,LabelText,Stamp,False,Media);
+    if Result<>K_ok then Exit
+  end;
+  Result := FormatDevice(Name,LabelText,Stamp,Confirmed,Media)
+end;
+
+function TExcVolume.FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean; var Media: ILiveDisk): Cardinal;
 var I: Integer; Fresh: TExcDisk;
 begin
   if (Name='') or (Name='/dev/') then Exit(K_no_entry);
@@ -260,12 +270,16 @@ begin
       if FDevices[I].Driver.Data<>nil then Exit(K_unsuitable);
       if FDevices[I].Mounted then Exit(K_busy);
       if (FDevices[I].Live=nil) and (FDevices[I].SaveAs='') then Exit(K_write_pro);
+      { Keep the original media alive until the prompt has been answered.
+        A detached device can be replaced under the same name while waiting. }
+      if not Confirmed then Media := FDevices[I].Live
+      else if Media<>FDevices[I].Live then Exit(K_not_ready);
       if Confirmed then
         try
-          if FDevices[I].Live<>nil then begin
-            Fresh:=TExcDisk.Create(FDevices[I].Live,16,True);
+          if Media<>nil then begin
+            Fresh:=TExcDisk.Create(Media,16,True);
             try Fresh.MakeFS(LabelText,Stamp) finally Fresh.Free end;
-            Exit(FDevices[I].Live.Sync)
+            Exit(Media.Sync)
           end else FDevices[I].Disk.FDisk.MakeFS(LabelText,Stamp);
         except
           on EXDBadPath do Exit(K_bad_name);

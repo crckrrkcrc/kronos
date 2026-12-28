@@ -137,7 +137,8 @@ def check_publish():
 def check_directory(directory):
     files = {path.stem for path in directory.glob('*.arm')}
     cli = {cli_name(path) for path in (ROOT/'apps/arm').glob('*.pas')}
-    required = {'cp.mx', 'mv.mx', 'ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr'}
+    required = {'cp.mx', 'mv.mx', 'ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
+                'mkfs', 'mknode', 'chmode', 'mou', 'dt', 'tmspo', 'patch', 'sethost', 'confignet'}
     assert required <= cli, sorted(required - cli)
     assert {'cpmx', 'mvmx', 'rmmx'}.isdisjoint(files)
     cli.add('ls.mx')

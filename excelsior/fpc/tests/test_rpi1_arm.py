@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT/'tools'))
 from mkxd import Volume
 from rpi_arm import ABI, AOT, CLI, HEADER, MAGIC, checksum
 
-FILE_COMMANDS = ('ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr')
+REQUIRED_COMMANDS = ('ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
+                     'mkfs', 'mknode', 'chmode', 'mou', 'dt', 'tmspo', 'patch', 'sethost', 'confignet')
 
 
 def issue(vm, line, expected):
@@ -147,6 +148,10 @@ mov r2, #0
 svc #19
 add sp, sp, #64'''),
         ('badmove', 'mov r1, #0\nmov r2, #0\nsub r3, sp, #4\nsvc #21'),
+        # Metadata, calendar and XD requests must fit in the writable section.
+        ('badadmin', 'mov r1, #0\nmov r2, #0\nsub r3, sp, #4\nsvc #22'),
+        ('badclock', 'mov r1, #3\nmov r2, #0\nsub r3, sp, #4\nsvc #23'),
+        ('badpatch', 'mov r1, #1\nmov r2, #0\nsub r3, sp, #4\nsvc #24'),
     ):
         probe(folder, name, instructions)
 
@@ -158,7 +163,8 @@ def check_user(vm):
         issue(vm, name, b'user fault')
         assert issue(vm, b'pwd', b'/\n') == [b'/']
     for name in (b'unmapped', b'overrun', b'nostop', b'outptr', b'noentry', b'badpath', b'badread',
-                 b'badusage', b'badcopy', b'badorder', b'badsubst', b'badmove', b'badtemplate'):
+                 b'badusage', b'badcopy', b'badorder', b'badsubst', b'badmove', b'badtemplate',
+                 b'badadmin', b'badclock', b'badpatch'):
         issue(vm, name, b'invalid user buffer')
     # Use the actual section number reported by the running task. A fixed
     # address could hit an unused page and miss leaked permissions on IRQ.
@@ -182,7 +188,7 @@ def verify(kernel, source, installer, apps):
         folder = Path(tmp)/'apps'
         folder.mkdir()
         for name in ('pwd','whoami','ls','env','echo','cat','rm','mkdir','cp','mv','du','help','cd',
-                     'ls.mx','time','cp.mx','mv.mx',*FILE_COMMANDS):
+                     'ls.mx','time','cp.mx','mv.mx',*REQUIRED_COMMANDS):
             shutil.copyfile(apps/(name+'.arm'), folder/(name+'.arm'))
         (folder/'noend.arm').write_bytes(b'ABC')
         install_tests(folder)
@@ -221,13 +227,29 @@ def verify(kernel, source, installer, apps):
                 (b'ascii -t', b'000c:   ^@ ^A ^B'),
                 (b'txc -h', b'text converter utility'),
                 (b'unpkr /bin/noend.arm', b'unpkr pkr_file destination_file'),
+                (b'mkfs -h', b'make file system utility'),
+                (b'mknode -h', b'make device node utility'),
+                (b'chmode -h', b'change file protection utility'),
+                (b'mou -h', b'device mount utility'),
+                (b'dt -#', b'dt v1.6.0'),
+                (b'tmspo -h', b'time spooler utility'),
+                (b'patch -h', b'patch [options]'),
+                (b'patch -mem', b'patch: only XD files are supported'),
+                (b'patch /missing-file', b'lookup("/missing-file"):  (defErrors 143)'),
+                (b'confignet', b'HALT 144'),
+                (b'sethost h=-1', b'HALT 132'),
+                (b'sethost h=0', b''),
+                (b'confignet', b'HALT 143'),
+                (b'sethost h=2', b'HALT 141'),
                 (b'pwd x', b'pwd: unexpected argument'), (b'env BADKEY', b'unknown variable: BADKEY'),
                 (b'ls -DF', b'ls: -D and -F cannot be combined'), (b'broken', b'invalid .arm checksum'),
                 (b'badabi', b'invalid .arm type or ABI'), (b'oldabi', b'invalid .arm type or ABI'),
                 (b'badentry', b'invalid .arm section or entry'),
                 (b'badsize', b'invalid .arm section or entry'), (b'unsafe', b'/bin/unsafe.arm (defErrors 137)'),
             ):
-                issue(vm, line, expected)
+                lines = issue(vm, line, expected)
+                if line == b'sethost h=0':
+                    assert not lines, lines
             for name in (b'echo', b'echo.cod'):
                 issue(vm, b'load '+name, b'echo.cod')
                 issue(vm, b'{+echo} echo test', b'test')
@@ -265,7 +287,7 @@ def verify(kernel, source, installer, apps):
         (folder/'cat.arm').unlink()
         (folder/'cp.mx.arm').unlink()
         (folder/'mv.mx.arm').unlink()
-        for name in FILE_COMMANDS:
+        for name in REQUIRED_COMMANDS:
             (folder/(name+'.arm')).unlink()
         missing = Path(tmp)/'missing.dsk'
         subprocess.run([installer, source, missing, folder], check=True)
@@ -275,7 +297,7 @@ def verify(kernel, source, installer, apps):
             issue(vm, b'cat -h', b'missing program: /bin/cat.arm')
             issue(vm, b'cp.mx -h', b'missing program: /bin/cp.mx.arm')
             issue(vm, b'mv.mx', b'missing program: /bin/mv.mx.arm')
-            for name in FILE_COMMANDS:
+            for name in REQUIRED_COMMANDS:
                 command_name = name.encode('ascii')
                 issue(vm, command_name+b' -h', b'missing program: /bin/'+command_name+b'.arm')
             assert issue(vm, b'whoami', b'su\n') == [b'su']

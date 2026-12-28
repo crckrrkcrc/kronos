@@ -1232,6 +1232,7 @@ end;
 procedure TProbe.test;
 var lab,layout: string; name: array[0..31] of AnsiChar; ref: TextFile;
     oldKey,newKey: FHANDLE; freeBefore,usedBefore,available,used: Integer;
+    table: TFileTable; selected,current: TFileNode; mountGeneration: Cardinal;
 begin
   closeTest;
   check(copy_fname(name,'..'),'copy');
@@ -1254,11 +1255,25 @@ begin
   check(fs.close(other),'release old key');
   check(fs.du(dir,freeBefore,usedBefore),'usage before remount');
   check(fs.close(dir),'close mounted');
+  table := TFileTable.Create(disks);
+  try
+    table.SetPrivilege(True);
+    check(table.StatForChange('/usr1',selected,mountGeneration,False),'select before remount');
+    check(table.StatForChange('/usr1',selected,mountGeneration,True),'same mount');
+  finally table.Free end;
   check(fs.unmount(root,'usr1',0),'unmount');
   Assert(fs.openfh(f,oldKey)=K_no_entry);
   check(fs.open_dev(dev,'xd2',0),'reopen device');
   check(fs.mount0(dir,dev,root,'EXC','usr1',lab,True),'remount');
   check(fs.close(dev),'release remounted device');
+  table := TFileTable.Create(disks);
+  try
+    table.SetPrivilege(True);
+    check(table.Stat('/usr1',current),'stat after remount');
+    Assert((current.Device=selected.Device) and (current.Number=selected.Number) and
+           (current.Generation=selected.Generation) and (current.Protection=selected.Protection));
+    Assert(table.StatForChange('/usr1',selected,mountGeneration,True)=K_busy,'stale chmode confirmation');
+  finally table.Free end;
   check(fs.reopen(dir),'hold mounted root');
   Assert(fs.unmount0(dir,0)=K_busy);
   check(fs.close(dir),'release extra root reference');

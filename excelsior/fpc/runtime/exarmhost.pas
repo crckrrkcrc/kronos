@@ -8,7 +8,8 @@ procedure RunArmCommand(Context: TObject; Space: TUserSpace; Entry: Pointer);
 implementation
 uses Classes, SysUtils, ExArmApi, ExLoader, ExFiles, ExFileTypes, ExFsWalk,
      ExUsers, ExCommand, ExStdIO, ExBIO, ExDefErrors, ExKronos, ExArmLs,
-     ExMxListing, ExMxRuntime, ExTime, ExShellLib, ExTerminal, ExAccounts, ExArmCopy, ExArmMove, ExProgramImports
+     ExMxListing, ExMxRuntime, ExTime, ExShellLib, ExTerminal, ExAccounts, ExArmCopy, ExArmMove, ExProgramImports,
+     ExArmAdmin, ExArmClock, ExArmPatch, ExTT2Keys, osBlockDevice
      {$ifdef EX_BARE_GUI}, ExArmFile, ExArmGui, ExRpiCAD, ExRpiGraph, ExPed, ExValues,
      ExScreen, ExBMG, ExFonts, ExPmWM{$endif};
 
@@ -43,8 +44,14 @@ type
     Order: TList;
     Pending: UTF8String;
     Reader: TExBIO;
+    PatchFile: TExBIO;
+    PendingKeys: RawByteString;
+    ClockStyle: Byte;
     {$I exarmlsdata.inc}
     CopyState: TCopySession;
+    AdminNode: TFileNode;
+    AdminVolumeGeneration: Cardinal;
+    AdminValid: Boolean;
     Detailed: Boolean;
     {$ifdef EX_BARE_GUI}Gui: TGuiSession;{$endif}
   end;
@@ -76,6 +83,9 @@ const
   SysCopy = 19;
   {$ifdef EX_BARE_GUI}SysFile = 20;{$endif}
   SysMove = 21;
+  SysAdmin = 22;
+  SysClockOp = 23;
+  SysPatch = 24;
 
 procedure InvalidBuffer;
 begin
@@ -392,6 +402,9 @@ end;
 {$I exarmopthost.inc}
 {$I exarmcopyhost.inc}
 {$I exarmmovehost.inc}
+{$I exarmadminhost.inc}
+{$I exarmclockhost.inc}
+{$I exarmpatchhost.inc}
 {$ifdef EX_BARE_GUI}{$I exarmfilehost.inc}{$endif}
 
 procedure ServiceCall(var Call: TInvocation; Service: Cardinal);
@@ -425,6 +438,9 @@ begin
       SysCopy: CopyService(Call);
       {$ifdef EX_BARE_GUI}SysFile: FileService(Call);{$endif}
       SysMove: MoveService(Call);
+      SysAdmin: AdminService(Call);
+      SysClockOp: ClockService(Call);
+      SysPatch: PatchService(Call);
       31,32: OptionalCall(Call,Service);
       {$ifdef EX_BARE_GUI}SysGui: GuiCall(Call);{$endif}
     else
@@ -486,6 +502,9 @@ begin
   InitOptional(Api,Space);
   Pointer(Api.CopyOp) := Space.Stub(SysCopy);
   Pointer(Api.MoveOp) := Space.Stub(SysMove);
+  Pointer(Api.AdminOp) := Space.Stub(SysAdmin);
+  Pointer(Api.ClockOp) := Space.Stub(SysClockOp);
+  Pointer(Api.PatchOp) := Space.Stub(SysPatch);
   {$ifdef EX_BARE_GUI}
   Pointer(Api.FileOp) := Space.Stub(SysFile);
   {$else}
@@ -502,7 +521,10 @@ begin
   Call.Space := Space;
   Call.Order := nil;
   Call.Reader := nil;
+  Call.PatchFile := nil;
+  Call.ClockStyle := 0;
   Call.CopyState := nil;
+  Call.AdminValid := False;
   {$ifdef EX_BARE_GUI}Call.Gui := nil;{$endif}
   try
     InitListing(Call);
@@ -519,9 +541,12 @@ begin
   finally
     {$ifdef EX_BARE_GUI}Call.Gui.Free;{$endif}
     Call.Reader.Free;
+    Call.PatchFile.Free;
     Call.CopyState.Free;
     FreeListing(Call);
     Call.Order.Free;
+    if Call.ClockStyle<>0 then Call.Task.IO.Write(#27'[0m');
+    if Call.ClockStyle=2 then Call.Task.IO.Write(#27'[?25h');
   end;
 end;
 end.
