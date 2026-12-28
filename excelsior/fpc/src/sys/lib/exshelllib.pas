@@ -18,7 +18,7 @@ type
     EchoFlags: TEchoFlags;
     procedure ReportChild(const Info: TTaskInfo);
     procedure ExecuteLine(const Line: string; Background: Boolean; Overrides: TExEnvironment);
-    procedure ShowTasks(const Args: TStringArray);
+    {$ifndef EX_RPI_BARE}procedure ShowTasks(const Args: TStringArray);{$endif}
     procedure ShowEnvironment(const Pattern: string);
     function CommandFile(const Args: TStringArray; Implicit,Silent: Boolean): Boolean;
     function ScriptLine(var Line: string): Boolean;
@@ -41,7 +41,7 @@ function Prompt(T: TExTask): string;
 procedure ReadPrompt(Env: TExEnvironment; out Text: RawByteString; out InsertMode,Bell: Boolean);
 
 implementation
-uses ExFileTypes, ExProgramImports, ExCommand, ExFiles, ExUsers, ExKernel, ExXD, ExDefErrors, ExFsWalk, ExKronos;
+uses {$ifdef EX_RPI_BARE}ExCode,{$endif} ExFileTypes, ExProgramImports, ExCommand, ExFiles, ExUsers, ExKernel, ExXD, ExDefErrors, ExFsWalk, ExKronos;
 
 function SplitCommand(const Line: string; out Redirect: TRedirect): TStringArray;
 var I,Used: Integer;
@@ -463,6 +463,7 @@ begin
   end;
 end;
 
+{$ifndef EX_RPI_BARE}
 procedure TExShellLib.ShowTasks(const Args: TStringArray);
 var Users,Memory,Terminal,All: Boolean;
     List: TTaskList;
@@ -532,6 +533,7 @@ begin
     Inc(I);
   end;
 end;
+{$endif}
 
 procedure TExShellLib.ExecuteLine(const Line: string; Background: Boolean; Overrides: TExEnvironment);
 var Full: TStringArray;
@@ -544,8 +546,11 @@ end;
 procedure TExShellLib.ExecuteTokens(const Full: TStringArray; const Redirect: TRedirect;
                                     Background: Boolean; Overrides: TExEnvironment);
 var Args: TStringArray;
+    {$ifndef EX_RPI_BARE}
     N: Integer;
-    S,Cmd: string;
+    S: string;
+    {$endif}
+    Cmd: string;
     Info: TTaskInfo;
     T: TExTask;
 begin
@@ -605,6 +610,14 @@ begin
     if Length(Args) <> 0 then raise ECommandError.Create(Cmd+': unexpected argument');
     ChangePrivilege(Cmd = 'su');
   end
+  {$ifdef EX_RPI_BARE}
+  { Run in the session so commands see its jobs and module cache and
+    never replace SON with an auxiliary child. }
+  else if (Cmd='load') or (Cmd='mount') or (Cmd='unmount') or (Cmd='version') or
+          (Cmd='delay') or (Cmd='wait') or (Cmd='stop') or (Cmd='kill') or
+          (Cmd='ps') or (Cmd='his') or (Cmd='mem') then
+    TCodeGraph.RunShellArm(T,Cmd,Args,Overrides,LastError,nil)
+  {$else}
   else if Cmd = 'load' then LoadCommand(T,Args,Overrides)
   else if Cmd = 'mount' then
   begin
@@ -665,6 +678,7 @@ begin
     with GetFPCHeapStatus do
       T.IO.WriteLn(Format('total %d  free %d  busy %d',[CurrHeapSize,CurrHeapFree,CurrHeapUsed]));
   end
+  {$endif}
   else if (Cmd = 'shell') or (Cmd = 'login') then raise ECommandError.Create('unknown command: ' + Cmd)
   else
   begin

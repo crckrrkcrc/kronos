@@ -7,6 +7,7 @@ const
   ArmABI = 6; { Bump when TArmApi, TDirectContext or module slots change. }
   ArmCLI = 1;
   ArmAOT = 2;
+  ArmShell = 3; { Session entry points, own SVC table and no module metadata. }
 
 type
   { All sizes and offsets are bytes. The image starts at address zero at

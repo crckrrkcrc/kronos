@@ -10,8 +10,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
-from rpi_arm import (ABI, AOT, CLI, HEADER, MAGIC, META, arm_roots, checksum, cli_name,
-                     pack, publish, relocations, user_source)
+from rpi_arm import (ABI, AOT, CLI, HEADER, MAGIC, META, SHELL, SHELL_COMMANDS,
+                     arm_roots, checksum, cli_name, pack, publish, relocations, user_source)
 
 
 def check_user_source():
@@ -58,9 +58,9 @@ D.Finish();
         raise AssertionError(f'Unsupported user operation: {unsupported}')
 
 
-def verify(data, meta=b''):
+def verify(data, expected=CLI, meta=b''):
     magic, abi, kind, size, text, entry, count, extra, digest = HEADER.unpack_from(data)
-    assert (magic, abi, kind) == (MAGIC, ABI, AOT if meta else CLI)
+    assert (magic, abi, kind) == (MAGIC, ABI, expected)
     assert 0 <= entry < text <= size and not (entry | text | size) % 4
     assert extra == len(meta) and len(data) == HEADER.size+size+4*count+extra
     assert data[HEADER.size+size+4*count:] == meta
@@ -101,6 +101,13 @@ label:
         elf = directory/'probe.elf'
         subprocess.run([*flags, '-o', elf], check=True)
         relocated = verify(pack(elf, CLI, b''))
+        assert verify(pack(elf, SHELL, b''), SHELL) == relocated
+        try:
+            pack(elf, SHELL, b'unexpected')
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Accepted metadata in a shell package')
         subprocess.run([*flags, '-Ttext=0x100000', '-o', elf], check=True)
         reference = directory/'probe.bin'
         subprocess.run(['arm-none-eabi-objcopy', '-O', 'binary', elf, reference], check=True)
@@ -136,17 +143,25 @@ def check_publish():
 
 def check_directory(directory):
     files = {path.stem for path in directory.glob('*.arm')}
-    cli = {cli_name(path) for path in (ROOT/'apps/arm').glob('*.pas')}
+    names = {cli_name(path) for path in (ROOT/'apps/arm').glob('*.pas')}
+    session = {'shell', 'version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
+               'mount', 'unmount', 'load'}
+    assert session == {'shell', *SHELL_COMMANDS}
+    assert session <= names, sorted(session - names)
+    cli = names - session
     required = {'cp.mx', 'mv.mx', 'ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
                 'mkfs', 'mknode', 'chmode', 'mou', 'dt', 'tmspo', 'patch', 'sethost', 'confignet'}
     assert required <= cli, sorted(required - cli)
     assert {'cpmx', 'mvmx', 'rmmx'}.isdisjoint(files)
     cli.add('ls.mx')
     assert (directory/'ls.mx.arm').read_bytes() == (directory/'ls.arm').read_bytes()
-    assert cli <= files
+    programs = cli | session
+    assert programs <= files, sorted(programs - files)
     for name in cli:
         verify((directory/(name+'.arm')).read_bytes())
-    if files != cli:
+    for name in session:
+        verify((directory/(name+'.arm')).read_bytes(), SHELL)
+    if files != programs:
         for alias, source in [('oldls.pas', 'ls'), ('oldmv.pas', 'mv.mx')]:
             assert (directory/(alias+'.arm')).read_bytes() == (directory/(source+'.arm')).read_bytes()
         from rpi_arm_gui import COMMANDS
@@ -168,12 +183,12 @@ def check_directory(directory):
         roots = arm_roots()
         assert len(roots) == 199
         assert roots[158].command == 'config' and roots[839].command == 'abc.839'
-        assert files == cli | set(COMMANDS) | {root.command for root in roots.values()}
+        assert files == programs | set(COMMANDS) | {root.command for root in roots.values()}
         for name in COMMANDS:
             verify((directory/(name+'.arm')).read_bytes())
         for root in roots.values():
             assert META.unpack_from(root.metadata)[0] == root.slot
-            verify((directory/(root.command+'.arm')).read_bytes(), root.metadata)
+            verify((directory/(root.command+'.arm')).read_bytes(), AOT, root.metadata)
         kernel = directory.parent/'excelsior_rpi1.elf'
         if kernel.exists():
             symbols = subprocess.check_output(['arm-none-eabi-nm', kernel], text=True)

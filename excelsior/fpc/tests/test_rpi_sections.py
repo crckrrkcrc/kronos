@@ -5,6 +5,26 @@ import struct
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
+from rpi_app_sections import check_layout
+
+
+def check_serial_layout():
+    # A bare serial kernel has only protected code followed by the guard table.
+    symbols = {'__exapps_start': 0x1000, '__exapps_begin': 0x1100, '__exapps_end': 0x1100,
+               '__exguards_begin': 0x1100, '__exguards_end': 0x1100+4+4096*8}
+    size = symbols['__exguards_end'] - symbols['__exapps_start']
+    check_layout(0x1000, 0x1000, size, symbols, True)
+    for bare, changes in ((False, {}), (True, {'EXBAREUSB_$$_INITUSB': 0x400}),
+                          (True, {'TESTRPICONTEXT_$$_CHECKRPICONTEXTS': 0x400}),
+                          (True, {'__exapps_begin': 0x1104}),
+                          (True, {'__exguards_begin': 0x1104})):
+        try:
+            check_layout(0x1000, 0x1000, size, {**symbols, **changes}, bare)
+        except ValueError:
+            continue
+        raise AssertionError(f'Accepted invalid layout: bare={bare}, changes={changes}')
+
 
 def check(elf):
     symbols = {}
@@ -48,4 +68,5 @@ def check(elf):
 
 
 if __name__ == '__main__':
+    check_serial_layout()
     check(sys.argv[1])

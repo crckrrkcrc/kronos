@@ -9,7 +9,8 @@ procedure Login(T: TExTask);
 procedure RegisterLoginPrograms(L: TExLoader);
 
 implementation
-uses SysUtils, ExTerminal, ExKernel, ExKronos, ExCommand, ExPrograms, ExUsers, ExFiles,
+uses {$ifdef EX_RPI_BARE}ExCode, ExArmShell,{$endif}
+     SysUtils, ExTerminal, ExKernel, ExKronos, ExCommand, ExPrograms, ExUsers, ExFiles,
      ExStdIO, ExMxRuntime, ExShellLib, ExDefErrors, ExXD;
 
 type
@@ -44,10 +45,14 @@ type
     function ArgString(const Key: RawByteString; var Value: RawByteString): Boolean;
     procedure EditLine(const Text: RawByteString; var Cmd: RawByteString;
                        Row,Col,Width: Integer; var State: TEditor; Sep: AnsiChar);
-    {$if defined(ultibo) or defined(EX_RPI_BARE)}
+    {$ifdef EX_RPI_BARE}
+    function MonitorService(Op,Value: LongInt; const Text: RawByteString): LongInt;
+    {$else}
+    {$ifdef ultibo}
     function ReadTerminalLine(out Line: RawByteString): Boolean;
     {$endif}
     procedure HostMonitor;
+    {$endif}
     procedure StartShell(Original: Boolean);
     procedure LoginLoop;
     {$I session_api.inc}
@@ -226,7 +231,48 @@ begin
   if Pos(#0,Cmd) <> 0 then raise ECommandError.Create('invalid command');
 end;
 
-{$if defined(ultibo) or defined(EX_RPI_BARE)}
+{$ifdef EX_RPI_BARE}
+function TSession.MonitorService(Op,Value: LongInt; const Text: RawByteString): LongInt;
+var Buf: array[0..0] of Byte;
+    Line: RawByteString;
+begin
+  Result := 0;
+  case Op of
+    shInteractive: Exit(Ord(Interactive));
+    shPrompt: Task.IO.Error(Prompt(Task));
+    shKey:
+      begin
+        { Read exactly one byte. A child may want the next one, e.g. a password. }
+        if Task.IO.Read(Buf)=0 then Exit(-1);
+        {$ifndef EX_RPI_UART}
+        if Buf[0]=27 then DiscardKeySuffix;
+        {$endif}
+        Exit(Buf[0]);
+      end;
+    shEcho: Task.IO.Error(Text);
+    shBatch,shDispatch:
+      begin
+        if Op=shBatch then
+        begin
+          { Command files must see the same read-ahead as their caller. }
+          if Interactive or not ReadShellLine(Line) then Exit(0);
+        end
+        else Line := Text;
+        try
+          DispatchLine(Line);
+        except
+          on E: ECommandError do
+          begin
+            Task.IO.Error('exshell: ' + E.Message + #10);
+            Failed := True;
+          end;
+        end;
+        Result := 1;
+      end;
+  else raise ECommandError.Create('user fault: unknown shell service') end;
+end;
+{$else}
+{$ifdef ultibo}
 { The Raspberry Pi terminal has no line discipline. Read only the current command so the
   next program can handle its own input, including a password. }
 function TSession.ReadTerminalLine(out Line: RawByteString): Boolean;
@@ -292,7 +338,7 @@ var Line: RawByteString;
 begin
   repeat
     if Interactive then Task.IO.Error(Prompt(Task));
-    {$if defined(ultibo) or defined(EX_RPI_BARE)}
+    {$ifdef ultibo}
     if Interactive then
     begin
       if not ReadTerminalLine(Line) then Break;
@@ -312,6 +358,7 @@ begin
   until False;
   if Interactive then NewLine;
 end;
+{$endif}
 
 procedure TSession.StartShell(Original: Boolean);
 var UserName: string;
@@ -365,7 +412,12 @@ begin
           end;
         until False;
       end
-      else HostMonitor;
+      else
+        {$ifdef EX_RPI_BARE}
+        TCodeGraph.RunShellArm(Task,'shell',nil,nil,'',@MonitorService);
+        {$else}
+        HostMonitor;
+        {$endif}
     except
       on EMxStop do ;
     end;
