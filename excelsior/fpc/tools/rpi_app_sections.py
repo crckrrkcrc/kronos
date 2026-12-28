@@ -41,6 +41,21 @@ def app_units(directory, cad):
             yield f'exaot{number}_*'
 
 
+def check_layout(text_end, start, size, symbols, bare):
+    begin = symbols['__exapps_begin']
+    end = symbols['__exapps_end']
+    limit = symbols['__exguards_end']
+    # UART and SD run all applications in USR. Their protected routines
+    # still need guards, even though no SYS application can be preempted.
+    empty = (bare and start < begin == end and
+             not any(name.startswith(('EXBAREUSB_', 'TESTRPICONTEXT_', 'EXPREEMPTPROBE_'))
+                     for name in symbols))
+    if not (text_end <= start == symbols['__exapps_start'] <= begin and
+            (begin < end or empty) and end == symbols['__exguards_begin'] and
+            end+4+4096*8 == limit == start+size and end%4==0):
+        raise ValueError('Invalid .exapps layout')
+
+
 def patch_image(directory, image, bare=False):
     elf = directory/'excelsior_rpi1.elf'
     headers = subprocess.check_output(['arm-none-eabi-objdump', '-h', elf], text=True)
@@ -82,10 +97,7 @@ def patch_image(directory, image, bare=False):
     start, size, offset = sections['.exapps']
     end = symbols['__exapps_end']
     limit = symbols['__exguards_end']
-    if not (base+text_size <= start == symbols['__exapps_start'] <=
-            symbols['__exapps_begin'] < end == symbols['__exguards_begin'] and
-            end+4+4096*8 == limit == start+size and end%4==0):
-        raise ValueError('Invalid .exapps layout')
+    check_layout(base+text_size, start, size, symbols, bare)
     binary = elf.read_bytes()
     kernel = (directory/image).read_bytes()
     if bare and (directory/'exstaticuses.inc').exists() and uses_library(directory):

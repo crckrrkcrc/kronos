@@ -13,7 +13,9 @@ from pathlib import Path
 
 # Keep in sync with runtime/exarmformat.pas. The FPC ABI of ExUserDirect
 # and the generated module numbering are part of the application ABI.
-MAGIC, ABI, CLI, AOT = 0x314D5241, 6, 1, 2
+MAGIC, ABI, CLI, AOT, SHELL = 0x314D5241, 6, 1, 2, 3
+SHELL_COMMANDS = ('version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
+                  'mount', 'unmount', 'load')
 HEADER = struct.Struct('<9I')
 META = struct.Struct('<7I')
 
@@ -128,6 +130,9 @@ def relocations(listing, image, text_size, symbols):
 
 
 def pack(elf, kind, metadata):
+    if kind == SHELL and metadata:
+        raise ValueError('Unexpected shell metadata')
+
     def dump(flag):
         return subprocess.check_output(['arm-none-eabi-objdump', flag, elf],
                                        text=True, env={**os.environ, 'LC_ALL':'C'})
@@ -282,7 +287,10 @@ def build(output, compiler, rtl, cad):
             subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
                             '-T', 'platform/bare/app.ld', '-e', entry, '-o', elf,
                             *objects], check=True)
-            (work / (name+'.arm')).write_bytes(pack(elf, AOT if meta else CLI, meta))
+            kind = AOT if meta else CLI
+            if name == 'shell' or name in SHELL_COMMANDS:
+                kind = SHELL
+            (work / (name+'.arm')).write_bytes(pack(elf, kind, meta))
         # Both entry names share the user implementation. The explicit
         # ls.mx command always uses the guest tree walker, even without flags.
         (work/'ls.mx.arm').write_bytes((work/'ls.arm').read_bytes())

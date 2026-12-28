@@ -16,6 +16,21 @@ begin
             or ({$I exrequiredoptional.inc}){$endif};
 end;
 
+class procedure TCodeGraph.RunShellArm(Context: TObject; const Name: string; const Args: TStringArray;
+                                      Overrides: TExEnvironment; const LastError: string; Monitor: TShellMonitor);
+var Graph: TCodeGraph;
+    Task: TExTask;
+begin
+  Task := Context as TExTask;
+  Graph := TCodeGraph.Create(Task.Files,nil,nil,nil);
+  try
+    if not Graph.OpenArm(Name,ArmShell,True) then raise ECommandError.Create('invalid shell command');
+    RunShellPackage(Task,Graph.ArmImage.Space,Graph.ArmImage.Entry,Name,Args,Overrides,LastError,Monitor);
+  finally
+    Graph.Free;
+  end;
+end;
+
 function TCodeGraph.OpenArm(const Name: string; Kind: Cardinal; Required: Boolean): Boolean;
 var Path: string;
     H: TExHandle;

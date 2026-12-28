@@ -3,6 +3,7 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -15,10 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent/'tools'))
 sys.path.insert(0, str(ROOT/'tools'))
 from mkxd import Volume
-from rpi_arm import ABI, AOT, CLI, HEADER, MAGIC, checksum
+from rpi_arm import ABI, AOT, CLI, HEADER, MAGIC, SHELL, SHELL_COMMANDS, checksum
 
 REQUIRED_COMMANDS = ('ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
-                     'mkfs', 'mknode', 'chmode', 'mou', 'dt', 'tmspo', 'patch', 'sethost', 'confignet')
+                     'mkfs', 'mknode', 'chmode', 'mou', 'dt', 'tmspo', 'patch', 'sethost', 'confignet',
+                     *SHELL_COMMANDS)
 
 
 def issue(vm, line, expected):
@@ -46,7 +48,7 @@ def sealed(data):
     return result
 
 
-def probe(folder, name, body):
+def probe(folder, name, body, kind=CLI):
     # Keep these probes independent of the Pascal entry and of any compiler
     # prologue. All addresses are immediate, PC-relative or passed in r0.
     with TemporaryDirectory() as work:
@@ -56,7 +58,7 @@ def probe(folder, name, body):
                        input='.text\n.arm\n' + body + '\nbx lr\n.ltorg\n', text=True, check=True)
         subprocess.run(['arm-none-eabi-objcopy', '-j', '.text', '-O', 'binary', obj, binary], check=True)
         code = binary.read_bytes()
-    header = HEADER.pack(MAGIC, ABI, CLI, len(code), len(code), 0, 0, 0, 0)
+    header = HEADER.pack(MAGIC, ABI, kind, len(code), len(code), 0, 0, 0, 0)
     (folder/(name+'.arm')).write_bytes(sealed(header+code))
 
 
@@ -108,6 +110,7 @@ def install_tests(folder):
         ('stackexec', 'ldr r1, =0xe12fff1e\npush {r1, lr}\nbx sp'),
         ('badsp', 'mov sp, #0\nsvc #8'),
         ('badsvc', 'svc #128'),
+        ('noshell', 'mov r0, #4\nsvc #25'),
         ('fakeexit', 'svc #0'),
         ('unmapped', 'mov r1, #0x10000\nmov r2, #1\nsvc #3'),
         ('overrun', 'sub r1, sp, #4\nmov r2, #5\nsvc #3'),
@@ -159,7 +162,7 @@ add sp, sp, #64'''),
 def check_user(vm):
     assert issue(vm, b'usrmode', b'16\n') == [b'16']
     for name in (b'kernelread', b'timerread', b'textwrite', b'stackexec',
-                 b'badsp', b'badsvc', b'fakeexit'):
+                 b'badsp', b'badsvc', b'noshell', b'fakeexit'):
         issue(vm, name, b'user fault')
         assert issue(vm, b'pwd', b'/\n') == [b'/']
     for name in (b'unmapped', b'overrun', b'nostop', b'outptr', b'noentry', b'badpath', b'badread',
@@ -181,13 +184,54 @@ def check_user(vm):
     assert issue(vm, b'pwd', b'/\n') == [b'/']
 
 
+def check_session(vm):
+    issue(vm, b'version', b'Excelsior iV  v1.310')
+    issue(vm, b'ps -l', b'shell running user=su group=root +')
+    shell = (rb'1 shell running user=su group=root \+ stack=524288 code=0 files=0 '
+             rb'tty=terminal parent=0 elapsed=\d+ms info=su')
+    repeated = issue(vm, b'ps -l 1 1', b'shell running')
+    assert len(repeated) == 2 and all(re.fullmatch(shell, row) for row in repeated), repeated
+    partial = issue(vm, b'ps -l 1 0', b'unknown task: 0')
+    assert len(partial) == 2 and re.fullmatch(shell, partial[0]), partial
+    assert partial[1] == b'exshell: unknown task: 0', partial
+    issue(vm, b'ps -wrong', b'unknown ps option: -wrong')
+    assert issue(vm, b'his', b'unknown ps option: -wrong') == [b'unknown ps option: -wrong']
+    issue(vm, b'stop', b'usage: stop TASK ...')
+    issue(vm, b'kill 0', b'invalid task: 0')
+    issue(vm, b'delay -1', b'usage: delay [SECONDS]')
+    issue(vm, b'mount -rw', b'usage: mount DIR DEVICE [-ro|-rw]')
+    issue(vm, b'unmount', b'usage: unmount DIR')
+    issue(vm, b'load -h', b'usage:')
+    issue(vm, b'load echo FATHER=9999', b'load: HALT 143')
+    issue(vm, b'version >out', b'unsupported shell redirection')
+    assert issue(vm, b'set V=hello ; delay 0 ; echo $V', b'hello') == [b'hello']
+    assert issue(vm, b'cd /bin ; pwd ; cd /', b'/bin') == [b'/bin']
+    assert b'child' in issue(vm, b'echo child & ps ; wait $SON', b'child\n')
+    assert issue(vm, b'ps', b'shell running') == [b'1 shell running']
+
+
+def check_shell_boot(kernel, source, installer, folder):
+    # This folder still has whoami.arm. The installer accepts a partial update.
+    shell = folder/'shell.arm'
+    shell.unlink()
+    for label, expected in (('missing', b'missing program: /bin/shell.arm'),
+                            ('cli', b'/bin/shell.arm: invalid .arm type or ABI')):
+        if label == 'cli':
+            shutil.copyfile(folder/'whoami.arm', shell)
+        disk = folder.parent/('shell-'+label+'.dsk')
+        subprocess.run([installer, source, disk, folder], check=True)
+        with serial(command(kernel, disk)) as vm:
+            output = receive(vm, expected+b'\r\n', 90, expect_failure=True)
+            assert ROOT_PROMPT not in output, output[-512:]
+
+
 def verify(kernel, source, installer, apps):
     fingerprint = sha256(kernel.read_bytes()).digest()
     original = sha256(source.read_bytes()).digest()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)/'apps'
         folder.mkdir()
-        for name in ('pwd','whoami','ls','env','echo','cat','rm','mkdir','cp','mv','du','help','cd',
+        for name in ('shell','pwd','whoami','ls','env','echo','cat','rm','mkdir','cp','mv','du','help','cd',
                      'ls.mx','time','cp.mx','mv.mx',*REQUIRED_COMMANDS):
             shutil.copyfile(apps/(name+'.arm'), folder/(name+'.arm'))
         (folder/'noend.arm').write_bytes(b'ABC')
@@ -250,8 +294,10 @@ def verify(kernel, source, installer, apps):
                 lines = issue(vm, line, expected)
                 if line == b'sethost h=0':
                     assert not lines, lines
+            check_session(vm)
             for name in (b'echo', b'echo.cod'):
                 issue(vm, b'load '+name, b'echo.cod')
+                issue(vm, b'{+echo} version', b'Excelsior iV')
                 issue(vm, b'{+echo} echo test', b'test')
                 assert issue(vm, b'echo standalone', b'standalone') == [b'standalone']
             check_user(vm)
@@ -271,17 +317,33 @@ def verify(kernel, source, installer, apps):
                 if not any(b'spin stopped' in line and b'res=-1' in line for line in lines):
                     raise AssertionError(f'ARM loop did not stop: {lines!r}')
                 assert issue(vm, b'pwd', b'/\n') == [b'/']
-        # Install just the replacement on top of a previously bootable copy.
+        # Replace selected programs on a previously bootable copy.
         update = Path(tmp)/'update'
         update.mkdir()
         shutil.copyfile(folder/'whoami.arm', update/'pwd.arm')
         shutil.copyfile(folder/'hi.arm', update/'env.arm')
+        # A session package cannot enter through the ordinary CLI, and a
+        # CLI program cannot run using the shell task's service interface.
+        shutil.copyfile(folder/'version.arm', update/'whoami.arm')
+        shutil.copyfile(folder/'pwd.arm', update/'mem.arm')
+        # Keep a valid checksum and length so that only the metadata rule fails.
+        invalid = bytearray((folder/'ps.arm').read_bytes())
+        struct.pack_into('<I', invalid, HEADER.size-8, 4)
+        (update/'ps.arm').write_bytes(sealed(invalid+bytes(4)))
+        # delay's service is private to delay, even inside another shell package.
+        shutil.copyfile(folder/'delay.arm', update/'version.arm')
+        probe(update, 'his', 'svc #3', SHELL)
         changed = Path(tmp)/'changed.dsk'
         subprocess.run([installer, disk, changed, update], check=True)
         with serial(command(kernel, changed)) as vm:
             receive(vm, ROOT_PROMPT, 90)
             assert issue(vm, b'pwd', b'su\n') == [b'su']
             issue(vm, b'env USER', b'invalid .arm type or ABI')
+            issue(vm, b'whoami', b'invalid .arm type or ABI')
+            issue(vm, b'mem', b'invalid .arm type or ABI')
+            issue(vm, b'ps', b'invalid .arm metadata size')
+            issue(vm, b'version 0', b'user fault: unknown shell service')
+            issue(vm, b'his', b'user fault: unknown shell service')
             assert issue(vm, b'echo retained', b'retained\n') == [b'retained']
         (folder/'pwd.arm').unlink()
         (folder/'cat.arm').unlink()
@@ -301,6 +363,7 @@ def verify(kernel, source, installer, apps):
                 command_name = name.encode('ascii')
                 issue(vm, command_name+b' -h', b'missing program: /bin/'+command_name+b'.arm')
             assert issue(vm, b'whoami', b'su\n') == [b'su']
+        check_shell_boot(kernel, source, installer, folder)
     assert sha256(kernel.read_bytes()).digest() == fingerprint
     assert sha256(source.read_bytes()).digest() == original
 

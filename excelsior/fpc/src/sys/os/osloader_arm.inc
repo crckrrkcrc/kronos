@@ -57,7 +57,7 @@ begin
   if Header^.RelocCount>Cardinal(Remaining div 4) then InvalidArm('relocation count');
   Dec(Remaining,4*Header^.RelocCount);
   if (Header^.MetaSize<>Cardinal(Remaining)) or
-     ((Kind=ArmCLI) and (Remaining<>0)) or
+     ((Kind in [ArmCLI,ArmShell]) and (Remaining<>0)) or
      ((Kind=ArmAOT) and (Remaining<SizeOf(TArmMeta))) then InvalidArm('metadata size');
   MetaOffset := Bytes-Remaining;
   Sum := Header^.Checksum;

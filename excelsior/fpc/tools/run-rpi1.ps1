@@ -52,9 +52,13 @@ if ($testing) {
         $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
         $installer = './build/rpi1/install/rpi_install'
         $apps = "./build/rpi1/$profileDir/bin-arm"
-        if (-not (Test-Path -LiteralPath (Join-Path $root $installer) -PathType Leaf) -or
-            -not (Test-Path -LiteralPath (Join-Path $root "$apps/pwd.arm") -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath (Join-Path $root $installer) -PathType Leaf)) {
             throw 'Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first.'
+        }
+        foreach ($app in 'pwd','shell','version','delay','mem','his','ps','wait','stop','kill','mount','unmount','load') {
+            if (-not (Test-Path -LiteralPath (Join-Path $root "$apps/$app.arm") -PathType Leaf)) {
+                throw "Missing $app.arm. Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first."
+            }
         }
         $card = & $prepare $sd $folder -GrowXD -InstallApps {
             param($Before, $After)

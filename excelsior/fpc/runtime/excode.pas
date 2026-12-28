@@ -6,6 +6,9 @@ interface
 uses ExLegacyVideo, ExBIO, ExCodeTypes, ExCodeFormat, SysUtils, ExFiles, ExStdIO, ExTskEnv, osLoader;
 
 type
+  {$ifdef EX_RPI_BARE}
+  TShellMonitor = function(Op,Value: LongInt; const Text: RawByteString): LongInt of object;
+  {$endif}
   TCodeImport = ExCodeTypes.TCodeImport;
   TCodeModule = ExCodeTypes.TCodeModule;
   TGraphPump = function(const Memory: array of LongInt; Bitmap,Palette,CursorBase,Timeout: Integer;
@@ -38,6 +41,8 @@ type
     constructor Create(FS: TExFiles; Env,Overrides: TExEnvironment; Base: TCodeGraph);
     destructor Destroy; override;
     {$ifdef EX_RPI_BARE}
+    class procedure RunShellArm(Context: TObject; const Name: string; const Args: TStringArray;
+                                Overrides: TExEnvironment; const LastError: string; Monitor: TShellMonitor); static;
     procedure ReleaseUserSpace;
     {$endif}
     function Resolve(const Command: string; Native: Boolean; CodeOnly: Boolean = False): Boolean;
@@ -73,6 +78,11 @@ begin
   Owner := FS.User;
   if (Base <> nil) and (Owner <> Base.Owner) then Base := nil;
   Parent := Base;
+  {$ifdef EX_RPI_BARE}
+  { Session images are opened by their fixed /bin name, outside the user's
+    code graph. BIN and ALIAS still apply to programs they launch. }
+  if Env=nil then Exit;
+  {$endif}
   Aliases := TExEnvironment.Create;
   if not ((Overrides <> nil) and Overrides.Get('BIN',S)) and not Env.Get('BIN',S) then S := '. /bin /sys';
   Paths := S.Split([' '],TStringSplitOptions.ExcludeEmpty);

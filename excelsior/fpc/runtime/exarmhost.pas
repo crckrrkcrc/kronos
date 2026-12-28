@@ -1,15 +1,20 @@
 unit ExArmHost;
 {$mode objfpc}{$H+}{$B-}
 interface
-uses ExUserArm;
+uses ExUserArm, SysUtils, ExCode, ExTskEnv;
+
+procedure RunShellPackage(Context: TObject; Space: TUserSpace; Entry: Pointer; const Name: string;
+                          const Args: TStringArray; Overrides: TExEnvironment;
+                          const LastError: string; Monitor: TShellMonitor);
 
 procedure RunArmCommand(Context: TObject; Space: TUserSpace; Entry: Pointer);
 
 implementation
-uses Classes, SysUtils, ExArmApi, ExLoader, ExFiles, ExFileTypes, ExFsWalk,
+uses Classes, ExArmApi, ExLoader, ExFiles, ExFileTypes, ExFsWalk,
      ExUsers, ExCommand, ExStdIO, ExBIO, ExDefErrors, ExKronos, ExArmLs,
      ExMxListing, ExMxRuntime, ExTime, ExShellLib, ExTerminal, ExAccounts, ExArmCopy, ExArmMove, ExProgramImports,
-     ExArmAdmin, ExArmClock, ExArmPatch, ExTT2Keys, osBlockDevice
+     ExArmAdmin, ExArmClock, ExArmPatch, ExTT2Keys, osBlockDevice,
+     ExArmShell, ExArmShellTools, ExKernel, ExTskArgs
      {$ifdef EX_BARE_GUI}, ExArmFile, ExArmGui, ExRpiCAD, ExRpiGraph, ExPed, ExValues,
      ExScreen, ExBMG, ExFonts, ExPmWM{$endif};
 
@@ -398,6 +403,42 @@ begin
   end;
 end;
 
+procedure StartShellArm(Space: TUserSpace; Entry: Pointer; const Args: TStringArray);
+var Api: TArmShellApi;
+    Cursor,Limit: PtrUInt;
+    I: Integer;
+begin
+  Cursor := Space.DataBase+SizeOf(Api);
+  Limit := Space.DataBase+ArgLimit;
+  Api.Argc := Length(Args);
+  if SizeUInt(Api.Argc)>(Limit-Cursor) div SizeOf(Pointer) then InvalidBuffer;
+  Api.Argv := PPAnsiChar(Cursor);
+  Inc(Cursor,Api.Argc*SizeOf(Pointer));
+  for I := 0 to Api.Argc-1 do Api.Argv[I] := PutText(Cursor,Limit,Args[I]);
+  Pointer(Api.Service) := Space.Stub(SysShell);
+  System.Move(Api,Pointer(Space.DataBase)^,SizeOf(Api));
+  Space.Start(Entry,Space.DataBase,0);
+end;
+
+function ShellOutput(Task: TExTask; Space: TUserSpace): Boolean;
+var Msg: string;
+begin
+  case Space.R[0] of
+    shWrite: Task.IO.Write(ReadText(Space,Space.R[2],LongInt(Space.R[1])));
+    shFail:
+      begin
+        Msg := ReadText(Space,Space.R[2]);
+        if Space.R[1]<>0 then Msg += ReadText(Space,Space.R[1]);
+        raise ECommandError.Create(Msg);
+      end;
+    shNumber: Task.IO.Write(IntToStr(LongInt(Space.R[1])));
+  else Exit(False) end;
+  Space.R[0] := 0;
+  Result := True;
+end;
+
+{$I exarmshelltoolhost.inc}
+{$I exarmshellhost.inc}
 {$I exarmlshost.inc}
 {$I exarmopthost.inc}
 {$I exarmcopyhost.inc}

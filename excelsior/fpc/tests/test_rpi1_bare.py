@@ -111,6 +111,24 @@ def check_shell(kernel, image):
         vm.stdin.write(b'\r')
         if pasted[5:] not in receive(vm, ROOT_PROMPT).splitlines():
             raise AssertionError('PL011 paste truncated')
+        # Backspace removes one UTF-8 character. Ctrl-U clears the entire line.
+        for keys, echo in (('pд'.encode()+b'\x7fwd', 'pд'.encode()+b'\b \bwd'),
+                           (b'bad\x15pwd', b'bad'+b'\b \b'*3+b'pwd')):
+            vm.stdin.write(keys+b'\r')
+            assert receive(vm, ROOT_PROMPT) == echo+b'\n/\n'+ROOT_PROMPT
+        # Verify the shell's byte limit without imposing it on the child or
+        # overflowing the PL011 FIFO during a long paste.
+        line = b'pwd'.ljust(4096)
+        for ending, answer in ((b'\r', b'/'), (b'x\r', b'exshell: command exceeds 4096 bytes')):
+            for offset in range(0, len(line), 512):
+                part = line[offset:offset+512]
+                vm.stdin.write(part)
+                if receive(vm, part) != part:
+                    raise AssertionError('PL011 paste echo mismatch')
+            vm.stdin.write(ending)
+            assert receive(vm, ROOT_PROMPT) == b'\n'+answer+b'\n'+ROOT_PROMPT
+        vm.stdin.write(b'pwd\r')
+        assert receive(vm, ROOT_PROMPT) == b'pwd\n/\n'+ROOT_PROMPT
         vm.stdin.write(b'echo hello > /tmp/test\r')
         if b'read-only' not in receive(vm, ROOT_PROMPT):
             raise AssertionError('Expected write protection')
