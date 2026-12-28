@@ -106,10 +106,20 @@ begin
 end;
 
 function TFileTable.FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean): Cardinal;
+var Media: ILiveDisk;
+begin
+  if Confirmed then begin
+    Result := FormatDevice(Name,LabelText,Stamp,False,Media);
+    if Result<>K_ok then Exit
+  end;
+  Result := FormatDevice(Name,LabelText,Stamp,Confirmed,Media)
+end;
+
+function TFileTable.FormatDevice(const Name,LabelText: string; Stamp: Cardinal; Confirmed: Boolean; var Media: ILiveDisk): Cardinal;
 begin
   if not SuperUser(FUser) then Exit(K_sec_vio);
   if FVolume=nil then Exit(K_not_ready);
-  Result := FVolume.FormatDevice(Name,LabelText,Stamp,Confirmed);
+  Result := FVolume.FormatDevice(Name,LabelText,Stamp,Confirmed,Media);
 end;
 
 function TFileTable.Mount(const Path,Name: string; ReadOnly: Boolean; out LabelText: string): Cardinal;
@@ -135,6 +145,22 @@ var Chain: TDirectory;
 begin
   Result := Resolve(Path,Chain);
   if Result=K_ok then Node := Chain[High(Chain)];
+end;
+
+function TFileTable.StatForChange(const Path: UTF8String; var Node: TFileNode;
+                                  var VolumeGeneration: Cardinal; CheckPrevious: Boolean): Cardinal;
+var Current: TFileNode;
+    Mounted: Cardinal;
+begin
+  Result := Stat(Path,Current);
+  if Result<>K_ok then Exit;
+  { A remount can reuse the same device slot and identical inode metadata. }
+  Mounted := FVolume.Device(Current.Device).Generation;
+  if CheckPrevious and ((VolumeGeneration<>Mounted) or (Node.Device<>Current.Device) or
+     (Node.Number<>Current.Number) or (Node.Generation<>Current.Generation) or
+     (Node.Protection<>Current.Protection)) then Exit(K_busy);
+  Node := Current;
+  VolumeGeneration := Mounted;
 end;
 
 function TFileTable.Resolve(const Path: UTF8String; out Chain: TDirectory): Cardinal;

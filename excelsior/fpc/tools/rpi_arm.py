@@ -13,7 +13,7 @@ from pathlib import Path
 
 # Keep in sync with runtime/exarmformat.pas. The FPC ABI of ExUserDirect
 # and the generated module numbering are part of the application ABI.
-MAGIC, ABI, CLI, AOT = 0x314D5241, 5, 1, 2
+MAGIC, ABI, CLI, AOT = 0x314D5241, 6, 1, 2
 HEADER = struct.Struct('<9I')
 META = struct.Struct('<7I')
 

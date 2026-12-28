@@ -2,7 +2,7 @@ unit ExArmApi;
 {$mode objfpc}{$H+}
 interface
 
-{ CLI v5. Each task has its own user buffers and SVC stubs. Argv and Cwd are
+{ CLI v6. Each task has its own user buffers and SVC stubs. Argv and Cwd are
   zero-terminated. GetEnv stops at the first zero byte. EnvAt uses byte counts.
   No managed types or RTL calls may cross this interface. }
 type
@@ -58,6 +58,9 @@ type
     { FileOp is present on the standalone graphics target. }
     FileOp: function(C: Pointer; Operation,Value: LongInt; Buffer: Pointer): LongInt; cdecl;
     MoveOp: function(C: Pointer; Operation,Value: LongInt; Buffer: Pointer): LongInt; cdecl;
+    AdminOp: function(C: Pointer; Operation,Value: LongInt; Buffer: Pointer): LongInt; cdecl;
+    ClockOp: function(C: Pointer; Operation,Value: LongInt; Buffer: Pointer): LongInt; cdecl;
+    PatchOp: function(C: Pointer; Operation,Value: LongInt; Buffer: Pointer): LongInt; cdecl;
   end;
   TArmMain = procedure(const Api: TArmApi); cdecl;
 

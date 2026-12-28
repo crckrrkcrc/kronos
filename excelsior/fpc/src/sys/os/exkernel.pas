@@ -139,6 +139,10 @@ type
     { Excelsior wall clock offset is local to this kernel instance. }
     TimeBase: Int64;
     ZoneHours: Integer;
+    { Bare ARM programs share the IP configuration for this boot only.
+      Zero is a valid host address, so it cannot mark an empty slot. }
+    HostAddress: Cardinal;
+    HostConfigured: Boolean;
     property NativeKernel: TKernel read FNative;
     procedure Attach(kernel: TKernel; loader: TLoader);
     constructor Create(Clock: TClockMode = clockManual);

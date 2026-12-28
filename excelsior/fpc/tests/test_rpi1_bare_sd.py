@@ -11,7 +11,9 @@ from test_rpi1 import (BOOT_FAILURE, PARTITION_TABLE, ROOT_PROMPT, SD_SIZE, SECT
 from test_rpi1_bare import receive, serial
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
-from mkxd import D_FILE, Volume
+from mkxd import D_FILE, D_HIDDEN, Volume
+from rpi1_admin import check_admin
+from test_rpi1_arm import probe
 
 
 def command(kernel, card):
@@ -32,20 +34,121 @@ def outside_xd(card, size):
     return digest.digest()
 
 
+def check_patch(vm):
+    # Three bytes form an incomplete last word. Cancelling and declining
+    # must each release the writer and discard edits before the next open.
+    vm.stdin.write(b'echo AB > /armcli.word\r')
+    receive(vm, ROOT_PROMPT)
+    vm.stdin.write(b'pasteof\r')
+    assert receive(vm, ROOT_PROMPT) == b'pasteof\n132'+ROOT_PROMPT
+    for flags, keys, expected in ((b'', b'H0A5958\nQ', b'AB'),
+                                  (b'', b'0A5958\nWn', b'AB'),
+                                  (b' -w', b'0A5958\nW', b'XY')):
+        vm.stdin.write(b'patch /armcli.word'+flags+b'\r')
+        receive(vm, b'00000000=000A4241 ')
+        vm.stdin.write(keys)
+        output = receive(vm, ROOT_PROMPT)
+        if keys.startswith(b'H') and (b'XD files only.' not in output or b'-mem show' in output):
+            raise AssertionError(f'Unexpected patch help: {output!r}')
+        if b'00000000=000A5958 ' not in output or b'exshell:' in output:
+            raise AssertionError(f'patch failed: {output[-512:]!r}')
+        vm.stdin.write(b'cat /armcli.word\r')
+        assert receive(vm, ROOT_PROMPT).splitlines() == [b'cat /armcli.word', expected, ROOT_PROMPT]
+    vm.stdin.write(b'rm /armcli.word\r')
+    receive(vm, ROOT_PROMPT)
+
+
 def seed_archive(card, size):
     # Cross a 4 KiB boundary both during extraction and while reading CR LF.
     payload = b'a'*4095 + b'\r\nb'
     label = struct.pack('<4I', len(payload), 0x302, 0, 0)
+    # Two bytes at offset two cross the three-byte file boundary.
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        probe(folder, 'pasteof', """
+mov r1, #0
+mov r2, #0
+adr r3, filename
+svc #24
+cmp r0, #0
+bne report
+sub sp, sp, #16
+add r3, sp, #8
+str r3, [sp]
+mov r2, #2
+str r2, [sp, #4]
+mov r1, #2
+mov r3, sp
+svc #24
+add sp, sp, #16
+report:
+mov r1, r0
+svc #4
+bx lr
+filename:
+.asciz "/armcli.word"
+.align 2""")
+        program = (folder/'pasteof.arm').read_bytes()
     with card.open('r+b') as image:
         image.seek(XD_LBA * SECTOR)
         volume = Volume(image.read(size))
         entries = list(volume.read_dir(volume.inode(0)))
+        bindir = next(i for name, i, _ in entries if name == 'bin')
+        apps = list(volume.read_dir(volume.inode(bindir)))
+        number = volume.store_file(program, 0, 0)
+        volume._wr(volume._inode_off(number)+52, 0x222)
+        apps.append(('pasteof.arm', number, D_FILE))
+        volume.write_dir(bindir, apps, 0, 0)
         for name, data in [('armcli.pkr', bytes(4080)+label+payload),
                            ('armcli.cut', bytes(4080)+label+payload[:-1])]:
             entries.append((name, volume.store_file(data, 0, 0), D_FILE))
         volume.write_dir(0, entries, 0, 0)
         image.seek(XD_LBA * SECTOR)
         image.write(volume.data)
+
+
+def check_clock(vm, first_boot):
+    def issue(line, expected=b''):
+        vm.stdin.write(line+b'\r')
+        output = receive(vm, ROOT_PROMPT)
+        if expected not in output[len(line)+1:] or (not expected and output.splitlines() != [line, ROOT_PROMPT]):
+            raise AssertionError(f'Unexpected answer to {line!r}: {output!r}')
+
+    # A configured zero address is distinct from an unset host. The next
+    # boot starts with a fresh kernel even though it uses the same XD disk.
+    issue(b'confignet', b'HALT 144')
+    if first_boot:
+        issue(b'sethost h=-1', b'HALT 132')
+        issue(b'sethost h=0')
+        issue(b'confignet', b'HALT 143')
+        issue(b'sethost h=2', b'HALT 141')
+        issue(b'dt 29/02/2001', b'illegal time/date specification')
+        for key, year in [(b'+', b'1989.'), (b'-', b'1987.')]:
+            issue(b'dt 01/01/2020', b'2020.')
+            vm.stdin.write(b'dt -e\r')
+            receive(vm, b'\x1b[24;27H')
+            vm.stdin.write(b'\x1b[D')
+            receive(vm, b'\x1b[24;45H')
+            vm.stdin.write(key+b'\r')
+            if year not in receive(vm, ROOT_PROMPT):
+                raise AssertionError(year)
+        issue(b'dt 29/02/2000,13:14.15', b'Tue  Feb 29  13:14.')
+        vm.stdin.write(b'dt -e\r')
+        receive(vm, b'\x1b[24;27H')
+        vm.stdin.write(b'+')
+        receive(vm, b'\x1b[24;27H')
+        vm.stdin.write(b'\x1b')
+        receive(vm, ROOT_PROMPT)
+        issue(b'dt', b'Tue  Feb 29  13:')
+        issue(b'echo x >/armcli.short')
+        issue(b'tmspo /armcli.short', b'tmspo.read():  (defErrors 163)')
+        issue(b'rm /armcli.short')
+    else:
+        issue(b'dt 31/12/99', b'Fri  Dec 31')
+    issue(b'tmspo /armcli.clock')
+    issue(b'ps -l $SON', b' tmspo timer ')
+    issue(b'kill $SON')
+    issue(b'dt', b'Tue  Feb 29  13:')
 
 
 def check_writes(kernel, card, size):
@@ -61,6 +164,8 @@ def check_writes(kernel, card, size):
                 vm.stdin.write(b'cat /sdtest\r')
                 if expected not in receive(vm, ROOT_PROMPT).splitlines():
                     raise AssertionError(f'Expected {expected!r} after SD reboot')
+            if expected != b'new':
+                check_clock(vm, expected is None)
             vm.stdin.write(line + b'\r')
             if receive(vm, ROOT_PROMPT).splitlines() != [line, ROOT_PROMPT]:
                 raise AssertionError(f'SD command failed: {line!r}')
@@ -158,6 +263,7 @@ def check_writes(kernel, card, size):
         verify_line(b'ln -q x/* y/p$./$.', b'y/pa/a\ny/pb/b\n')
         verify_line(b'cat y/pa/a', b'one\n')
         verify_line(b'cat y/pb/b', b'two\n')
+        check_patch(vm)
         # A second open must not replace the first stream used by diff.
         vm.stdin.write(b'diff /armcli.data /armcli.text\r')
         output = receive(vm, ROOT_PROMPT)
@@ -167,6 +273,7 @@ def check_writes(kernel, card, size):
         names = receive(vm, ROOT_PROMPT).splitlines()
         if b'bin/' not in names or b'sdtest' in names:
             raise AssertionError('Expected the original directory after deletion')
+        check_admin(vm, receive, ROOT_PROMPT)
         vm.stdin.write(b'exit\r')
         receive(vm, b'Excelsior stopped\r\n')
     with card.open('rb') as image:
@@ -174,6 +281,11 @@ def check_writes(kernel, card, size):
         volume = Volume(image.read(size))
     # Compare persisted bytes. Terminal output normalizes line endings.
     files = {name: i for name, i, _ in volume.read_dir(volume.inode(0))}
+    # tmspo stores the clock in one little-endian Kronos word.
+    clock = files['armcli.clock']
+    assert any(i == clock and mode & D_HIDDEN for _, i, mode in volume.read_dir(volume.inode(0)))
+    stamp, = struct.unpack('<I', volume.read_file(volume.inode(clock)))
+    assert 0 <= stamp - 0x1aa34827 < 180, stamp
     for name, tail in [('data', b'\r\nb'), ('text', b'\x1eb'), ('dos', b'\r\nb'), ('dos2', b'\r\r\nb')]:
         assert volume.read_file(volume.inode(files['armcli.'+name])) == b'a'*4095 + tail, name
 
