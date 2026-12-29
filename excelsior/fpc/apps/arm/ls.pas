@@ -1,8 +1,6 @@
-unit ls;
+program ls;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi, ExArmLs;
+uses ExProgram, ExArmApi, ExArmLs;
 
 type
   TOptions = set of (optAll, optReverse, optLong, optNames, optDirs, optFiles);
@@ -135,7 +133,7 @@ begin
   end;
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Options: TOptions;
     First,I: LongInt;
 begin
@@ -148,4 +146,7 @@ begin
   if First = Api.Argc then Show(Api,Api.Cwd,Options)
   else for I := First to Api.Argc-1 do Show(Api,Api.Argv[I],Options);
 end;
+
+begin
+  Run(CurrentApi^)
 end.

@@ -1,10 +1,8 @@
-unit UsrZero;
+program UsrZero;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmLegacy, UsrFileIO;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy, UsrFileIO;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Zeros: array[0..4095] of Byte;
     Bytes,Status,I: LongInt;
 
@@ -26,4 +24,7 @@ begin
   Status:=Stream(lgClose);
   if Status<>0 then Api.CopyOp(Api.Context,cmStop,Status,nil)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

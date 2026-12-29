@@ -1,13 +1,14 @@
-unit UsrHel;
+program UsrHel;
 {$mode objfpc}{$H+}{$J-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
 {$I usrhel.inc}
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 begin
   Api.Write(Api.Context,@Font[0],SizeOf(Font))
 end;
+
+begin
+  Run(CurrentApi^)
 end.

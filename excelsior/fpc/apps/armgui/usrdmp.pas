@@ -1,10 +1,8 @@
-unit UsrDmp;
+program UsrDmp;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Memory: array[0..65535] of Cardinal;
     Offset,N,I,K: LongInt;
     Address,Value: Cardinal;
@@ -55,4 +53,7 @@ begin
     Api.Write(Api.Context,#10,1)
   until False
 end;
+
+begin
+  Run(CurrentApi^)
 end.

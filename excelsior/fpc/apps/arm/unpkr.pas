@@ -1,12 +1,10 @@
-unit Unpkr;
+program Unpkr;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmCopy;
 
 { A PKR disk starts with a 4 KiB sector. Its final four little-endian
   words describe the payload starting at the next sector. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Archive = True;
 var Request: TCopyRequest;
     Input,Output: PAnsiChar;
@@ -48,4 +46,7 @@ begin
   end;
   Service(cmCreate)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

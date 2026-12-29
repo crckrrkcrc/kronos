@@ -1,11 +1,9 @@
-unit UsrRoms;
+program UsrRoms;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi, UsrFileIO;
+uses ExProgram, ExArmApi, UsrFileIO;
 
 { fw/2.2/roms.m. Two banks of 2048 rows with eight byte lanes. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Rows=2048; Lanes=8; Header=8192;
 var Source: array[0..Rows*2*Lanes-1] of Byte;
     Data: array[0..Header+Rows*2-1] of Byte;
@@ -30,4 +28,7 @@ begin
     CreateFile(Api,Name,@Data,SizeOf(Data))
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

@@ -1,10 +1,8 @@
-unit UsrHome;
+program UsrHome;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 var Dir: PAnsiChar;
 
   procedure Print(S: PAnsiChar);
@@ -21,4 +19,7 @@ begin
     Print('"'#10)
   end else Print('#home is not defined'#10)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

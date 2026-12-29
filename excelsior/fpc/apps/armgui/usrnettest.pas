@@ -1,10 +1,8 @@
-unit UsrNetTest;
+program UsrNetTest;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Bytes=6*1024*1024;
       Tail: array[0..1] of Byte=(1,0);
 var I: LongInt;
@@ -36,4 +34,7 @@ begin
   if I<>SizeOf(Tail) then Done(copyNoData);
   Done(Stream(lgClose))
 end;
+
+begin
+  Run(CurrentApi^)
 end.

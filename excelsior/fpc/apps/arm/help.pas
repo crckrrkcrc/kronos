@@ -1,10 +1,8 @@
-unit help;
+program help;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 begin
   if Api.Argc<>0 then Api.Fail(Api.Context,'help: unexpected argument',nil);
   Api.Write(Api.Context,'pwd   cd [DIR]   ls [-1arluDF] [DIR ...]   cat [PATH ...]   whoami   help   home [DIR]   bye   exit'#10,-1);
@@ -27,4 +25,7 @@ begin
   Api.Write(Api.Context,'load MODULE ... [ALIAS=...]   MODULE.cod [ARG ...]   {+MOD -MOD2 =MOD3 FILE} COMMAND'#10,-1);
   Api.Write(Api.Context,'set NAME=VALUE   unset NAME   env [NAME]   cat < FILE   COMMAND > FILE   COMMAND >> FILE'#10,-1);
 end;
+
+begin
+  Run(CurrentApi^)
 end.

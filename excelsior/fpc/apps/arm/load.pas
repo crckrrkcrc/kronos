@@ -1,10 +1,8 @@
-unit load;
+program load;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 var Options: TToolLoad;
     I: LongInt;
   {$I shelltool.inc}
@@ -23,4 +21,7 @@ begin
   end;
   for I:=0 to Options.Count-1 do Api.Service(shLoadCode,I,nil)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

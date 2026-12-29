@@ -1,10 +1,8 @@
-unit Chmode;
+program Chmode;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmAdmin, ExArmLs, ExArmMove;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmAdmin, ExArmLs, ExArmMove;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const InvalidMode = copyBadParam;
 var Path,Spec,UserName: PAnsiChar;
     NewOwner,Mask,I,Size: Integer;
@@ -189,4 +187,7 @@ begin
   end;
   if ChangeMode or (NewOwner<>-1) then Walk else Usage
 end;
+
+begin
+  Run(CurrentApi^)
 end.

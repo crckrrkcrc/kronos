@@ -1,12 +1,10 @@
-unit UsrABC;
+program UsrABC;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmArchive, ExArmCopy, UsrFileIO;
+uses ExProgram, ExArmApi, ExArmArchive, ExArmCopy, UsrFileIO;
 
 { Both source variants use the installed vvv.abc. -o selects the older
   three-file input format and asks before replacing an existing translation. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Path='vvv.abc';
 var
   Current,Incoming: TArmEntry;
@@ -130,4 +128,7 @@ begin
       end
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

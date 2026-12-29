@@ -1,10 +1,8 @@
-unit UsrCreMdl;
+program UsrCreMdl;
 {$mode objfpc}{$H+}{$B-}{$J-}{$codepage utf8}
-interface
-implementation
-uses ExArmApi, ExArmCopy, UsrFootprint;
+uses ExProgram, ExArmApi, ExArmCopy, UsrFootprint;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var
   Spec: TPackage;
   Request: TCopyRequest;
@@ -87,4 +85,7 @@ begin
   end;
   SavePackage(Api,@Name,Spec)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

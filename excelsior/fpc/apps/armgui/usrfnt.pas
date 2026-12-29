@@ -1,10 +1,8 @@
-unit UsrFnt;
+program UsrFnt;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmLegacy, UsrFileIO;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy, UsrFileIO;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const FileName='gt.fnt';
 var Words: array[0..10000] of LongInt;
     I,Size,Last: LongInt;
@@ -33,4 +31,7 @@ begin
   end;
   Api.Write(Api.Context,#10,1)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

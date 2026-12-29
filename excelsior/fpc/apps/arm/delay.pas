@@ -1,10 +1,8 @@
-unit delay;
+program delay;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 var Seconds: LongInt;
   {$I shelltool.inc}
 
@@ -15,4 +13,7 @@ begin
     Fail('usage: delay [SECONDS]');
   Api.Service(shDelay,Seconds,nil)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

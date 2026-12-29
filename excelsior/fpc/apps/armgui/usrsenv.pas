@@ -1,10 +1,8 @@
-unit UsrSenv;
+program UsrSenv;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Marker='%END';
       Prefix='open("';
       Suffix='/profile.@';
@@ -85,4 +83,7 @@ begin
   Code:=Stream(lgClose);
   if Code<>0 then Error(Code)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

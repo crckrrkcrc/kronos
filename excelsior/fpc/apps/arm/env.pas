@@ -1,10 +1,8 @@
-unit env;
+program env;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Value: PAnsiChar;
     Count,I: LongInt;
 begin
@@ -27,4 +25,7 @@ begin
   else Api.Fail(Api.Context,'usage: env [NAME]',nil);
   end;
 end;
+
+begin
+  Run(CurrentApi^)
 end.

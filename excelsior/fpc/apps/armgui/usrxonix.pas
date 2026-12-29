@@ -1,8 +1,6 @@
-unit UsrXonix;
+program UsrXonix;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmGui, Xonix, ExUserMath;
+uses ExProgram, ExArmApi, ExArmGui, Xonix, ExUserMath;
 
 { Xonix uses the embedded FPC remainder helper with a positive constant
   divisor. The ordinary RTL path depends on privileged exception state. }
@@ -79,7 +77,7 @@ begin
   Api.Gui(guiCaption,N,0,@Title)
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Game: TGame;
     Pixels: TPicture;
     Event: TGuiInput;
@@ -115,4 +113,7 @@ begin
     end
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

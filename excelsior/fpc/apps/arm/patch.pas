@@ -1,10 +1,8 @@
-unit Patch;
+program Patch;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmPatch, ExArmClock, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmPatch, ExArmClock, ExArmCopy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const
   Digits: array[0..15] of AnsiChar = '0123456789ABCDEF';
   Up = 128;
@@ -214,4 +212,7 @@ begin
     Check(Api.PatchOp(Api.Context,pmClose,0,nil),'close')
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

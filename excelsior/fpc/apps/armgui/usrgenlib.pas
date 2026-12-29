@@ -1,8 +1,6 @@
-unit UsrGenLib;
+program UsrGenLib;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, UsrFootprint;
+uses ExProgram, ExArmApi, ExArmCopy, UsrFootprint;
 
 { pedTools validates the signatures of the entire table before allowing
   any record to influence the geometry. Only tool number 5 is used here. }
@@ -18,7 +16,7 @@ begin
   Tool.Size:=Data[5,1]; Tool.Drill:=Data[5,2]
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Command: PAnsiChar;
     LengthName: LongInt;
     Spec: TPackage;
@@ -94,4 +92,7 @@ begin
   if Called('genlib.pas') then Dip('CON16',1,16);
   Dip('DIP18W',4,18)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

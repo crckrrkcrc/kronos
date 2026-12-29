@@ -1,10 +1,8 @@
-unit echo;
+program echo;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Value: PAnsiChar;
     Count,I: LongInt;
 begin
@@ -26,4 +24,7 @@ begin
   end;
   Api.Write(Api.Context,#10,1);
 end;
+
+begin
+  Run(CurrentApi^)
 end.

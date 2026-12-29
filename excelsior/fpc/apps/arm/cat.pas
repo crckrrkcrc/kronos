@@ -1,10 +1,8 @@
-unit cat;
+program cat;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var I: Integer;
 
   procedure CopyInput(Path: PAnsiChar);
@@ -30,4 +28,7 @@ begin
   else if Api.WordCount=0 then CopyInput(nil)
   else for I:=0 to Api.WordCount-1 do CopyInput(Api.Words[I]);
 end;
+
+begin
+  Run(CurrentApi^)
 end.

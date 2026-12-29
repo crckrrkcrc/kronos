@@ -1,8 +1,6 @@
-unit Diff;
+program Diff;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmCopy;
 
 type
   TBlock = array[0..copyReadChunk-1] of Byte;
@@ -20,7 +18,7 @@ begin
   for I:=0 to Count-1 do Dest[I] := Source[I]
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const
   Hex: array[0..15] of AnsiChar = '0123456789ABCDEF';
   IOFailure = LongInt($80000001);
@@ -270,4 +268,7 @@ begin
   FlushRows;
   if Terminal then Text(#27'[?25h')
 end;
+
+begin
+  Run(CurrentApi^)
 end.

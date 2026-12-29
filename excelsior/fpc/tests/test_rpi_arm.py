@@ -12,7 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_arm import (ABI, AOT, CLI, COD, HEADER, LIBRARY, MAGIC, MX, SHELL, SHELL_COMMANDS, VERSION,
-                     arm_roots, checksum, cli_name, cli_sources, compile_program, module_ids,
+                     arm_roots, checksum, cli_name, cli_sources, compile_program, is_program, module_ids,
                      pack, package, publish, relocations, user_source)
 
 
@@ -305,10 +305,22 @@ def check_publish():
 
 
 def check_commands():
+    for source in cli_sources(ROOT/'apps/arm'):
+        assert is_program(source), source
+    # GUI programs share units for file access and component footprints.
+    helpers = {'usrfileio.pas', 'usrfootprint.pas'}
+    for source in (ROOT/'apps/armgui').glob('*.pas'):
+        assert is_program(source) == (source.name not in helpers), source
+
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         (folder/'programs').mkdir()
-        (folder/'usrexit.pas').touch()
+        legacy = folder/'usrexit.pas'
+        legacy.write_text("{ Example:\nprogram sample;\n}\nunit UsrExit; interface implementation end.")
+        assert not is_program(legacy)
+        modern = folder/'newcmd.pas'
+        modern.write_text("{$mode objfpc} program NewCmd; begin end.")
+        assert is_program(modern)
         for duplicate in ('exit', 'bye', 'ls.mx', 'exuserlib'):
             source = folder/'programs'/(duplicate+'.pas')
             source.touch()
@@ -323,16 +335,31 @@ def check_commands():
 def check_programs(compiler, rtl):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        def compile_source(name, text):
-            source = folder/(name+'.pas')
+        def compile_source(name, text, shell=False):
+            directory = folder/'session' if shell else folder
+            directory.mkdir(exist_ok=True)
+            source = directory/(name+'.pas')
             source.write_text('program '+name+';\n{$mode objfpc}{$H+}\n'+text)
-            return compile_program(source, folder, compiler, rtl)
+            return compile_program(source, folder, compiler, rtl, shell=shell)
 
         flags = ['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
                  '-T', ROOT/'platform/bare/app.ld', '-e', 'ArmMain', '-o', folder/'sample.elf']
-        objects = compile_source('sample', 'uses SysUtils; begin WriteLn(GetCurrentDir) end.')
+        objects = compile_source('sample', """uses ExProgram, SysUtils;
+begin
+  with CurrentApi^ do Write(Context, Cwd, -1);
+  WriteLn(GetCurrentDir)
+end.""")
         subprocess.run([*flags, *objects], check=True)
         verify(pack(folder/'sample.elf', CLI, b''))
+
+        cli_objects = objects
+        objects = compile_source('sample', """uses ExProgram, ExArmShell;
+begin
+  if ParamCount>0 then CurrentApi^.Service(shWrite, -1, CurrentApi^.Argv[0])
+end.""", shell=True)
+        assert set(objects).isdisjoint(cli_objects)
+        subprocess.run([*flags, *objects], check=True)
+        verify(pack(folder/'sample.elf', SHELL, b''), SHELL)
 
         # A unit may have a startup hook even if its body is never called.
         (folder/'stateful.pas').write_text(
@@ -440,7 +467,7 @@ if __name__ == '__main__':
     check_commands()
     if args.compiler:
         check_programs(args.compiler, args.rtl)
-        print('ARM Pascal startup, initializer and writable state checks OK')
+        print('ARM Pascal CLI and shell startup, initializer and writable state checks OK')
     check_user_source()
     check_named_imports()
     check_publish()

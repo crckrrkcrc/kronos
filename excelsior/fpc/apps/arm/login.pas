@@ -1,10 +1,8 @@
-unit Login;
+program Login;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell;
+uses ExProgram, ExArmShell;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 var State: LongInt;
 begin
   repeat
@@ -18,4 +16,7 @@ begin
     if State=loginReady then Api.Service(shLoginStart,0,nil);
   until False;
 end;
+
+begin
+  Run(CurrentApi^)
 end.

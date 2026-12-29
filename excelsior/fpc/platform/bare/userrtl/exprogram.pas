@@ -3,10 +3,17 @@ unit ExProgram;
 
 interface
 
+{$ifdef EX_ARM_SHELL}
+uses ExArmShell;
+
+type
+  PArmApi = ^TArmShellApi;
+{$else}
 uses ExArmApi;
 
 type
   PArmApi = ^TArmApi;
+{$endif}
 
 function CurrentApi: PArmApi;
 
@@ -17,7 +24,7 @@ implementation
   The compiler treats PASCALMAIN as non-returning. }
 procedure PascalMain; external name 'PASCALMAIN';
 
-procedure ArmMain(const Api: TArmApi); cdecl; assembler; nostackframe; public name 'ArmMain';
+procedure ArmMain(Api: PArmApi); cdecl; assembler; nostackframe; public name 'ArmMain';
 asm
   push {r0,lr}
   bl PascalMain
@@ -64,6 +71,7 @@ procedure InitializeUnits; public name 'fpc_initializeunits';
 begin
 end;
 
+{$ifndef EX_ARM_SHELL}
 { FPC passes the implicit Output handle back as the file argument.
   Only this handle denotes the task's standard output. }
 function GetOutput: Pointer; public name 'fpc_get_output';
@@ -125,5 +133,6 @@ end;
 procedure CheckIO; public name 'fpc_iocheck';
 begin
 end;
+{$endif}
 
 end.

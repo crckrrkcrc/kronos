@@ -1,10 +1,8 @@
-unit mount;
+program mount;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 const Usage = 'usage: mount DIR DEVICE [-ro|-rw]';
 var First: LongInt;
     ReadOnly: Boolean;
@@ -31,4 +29,7 @@ begin
   Text('#"'); Text(Request.Device); Text('" ['); Text(Request.LabelText);
   Text('] mounted at "'); Text(Request.Dir); Text('"'#10)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

@@ -1,10 +1,8 @@
-unit whoami;
+program whoami;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Value: PAnsiChar;
     Count: LongInt;
 begin
@@ -12,4 +10,7 @@ begin
   if Api.GetEnv(Api.Context,'USER',Value,Count) then Api.Write(Api.Context,Value,Count);
   Api.Write(Api.Context,#10,1);
 end;
+
+begin
+  Run(CurrentApi^)
 end.

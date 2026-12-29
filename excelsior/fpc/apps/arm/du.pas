@@ -1,10 +1,8 @@
-unit du;
+program du;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Usage: TArmUsage;
     Total,Percent: LongInt;
     Name: PAnsiChar;
@@ -55,4 +53,7 @@ begin
   Api.WriteNumber(Api.Context,100-Percent);
   Api.Write(Api.Context,'%)'#10,3);
 end;
+
+begin
+  Run(CurrentApi^)
 end.

@@ -1,8 +1,6 @@
-unit MvMx;
+program MvMx;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmMove;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmMove;
 
 type
   TPath = array[0..8191] of AnsiChar;
@@ -22,7 +20,7 @@ begin
   Result := A^=B^
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var
   R: TCopyRequest;
   Home,Pattern,Directory,Source,Target,Name,NewName,Message: TPath;
@@ -340,4 +338,7 @@ begin
   else begin SetHome(Api.Words[Last]); Dec(Last) end;
   for I:=0 to Last do Walk(Api.Words[I])
 end;
+
+begin
+  Run(CurrentApi^)
 end.

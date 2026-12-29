@@ -1,8 +1,6 @@
-unit UsrVObj;
+program UsrVObj;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmLs, ExArmFile, UsrFileIO;
+uses ExProgram, ExArmApi, ExArmLs, ExArmFile, UsrFileIO;
 
 const
   {$I rpimcode.inc}
@@ -10,7 +8,7 @@ const
 
 { vObj.m lists records and instructions as data. The file may be 16 MiB,
   so keep only bounded input and output buffers on the private user stack. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Data: array[0..MaxTransfer-1] of Byte;
     Pos,Limit,Size,WindowEnd,LengthValue,Tag,Index: Integer;
     Path: TFilePath;
@@ -237,4 +235,7 @@ begin
     if Used<>0 then Show
   until False
 end;
+
+begin
+  Run(CurrentApi^)
 end.

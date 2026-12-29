@@ -1,10 +1,8 @@
-unit Shell;
+program Shell;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell;
+uses ExProgram, ExArmShell;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 const TooLong: PAnsiChar = 'exshell: command exceeds 4096 bytes'#10;
 var Line: array[0..ShellLineLimit-1] of Byte;
     Count,Key: LongInt;
@@ -65,4 +63,7 @@ begin
   until Key<0;
   Api.Service(shEcho,1,PAnsiChar(#10));
 end;
+
+begin
+  Run(CurrentApi^)
 end.

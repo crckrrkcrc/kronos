@@ -1,12 +1,10 @@
-unit UsrPlotter;
+program UsrPlotter;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
 { Both p.m examples draw on an SVG plotter with the origin at (0,0).
   Bound the drawing before emitting its viewBox, as in ExSVGPlotter. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const X1=0; Y1=0; X2=200; Y2=200; CX=100; CY=100; Radius=80;
       Name={$ifdef LEO_PLOT}'plotter_leo.pas'{$else}'plotter.pas'{$endif};
   procedure Write(Text: PAnsiChar);
@@ -31,4 +29,7 @@ begin
   Write('<circle cx="'); Number(CX); Write('" cy="'); Number(CY);
   Write('" r="'); Number(Radius); Write('"/>'#10'</g></svg>'#10)
 end;
+
+begin
+  Run(CurrentApi^)
 end.
