@@ -31,6 +31,7 @@ type
     VFP: array[0..15] of QWord;
     FDriver,Published: Boolean;
     FProfile: TProgramProfile;
+    FServiceTickUS: LongWord;
   public
     constructor Create;
     destructor Destroy; override;
@@ -325,6 +326,9 @@ begin
   { Number alone is ambiguous. The kernel selects the profile before entry.
     Next accepts zero only from Stub(0). Each caller reports its own faults
     and saves its continuation or flushes its output on return. }
+  { Kernel mappings and IRQ state are restored here. Keep the stamp across
+    repeated AOT entries into the same address space. }
+  CheckServiceTick(FServiceTickUS);
   Number := Next;
   if Number=0 then Exit(svcReturn);
   case FProfile of

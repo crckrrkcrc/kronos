@@ -1,6 +1,6 @@
 program UsrLRK;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExArmFile, ExArmGrammar, StdIO, tskArgs, BIO, osKernel;
+uses ExArmFile, ExArmGrammar, StdIO, tskArgs, BIO;
 
 { src/users/eugene/ada/lrk.m, algorithm 5.8. Symbol 0 is char_null,
   which terminates each production and denotes end of input. }
@@ -357,7 +357,6 @@ var Names: array[0..SymbolLimit-1] of TName;
     Save(-1);
     I:=0;
     while I<StateCount do begin
-      osKernel.Yield;
       Fetch(I,Source);
       for X:=1 to Symbols-1 do begin
         Current.Count:=0;

@@ -1,6 +1,6 @@
 program CpMx;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExArmCopy, StdIO, tskArgs, BIO, osKernel;
+uses ExArmCopy, StdIO, tskArgs, BIO;
 
 type
   TPath = array[0..8191] of AnsiChar;
