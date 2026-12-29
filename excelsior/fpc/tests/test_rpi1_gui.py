@@ -157,7 +157,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         def type_line(line):
             for char in line:
                 key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot',
-                     '_': 'shift-minus', '-': 'minus', '=': 'equal'}.get(
+                     '_': 'shift-minus', '-': 'minus', '=': 'equal', '+': 'shift-equal'}.get(
                     char, 'shift-' + char.lower() if char.isupper() else char))
             key('ret')
 
@@ -179,6 +179,8 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             wait_for(lambda frame: shell(frame, 9), 'remove example', 30)
             type_line('examples > /examplelog')
             wait_for(lambda frame: shell(frame, 10), 'restore missing example', 60)
+            type_line('sort.283.pas +h sortin > /sortout')
+            wait_for(lambda frame: shell(frame, 11), 'heap sort with user callbacks', 45)
         elif mode == 'create':
             type_line('echo original > /sdtest')
             wait_for(lambda frame: shell(frame, 2), 'XD1 file creation', 45)
@@ -401,15 +403,19 @@ def check_write(command, card, bare=False):
             image.seek(first)
             volume = mkxd.Volume(image.read(end - first))
             entries = volume.read_dir(volume.inode(0))
-            if any(name == 'far.sym' for name, _, _ in entries):
-                raise AssertionError('/far.sym already exists on the template')
+            for name, _, _ in entries:
+                if name in ('far.sym', 'sortin', 'sortout'):
+                    raise AssertionError(f'/{name} already exists on the template')
             data = (struct.pack('<6I', 0x4d5953ff, 5, 65540, 0, 0, 99) + bytes(65540-24)
                     + b'\x50Sample\0MX\0\x80\x00\x88' + struct.pack('<ii', 0, 42) + b'\xfd')
             inode = volume.store_file(data, 0, 0)
-            volume.write_dir(0, entries + [('far.sym', inode, mkxd.D_FILE)], 0, 0)
+            source = volume.store_file(b'z\nm\na\nm\nA\n', 0, 0)
+            volume.write_dir(0, entries + [('far.sym', inode, mkxd.D_FILE),
+                                           ('sortin', source, mkxd.D_FILE)], 0, 0)
             image.seek(first)
             image.write(volume.data)
         run(command, 'model', False)
+        assert inspect('sortout')[1] == b'A\na\nm\nm\nz\n'
         assert inspect('examplelog')[1] == b'Examples ready. Use cd /graph\n'
         assert inspect('graph/sr71.objg1')[1] == b'edited\n'
         assert inspect('graph/paper.raw')[1] == bytes(3 * 360 * 60) + (

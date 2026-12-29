@@ -2,7 +2,9 @@
 import argparse
 import csv
 import re
+import struct
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from hosted_apps import build
 from hosted_audit import MAJOR, APPS, ROOT
 from rpi_extra import EXTRA, build as build_extra
@@ -169,6 +171,28 @@ def arm_bindings(output, slots, libraries):
         + ','.join(map(str, sorted(libraries)))+');\nimplementation\nend.\n')
 
 
+def user_sorts(source, output):
+    """Keep the original MX image and supply the ARM user implementation."""
+    from rpi_arm import parse_root
+    image = source.read_text().split('implementation\n', 1)[1]
+    image = image.removesuffix('end.\n').replace('    NativeBody := True;\n', '')
+    header = ('unit ExAot75_Sorts;\n{$mode objfpc}{$H+}{$B-}{$J-}{$goto on}\ninterface\n'
+              'uses ExCodeTypes, ExDirectApi;\n'
+              'procedure Init75(var Image: TCodeModule);\n'
+              'procedure Run75(var PC: Integer; const D: TDirectContext);\n'
+              'implementation\n')
+    unit = output/source.name
+    body = Path('runtime/exusersorts.inc').read_text()
+    unit.write_text(header + image + body + '\nend.\n')
+    # Only the pool is mapped into guest memory. Read the public procedure
+    # addresses from the following MX table while the image is available.
+    meta = parse_root(75, unit, '').metadata
+    entries = struct.unpack_from('<8I', meta.data, meta.pool*4)
+    table = 'const SortEntry: array[0..7] of Integer = (' + ','.join(map(str, entries)) + ');\n'
+    unit.write_text(header + table + image + body + '\nend.\n')
+    return unit
+
+
 def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
     # Keep module IDs: generated Run procedures refer to the original slot numbers.
     static = Path('runtime/static')
@@ -212,10 +236,15 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
                 raise ValueError(f'Custom dispatcher for ARM slot {n}')
         # A slot can have a native service, a generated body or both. The
         # bCad dispatcher handles selected PCs natively, including in USR builds.
+        if dispatcher.count('      75: NativeSorts;\n') != 1:
+            raise ValueError('Expected the hosted Sorts dispatcher')
+        dispatcher = dispatcher.replace('      75: NativeSorts;\n', '      75: Run75(PC, Direct);\n')
         generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', dispatcher)))
         libraries = {n: sources[units[n].lower()] for n in (generated & used) - external.keys()}
         arm_bindings(output, used | services, libraries)
-        build_library(output, compiler, rtl, sources, libraries)
+        with TemporaryDirectory(dir=output) as temp:
+            libraries[75] = user_sorts(libraries[75], Path(temp))
+            build_library(output, compiler, rtl, sources, libraries)
     linked = sorted(used - external.keys() - libraries.keys())
     (output / 'exstaticuses.inc').write_text(
         ('  ExLibInit, ExArmBindings,\n' if bare else '') + ''.join(f'  {units[n]},\n' for n in linked))

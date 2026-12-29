@@ -11,8 +11,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_app_sections import check_library
-from rpi_arm import arm_roots
-from rpi_cad import cad_modules, registry
+from rpi_arm import arm_roots, user_source
+from rpi_cad import cad_modules, registry, user_sorts
 
 
 def check_dispatch(directory):
@@ -23,8 +23,10 @@ def check_dispatch(directory):
         original = (work/'exstatic.inc').read_text()
         roots = arm_roots(programs)
     generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', original)))
-    lib = generated - roots.keys()
-    assert len(lib) == 300
+    # Hosted keeps the native adapter. ARM exports Sorts from exuserlib.
+    assert original.count('      75: NativeSorts;') == 1
+    lib = (generated - roots.keys()) | {75}
+    assert len(lib) == 301
     dispatch = (directory/'exstatic.inc').read_text()
     assert not re.search(r'\bRun\d+\(', dispatch)
     assert set(map(int, re.findall(r'ArmLibraryEntry\((\d+)\)', dispatch))) == lib
@@ -32,6 +34,7 @@ def check_dispatch(directory):
     expected = re.sub(r'\bRun(\d+)\(PC, Direct\);',
                       lambda m: ('RunArmRoot(PC, Direct);' if int(m[1]) in roots
                                  else f'RunArmRoot(PC, Direct, ArmLibraryEntry({m[1]}));'), original)
+    expected = expected.replace('75: NativeSorts;', '75: RunArmRoot(PC, Direct, ArmLibraryEntry(75));')
     # Include the two nested case statements that select native CAD services.
     assert dispatch.split('  procedure RunBlock;', 1)[1] == expected.split('  procedure RunBlock;', 1)[1]
     metadata = (directory/'exlibinit.pas').read_text()
@@ -58,6 +61,21 @@ def check_image(directory):
     symbols = {name: int(value, 16) for value, name in re.findall(
         r'^([a-fA-F0-9]+) [tTD] (\S+)$', listing, re.M)}
     check_library({}, symbols)
+    assert 'NATIVESORTS' not in listing and 'EXSORTS_' not in listing
+
+
+def check_sorts(directory):
+    # Compile the same translated unit as the ARM packer. Read entry PCs and
+    # the KOI8-R pool independently from the kernel's generated initializer.
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        (work/'exlibinit.pas').write_bytes((directory/'exlibinit.pas').read_bytes())
+        unit = user_sorts(Path('src/sys/api/exaot75_sorts.pas'), work)
+        unit.write_text(user_source(unit.read_text()))
+        subprocess.run([os.environ.get('FPC','fpc'), '-B', '-Cr', '-Co', '-Ci',
+                        '-Furuntime', '-Fu'+tmp, '-FU'+tmp, '-FE'+tmp,
+                        'tests/testusersorts.pas'], check=True)
+        subprocess.run([work/'testusersorts'], check=True, timeout=30)
 
 
 def check_loader(directory):
@@ -83,4 +101,5 @@ if __name__ == '__main__':
     slots = check_dispatch(args.directory)
     check_image(args.directory)
     check_loader(args.directory)
+    check_sorts(args.directory)
     print(f'{len(slots)} named AOT exports loaded from exuserlib.cod OK')

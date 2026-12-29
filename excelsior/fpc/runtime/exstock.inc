@@ -283,6 +283,7 @@
     ReturnFrame;
   end;
 
+  {$ifndef EX_RPI_BARE}
   procedure NativeSorts;
   var N,Context,Count,CompareToken,SwapToken,Bound,K,X,Y: Integer;
       Left,Right: RawByteString;
@@ -357,7 +358,7 @@
     else Trap('Sorts private procedure') end;
     ReturnFrame;
   end;
-
+  {$endif}
 
   procedure NativeFsWalk;
   var N,Id,Dest,Last,W,Posn: Integer;
