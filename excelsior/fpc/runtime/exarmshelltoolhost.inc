@@ -1,7 +1,8 @@
 { A tool runs in the caller's task. Bind services to the command chosen
   before entering USR, never to a name or task pointer supplied by the image. }
 procedure RunShellTool(Task: TExTask; Space: TUserSpace; Entry: Pointer; const Name: string;
-                       const Args: TStringArray; Overrides: TExEnvironment; const LastError: string);
+                       const Args: TStringArray; Overrides: TExEnvironment; const LastError: string;
+                       Monitor: TShellMonitor);
 const
   TicksPerSecond = 1000 div TickMilliseconds;
   MaxDelay = High(LongInt) div TicksPerSecond;
@@ -18,6 +19,9 @@ var Allowed: set of Byte;
     Env: TExEnvironment;
     Params: TExArguments;
     Options: TToolLoad;
+    Item: TToolVar;
+    Key,Data: string;
+    PrivateEntry: Boolean;
 
   procedure Reject;
   begin
@@ -97,6 +101,12 @@ begin
     'mount': Allowed := [shMount];
     'unmount': Allowed := [shUnmount];
     'load': Allowed := [shTaskId,shLoadOptions,shLoadCode];
+    'set': Allowed := [shReadVar,shMatchVar,shPutVar];
+    'unset': Allowed := [shRemoveVar];
+    'chdir': Allowed := [shChDir];
+    'su','us': Allowed := [shPrivilege];
+    'exit','bye': Allowed := [shEndSession];
+    'home': Allowed := [shReadHome,shHomeText,shUseHome];
   else Reject end;
   Env := nil;
   Params := nil;
@@ -116,6 +126,66 @@ begin
       Limit := Space.DataBase+ValueLimit;
       Reply := 0;
       case Op of
+        shChDir: begin
+          Dir := ReadText(Space,Address);
+          Check(Task.Files.ChDir(Dir),Dir);
+          Task.Env.Put('CD',Task.Files.Cwd)
+        end;
+        shReadVar: begin
+          CheckWords(Space,Address,SizeOf(Item));
+          System.Move(Pointer(Address)^,Item,SizeOf(Item));
+          Key := ReadText(Space,PtrUInt(Item.Key));
+          Reply := varMissing;
+          if Task.Env.Get(Key,Data) then begin
+            if Task.Env.IsPrivate(Key) then Reply := varPrivate else Reply := varPublic
+          end;
+          { The key can itself be the result of shMatchVar in this same
+            scratch area. Export a fresh pair after copying it to SYS. }
+          Item.Key := Export(Key);
+          Item.Data := Export(Data);
+          System.Move(Item,Pointer(Address)^,SizeOf(Item))
+        end;
+        shMatchVar: begin
+          if (Length(Args)<>1) or (Value<0) then InvalidBuffer;
+          if Task.Env.Entry(Value,Key,Data,PrivateEntry) then begin
+            Reply := 1;
+            if ExFsWalk.Matches(Args[0],Key) then ReturnLine(Key)
+            else begin
+              CheckWords(Space,Address,SizeOf(Pointer));
+              PPAnsiChar(Address)^ := nil
+            end
+          end
+        end;
+        shPutVar: begin
+          CheckWords(Space,Address,SizeOf(Item));
+          System.Move(Pointer(Address)^,Item,SizeOf(Item));
+          Key := ReadText(Space,PtrUInt(Item.Key));
+          CheckShellName(Key);
+          Data := ReadText(Space,PtrUInt(Item.Data));
+          Task.Env.Put(Key,Data,Value<>0)
+        end;
+        shRemoveVar: begin
+          Key := ReadText(Space,Address);
+          CheckShellName(Key);
+          Task.Env.Remove(Key)
+        end;
+        shPrivilege,shEndSession: begin
+          if not Assigned(Monitor) or (Length(Args)<>0) then Reject;
+          Monitor(Op,Ord(Name='su'),'')
+        end;
+        shReadHome:
+          if Task.Env.Get('HOME',Data) then begin
+            ReturnLine(Data);
+            Reply := 1
+          end;
+        shHomeText,shUseHome: begin
+          if not Assigned(Monitor) then Reject;
+          if Op=shHomeText then Monitor(Op,0,ReadText(Space,Address))
+          else begin
+            if Length(Args)<>1 then Reject;
+            Monitor(Op,0,Args[0])
+          end
+        end;
         shInteger: begin
           if (Value<0) or (Value>=Length(Args)) then InvalidBuffer;
           Reply := StrToIntDef(Args[Value],-1)

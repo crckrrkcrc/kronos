@@ -24,8 +24,24 @@ const
   shMaxDelay = 31;
   shLastError = 32;
   shTaskById = 33;
+  shChDir = 34;
+  shReadVar = 35;   { Missing, public or private. Key and Data expire at next export. }
+  shMatchVar = 36;  { Enumerate by index with the shell's wildcard rules. }
+  shPutVar = 37;
+  shRemoveVar = 38;
+  shPrivilege = 39; { The loader selects the direction from the command name. }
+  shEndSession = 40;
+  shReadHome = 41;
+  shHomeText = 42;
+  shUseHome = 43;
+  varMissing = 0;
+  varPublic = 1;
+  varPrivate = 2;
 
 type
+  TToolVar = record
+    Key,Data: PAnsiChar;
+  end;
   TToolHeap = record
     Total,Free,Busy: Cardinal;
   end;

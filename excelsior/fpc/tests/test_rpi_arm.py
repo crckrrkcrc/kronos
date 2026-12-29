@@ -145,18 +145,21 @@ def check_directory(directory):
     files = {path.stem for path in directory.glob('*.arm')}
     names = {cli_name(path) for path in (ROOT/'apps/arm').glob('*.pas')}
     session = {'shell', 'login', 'version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
-               'mount', 'unmount', 'load'}
+               'mount', 'unmount', 'load', 'set', 'unset', 'su', 'us', 'exit', 'chdir', 'home', 'bye'}
     assert session == {'shell', 'login', *SHELL_COMMANDS}
-    assert session <= names, sorted(session - names)
+    assert session - {'bye'} <= names, sorted(session - {'bye'} - names)
     cli = names - session
     required = {'cp.mx', 'mv.mx', 'ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
                 'mkfs', 'mknode', 'chmode', 'mou', 'dt', 'tmspo', 'patch', 'sethost', 'confignet'}
     assert required <= cli, sorted(required - cli)
     assert {'cpmx', 'mvmx', 'rmmx'}.isdisjoint(files)
+    assert 'cd' in cli
     cli.add('ls.mx')
     assert (directory/'ls.mx.arm').read_bytes() == (directory/'ls.arm').read_bytes()
     programs = cli | session
+    assert len(programs) == 54
     assert programs <= files, sorted(programs - files)
+    assert (directory/'bye.arm').read_bytes() == (directory/'exit.arm').read_bytes()
     for name in cli:
         verify((directory/(name+'.arm')).read_bytes())
     for name in session:
@@ -170,6 +173,7 @@ def check_directory(directory):
                 expected = (directory/(first+'.arm')).read_bytes()
                 assert (directory/(command+'.arm')).read_bytes() == expected, command
         migrated = {
+            'examples',
             'oldls.pas', 'oldmv.pas', 'stat.pas', 're.m86o.pas', 'rom.i41.pas',
             'roms.pas', 'vmstat.pas', 'vmstat2.pas', 'vobj.pas',
             'cremdl.pas', 'cremdl10.pas', 'genlib.pas', 'genlib6.pas',
@@ -191,6 +195,7 @@ def check_directory(directory):
         assert len(roots) == 199
         assert roots[158].command == 'config' and roots[839].command == 'abc.839'
         assert files == programs | set(COMMANDS) | {root.command for root in roots.values()}
+        assert len(files) == 301
         for name in COMMANDS:
             verify((directory/(name+'.arm')).read_bytes())
         for root in roots.values():

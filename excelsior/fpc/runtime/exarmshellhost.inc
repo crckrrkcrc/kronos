@@ -8,7 +8,7 @@ begin
   Task := Context as TExTask;
   if (Name<>'shell') and (Name<>'login') then
   begin
-    RunShellTool(Task,Space,Entry,Name,Args,Overrides,LastError);
+    RunShellTool(Task,Space,Entry,Name,Args,Overrides,LastError,Monitor);
     Exit;
   end;
   if not Assigned(Monitor) then raise ECommandError.Create('shell requires a session');

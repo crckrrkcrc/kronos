@@ -19,11 +19,14 @@ type
     procedure ReportChild(const Info: TTaskInfo);
     procedure ExecuteLine(const Line: string; Background: Boolean; Overrides: TExEnvironment);
     {$ifndef EX_RPI_BARE}procedure ShowTasks(const Args: TStringArray);{$endif}
-    procedure ShowEnvironment(const Pattern: string);
+    {$ifndef EX_RPI_BARE}procedure ShowEnvironment(const Pattern: string);{$endif}
     function CommandFile(const Args: TStringArray; Implicit,Silent: Boolean): Boolean;
     function ScriptLine(var Line: string): Boolean;
   protected
     ShellResult: Integer;
+    {$ifdef EX_RPI_BARE}
+    function SessionService(Op,Value: LongInt; const Text: RawByteString): LongInt;
+    {$endif}
     procedure ExecuteTokens(const Full: TStringArray; const Redirect: TRedirect;
                             Background: Boolean; Overrides: TExEnvironment);
     function ReadShellLine(out Line: RawByteString): Boolean;
@@ -36,12 +39,15 @@ type
     procedure GetEcho(out Value: RawByteString);
   end;
 
+{$ifdef EX_RPI_BARE}
+procedure CheckShellName(const Name: string);
+{$endif}
 function SplitCommand(const Line: string; out Redirect: TRedirect): TStringArray;
 function Prompt(T: TExTask): string;
 procedure ReadPrompt(Env: TExEnvironment; out Text: RawByteString; out InsertMode,Bell: Boolean);
 
 implementation
-uses {$ifdef EX_RPI_BARE}ExCode,{$endif} ExFileTypes, ExProgramImports, ExCommand, ExFiles, ExUsers, ExKernel, ExXD, ExDefErrors, ExFsWalk, ExKronos;
+uses {$ifdef EX_RPI_BARE}ExCode, ExArmShellTools,{$endif} ExFileTypes, ExProgramImports, ExCommand, ExFiles, ExUsers, ExKernel, ExXD, ExDefErrors, ExFsWalk, ExKronos;
 
 function SplitCommand(const Line: string; out Redirect: TRedirect): TStringArray;
 var I,Used: Integer;
@@ -341,6 +347,18 @@ begin
   Inc(P);
 end;
 
+{ Session commands and temporary environment prefixes share the same
+  restrictions. Package code may parse a name but cannot relax this check. }
+procedure CheckShellName(const Name: string);
+begin
+  if (Name = '') or (Pos('=',Name) <> 0) or (Pos(' ',Name) <> 0) or (Pos(#0,Name) <> 0) then
+    raise ECommandError.Create('invalid variable name');
+  case Name of
+    'NAME','ARGS','CD','USER','TASK','FATHER','STDIN','STDOUT':
+      raise ECommandError.Create('reserved variable: ' + Name);
+  end;
+end;
+
 procedure ChangeEnvironment(Env: TExEnvironment; const Cmd: string; const Args: TStringArray);
 var Name,Value: string;
     P: Integer;
@@ -357,15 +375,20 @@ begin
   end;
   PrivateEntry := Copy(Name,1,1) = '.';
   if PrivateEntry then Delete(Name,1,1);
-  if (Name = '') or (Pos('=',Name) <> 0) or (Pos(' ',Name) <> 0) or (Pos(#0,Name) <> 0) then
-    raise ECommandError.Create('invalid variable name');
-  case Name of
-    'NAME','ARGS','CD','USER','TASK','FATHER','STDIN','STDOUT':
-      raise ECommandError.Create('reserved variable: ' + Name);
-  end;
+  CheckShellName(Name);
   if Cmd = 'set' then Env.Put(Name,Value,PrivateEntry) else Env.Remove(Name);
 end;
 
+{$ifdef EX_RPI_BARE}
+function TExShellLib.SessionService(Op,Value: LongInt; const Text: RawByteString): LongInt;
+begin
+  Result := 0;
+  case Op of
+    shPrivilege: ChangePrivilege(Value<>0);
+    shEndSession: Stop(0);
+  else raise ECommandError.Create('user fault: unknown session service') end;
+end;
+{$else}
 procedure TExShellLib.ShowEnvironment(const Pattern: string);
 const Keys = 'USER HOME NAME SHELL TASK FATHER BASE SON STK CEMETRY ALIAS CD BIN SYM ETC REF TTY KEY PROMPT INSERT ECHO BELL';
 var Entries: TStringArray;
@@ -405,6 +428,8 @@ begin
     end;
   end;
 end;
+
+{$endif}
 
 procedure TExShellLib.SystemCommand(const Cmd,CommandEcho: RawByteString);
 var P,Fin,K: Integer;
@@ -585,10 +610,24 @@ begin
     end
     else
     begin
+      {$ifdef EX_RPI_BARE}
+      Args := TStringArray.Create(Cmd);
+      Cmd := 'set';
+      {$else}
       ChangeEnvironment(T.Env,'set',TStringArray.Create(Cmd));
       Exit;
+      {$endif}
     end;
   end;
+  {$ifdef EX_RPI_BARE}
+  { cd without a path prints the directory via the existing CLI image.
+    A directory change must instead run in the current session. }
+  if (Cmd='cd') and (Length(Args)<>0) then
+    TCodeGraph.RunShellArm(T,'chdir',Args,Overrides,LastError,nil)
+  else if (Cmd='exit') or (Cmd='su') or (Cmd='us') or
+          (Cmd='set') or (Cmd='unset') then
+    TCodeGraph.RunShellArm(T,Cmd,Args,Overrides,LastError,@SessionService)
+  {$else}
   if Cmd = 'exit' then
   begin
     if Length(Args) <> 0 then raise ECommandError.Create('exit: unexpected argument');
@@ -611,6 +650,7 @@ begin
     if Length(Args) <> 0 then raise ECommandError.Create(Cmd+': unexpected argument');
     ChangePrivilege(Cmd = 'su');
   end
+  {$endif}
   {$ifdef EX_RPI_BARE}
   { Run in the session so commands see its jobs and module cache and
     never replace SON with an auxiliary child. }

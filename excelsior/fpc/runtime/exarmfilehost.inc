@@ -14,6 +14,16 @@ begin
   { Extension services have their own request layouts. Only the original
     operations use TArmFileRequest. }
   case Op of
+    afInstallBatch: begin
+      { Only the embedded public assets are addressable. Names, file data
+        and target directory never come from the caller. }
+      Index:=Call.Space.R[2];
+      if (Index>High(Integer)) or (Index mod ExampleBatch<>0) then InvalidBuffer;
+      N:=InstallExampleBatch(Call.Task,Index,ExampleBatch);
+      if N<0 then InvalidBuffer;
+      Call.Space.R[0]:=N;
+      Exit
+    end;
     100..149: begin ModelService(Call); Exit end;
     150..199: begin LegacyService(Call); Exit end;
     200..249: begin GrammarService(Call); Exit end;

@@ -7,6 +7,7 @@ procedure RegisterRpiApps(Loader: TExLoader);
 {$ifdef EX_BARE_GUI}
 procedure CheckForeground(T: TExTask);
 procedure PrepareResources(T: TExTask; const Folder: string; Number: Integer=0);
+function InstallExampleBatch(T: TExTask; First,Limit: Integer): Integer;
 {$endif}
 procedure RunGraph(T: TExTask; G: TCodeGraph; const ModuleName: string; Number: Integer);
 
@@ -17,11 +18,18 @@ uses SysUtils, ExFiles, ExFileTypes, ExUsers, ExStdIO, ExDefErrors, ExFonts, ExV
 
 {$I exrpiresources.inc}
 
+{$ifdef EX_BARE_GUI}
+function InstallExampleBatch(T: TExTask; First,Limit: Integer): Integer;
+begin
+  Result:=InstallResourceRange(T.Files,'',0,First,Limit)
+end;
+{$else}
 procedure RunExamples(T: TExTask);
 begin
   InstallResources(T.Files,'',0);
   T.IO.WriteLn('Examples ready. Use cd /graph')
 end;
+{$endif}
 
 procedure PrepareResources(T: TExTask; const Folder: string; Number: Integer{$ifndef EX_BARE_GUI}=0{$endif});
 var Code: Cardinal;
@@ -100,8 +108,8 @@ end;
 {$endif}
 procedure RegisterRpiApps(Loader: TExLoader);
 begin
-  Loader.RegisterModule('examples',[],0,nil,nil,@RunExamples);
   {$ifndef EX_BARE_GUI}
+  Loader.RegisterModule('examples',[],0,nil,nil,@RunExamples);
   Loader.RegisterModule('xonix',[],0,nil,nil,@RunXonix);
   Loader.RegisterModule('desktop',[],0,nil,nil,@RunDesktop);
   Loader.RegisterModule('ped',[],0,nil,nil,@RunPed);

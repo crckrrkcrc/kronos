@@ -11,6 +11,7 @@ GUI = ('desktop', 'ped', 'xonix')
 # Preserve the original commands. Aliases of the same translated program
 # are installed as identical images under their own names.
 OPTIONAL = {
+    'examples': 'examples',
     'hello.pas': 'hello', 'hel.pas': 'hel', 'strtest.pas': 'strtest',
     'pc_t9p5d7.pas': 't9p5d7', 'm2_t9p5d7.pas': 't9p5d7',
     'plotter.pas': 'plotter', 'plotter_leo.pas': 'plotter_leo',
