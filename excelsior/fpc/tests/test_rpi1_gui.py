@@ -409,13 +409,15 @@ def check_write(command, card, bare=False):
             data = (struct.pack('<6I', 0x4d5953ff, 5, 65540, 0, 0, 99) + bytes(65540-24)
                     + b'\x50Sample\0MX\0\x80\x00\x88' + struct.pack('<ii', 0, 42) + b'\xfd')
             inode = volume.store_file(data, 0, 0)
-            source = volume.store_file(b'z\nm\na\nm\nA\n', 0, 0)
+            # sort.283 strips leading blanks via Strings.print. The remaining
+            # text crosses the 128-byte boundary of the Formats writer.
+            source = volume.store_file(b'z\nm\na\nm\nA\n  ' + b'x'*129 + b'\n', 0, 0)
             volume.write_dir(0, entries + [('far.sym', inode, mkxd.D_FILE),
                                            ('sortin', source, mkxd.D_FILE)], 0, 0)
             image.seek(first)
             image.write(volume.data)
         run(command, 'model', False)
-        assert inspect('sortout')[1] == b'A\na\nm\nm\nz\n'
+        assert inspect('sortout')[1] == b'A\na\nm\nm\n' + b'x'*129 + b'\nz\n'
         assert inspect('examplelog')[1] == b'Examples ready. Use cd /graph\n'
         assert inspect('graph/sr71.objg1')[1] == b'edited\n'
         assert inspect('graph/paper.raw')[1] == bytes(3 * 360 * 60) + (
