@@ -15,7 +15,7 @@ from test_rpi1_bare import ROOT_PROMPT, command, receive, serial
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent/'tools'))
 sys.path.insert(0, str(ROOT/'tools'))
-from mkxd import D_DIR, D_FILE, Volume
+from mkxd import D_DIR, D_FILE, D_HIDDEN, Volume
 from rpi_arm import ABI, AOT, CLI, HEADER, SHELL, SHELL_COMMANDS, checksum, package
 
 REQUIRED_COMMANDS = ('ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
@@ -57,10 +57,21 @@ def bin_entries(volume):
 def add_home(volume):
     profile = volume.store_file(b'PROFILEVAR=ok\x1e', 0, 0)
     directory = volume.alloc_inode()
-    volume.write_dir(directory, [('profile.@', profile, D_FILE)], 0, 0)
-    entries = volume.read_dir(volume.inode(0))
-    assert not any(name == 'rpi-home' for name, _, _ in entries)
-    volume.write_dir(0, entries + [('rpi-home', directory, D_DIR)], 0, 0)
+    root = volume.read_dir(volume.inode(0))
+    assert not any(name == 'rpi-home' for name, _, _ in root)
+    volume.write_dir(0, root + [('rpi-home', directory, D_DIR)], 0, 0)
+    # Keep each XD1 component short while exceeding the ShortString byte limit.
+    entries = [('profile.@', profile, D_FILE)]
+    path = '/rpi-home'
+    for i in range(9):
+        name = f'каталог{i}-' + 'x'*16
+        child = volume.alloc_inode()
+        volume.write_dir(directory, entries + [(name, child, D_DIR)], 0, 0)
+        entries = [('..', directory, D_DIR | D_HIDDEN)]
+        directory = child
+        path += '/' + name
+    volume.write_dir(directory, entries, 0, 0)
+    return path.encode()
 
 
 def sealed(data):
@@ -208,7 +219,7 @@ def check_user(vm):
     assert issue(vm, b'pwd', b'/\n') == [b'/']
 
 
-def check_session(vm):
+def check_session(vm, deep_path):
     issue(vm, b'version', b'Excelsior iV  v1.310')
     issue(vm, b'ps -l', b'shell running user=su group=root +')
     shell = (rb'1 shell running user=su group=root \+ stack=524288 code=0 files=0 '
@@ -242,7 +253,10 @@ def check_session(vm):
     issue(vm, b'us invalid', b'us: unexpected argument')
     issue(vm, b'exit 1', b'exit: unexpected argument')
     issue(vm, b'cd a b', b'usage: cd [DIR]')
+    issue(vm, b'/bin/arm/cd.cod extra', b'cd: unexpected argument')
     assert issue(vm, b'cd', b'#current directory: /') == [b'#current directory: /']
+    assert issue(vm, b'cd '+deep_path+b' ; pwd ; cd ; cd /', deep_path) == [
+        deep_path, b'#current directory: '+deep_path]
     assert issue(vm, b'cd /bin ; pwd ; cd /', b'/bin') == [b'/bin']
     assert issue(vm, b'CD=/bin ; pwd ; CD=/', b'/bin') == [b'/bin']
     # home runs profile.@, which starts another ARM session tool in this task.
@@ -293,7 +307,7 @@ def verify(kernel, source, installer, apps):
             assert before.read_file(before.inode(number)) == volume.read_file(volume.inode(number))
         del before
         add_fixtures(volume)
-        add_home(volume)
+        deep_path = add_home(volume)
         volume.save(disk)
         conflict = Path(tmp)/'conflict'
         conflict.mkdir()
@@ -357,7 +371,7 @@ def verify(kernel, source, installer, apps):
                 lines = issue(vm, line, expected)
                 if line == b'sethost h=0':
                     assert not lines, lines
-            check_session(vm)
+            check_session(vm, deep_path)
             for name in (b'echo', b'echo.cod'):
                 issue(vm, b'load '+name, b'echo.cod')
                 issue(vm, b'{+echo} version', b'Excelsior iV')

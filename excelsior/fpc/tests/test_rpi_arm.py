@@ -12,7 +12,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_arm import (ABI, AOT, CLI, COD, HEADER, LIBRARY, MAGIC, MX, SHELL, SHELL_COMMANDS, VERSION,
-                     arm_roots, checksum, cli_name, module_ids, pack, package, publish, relocations, user_source)
+                     arm_roots, checksum, cli_name, cli_sources, compile_program, module_ids,
+                     pack, package, publish, relocations, user_source)
 
 
 def check_user_source():
@@ -151,6 +152,7 @@ def check_failed_library():
             else:
                 raise AssertionError('Published over an output directory')
         with (patch('rpi_arm.arm_roots', return_value={}),
+              patch('rpi_arm.compile_program', return_value=[]),
               patch('rpi_arm.pack', return_value=b'new'),
               patch('rpi_arm.subprocess.run'),
               patch('rpi_arm_gui.COMMANDS', ()),
@@ -302,9 +304,58 @@ def check_publish():
         assert (output/'keep.txt').read_bytes() == b'keep'
 
 
+def check_commands():
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp)
+        (folder/'programs').mkdir()
+        (folder/'usrexit.pas').touch()
+        for duplicate in ('exit', 'bye', 'ls.mx', 'exuserlib'):
+            source = folder/'programs'/(duplicate+'.pas')
+            source.touch()
+            try:
+                cli_sources(folder)
+            except ValueError:
+                source.unlink()
+            else:
+                raise AssertionError(f'Accepted duplicate command {duplicate}')
+
+
+def check_programs(compiler, rtl):
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        def compile_source(name, text):
+            source = folder/(name+'.pas')
+            source.write_text('program '+name+';\n{$mode objfpc}{$H+}\n'+text)
+            return compile_program(source, folder, compiler, rtl)
+
+        flags = ['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
+                 '-T', ROOT/'platform/bare/app.ld', '-e', 'ArmMain', '-o', folder/'sample.elf']
+        objects = compile_source('sample', 'uses SysUtils; begin WriteLn(GetCurrentDir) end.')
+        subprocess.run([*flags, *objects], check=True)
+        verify(pack(folder/'sample.elf', CLI, b''))
+
+        # A unit may have a startup hook even if its body is never called.
+        (folder/'stateful.pas').write_text(
+            "unit Stateful; interface implementation initialization WriteLn('init') end.")
+        try:
+            compile_source('startup', 'uses SysUtils, Stateful; begin WriteLn(GetCurrentDir) end.')
+        except ValueError as error:
+            assert 'INIT$_$STATEFUL' in str(error)
+        else:
+            raise AssertionError('Ignored program initializer')
+
+        objects = compile_source('mutable', """uses SysUtils;
+var Path: PAnsiChar;
+procedure Store;
+begin Path := GetCurrentDir end;
+begin Store; WriteLn(Path) end.""")
+        result = subprocess.run([*flags, *objects], capture_output=True, text=True)
+        assert result.returncode and 'requires writable globals' in result.stderr, result.stderr
+
+
 def check_directory(directory):
     files = {path.stem for path in directory.glob('*.cod')}
-    names = {cli_name(path) for path in (ROOT/'apps/arm').glob('*.pas')}
+    names = {cli_name(path) for path in cli_sources(ROOT/'apps/arm')}
     session = {'shell', 'login', 'version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
                'mount', 'unmount', 'load', 'set', 'unset', 'su', 'us', 'exit', 'chdir', 'home', 'bye'}
     assert session == {'shell', 'login', *SHELL_COMMANDS}
@@ -314,7 +365,7 @@ def check_directory(directory):
                 'mkfs', 'mknode', 'chmode', 'mou', 'dt', 'tmspo', 'patch', 'sethost', 'confignet'}
     assert required <= cli, sorted(required - cli)
     assert {'cpmx', 'mvmx', 'rmmx'}.isdisjoint(files)
-    assert 'cd' in cli
+    assert {'cd','pwd'} <= cli
     cli.add('ls.mx')
     assert (directory/'ls.mx.cod').read_bytes() == (directory/'ls.cod').read_bytes()
     programs = cli | session
@@ -381,7 +432,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', nargs='?', type=Path)
     parser.add_argument('--loader', type=Path, help='host format test built with FPC')
+    parser.add_argument('--compiler', help='ARM cross-compiler for program tests')
+    parser.add_argument('--rtl', type=Path, help='embedded RTL for program tests')
     args = parser.parse_args()
+    if bool(args.compiler) != bool(args.rtl):
+        parser.error('--compiler and --rtl must be supplied together')
+    check_commands()
+    if args.compiler:
+        check_programs(args.compiler, args.rtl)
+        print('ARM Pascal startup, initializer and writable state checks OK')
     check_user_source()
     check_named_imports()
     check_publish()

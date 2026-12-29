@@ -480,6 +480,7 @@ test-rpi1-apps:
 
 .PHONY: rpi1-bare test-rpi1-bare run-rpi1-bare rpi1-bare-sd test-rpi1-bare-sd rpi1-bare-gui
 RPI_BARE_DIR = build/rpi1/QEMURPIA-bare
+RPI_EMBEDDED_DIR = $(abspath build/rpi1/arm-embedded)
 RPI_BARE_FLAGS = $(RPI_FLAGS) -dEX_RPI_BARE -dEX_RPI_UART
 RPI_BARE_SD_FLAGS = $(RPI_FLAGS) -dEX_RPI_BARE -dEX_BARE_SD
 RPI_INSTALL_DIR = build/rpi1/install
@@ -502,7 +503,7 @@ rpi1-bare-apps:
 	$(MAKE) rpi1-arm-bin RPI_DIR=$(RPI_BARE_DIR)-gui RPI_FLAGS="$(RPI_BARE_SD_FLAGS) -dEX_BARE_GUI"
 
 test-rpi1-bare-apps: rpi1-bare
-	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)/bin-arm
+	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)/bin-arm --compiler "$(RPI_EMBEDDED_DIR)/ppcrossarm" --rtl "$(RPI_EMBEDDED_DIR)/rtl"
 	$(PYTHON) tests/test_rpi1_arm.py $(RPI_BARE_DIR)/kernel.qimg "$(BOOT_IMAGE)" $(RPI_INSTALL) $(RPI_BARE_DIR)/bin-arm
 
 test-rpi1-bare-gui: rpi1-bare-gui
@@ -537,7 +538,7 @@ endif
 # Build the standard FPC compiler and RTL once per source tree.
 RPI_FPCSRC ?= /usr/share/fpcsrc/3.2.2
 RPI_MSG ?= $(firstword $(wildcard $(RPI_FPCSRC)/compiler/msg/errore.msg /usr/lib/*/fpc/3.2.2/msg/errore.msg))
-RPI_EMBEDDED = $(abspath build/rpi1/arm-embedded)
+RPI_EMBEDDED = $(RPI_EMBEDDED_DIR)
 RPI_FPC = $(RPI_EMBEDDED)/ppcrossarm
 RPI_TARGET = -n -Sc -Tembedded $(RPI_ARM) -Fu$(RPI_EMBEDDED)/rtl -Fu../../../platform/bare -k-T../../../platform/bare/memory.ld
 .PHONY: rpi1-embedded-rtl rpi1-arm-bin

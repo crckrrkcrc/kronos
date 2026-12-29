@@ -355,15 +355,45 @@ def compile_unit(source, work, compiler, flags):
 
 
 def cli_name(source):
+    if source.parent.name == 'programs':
+        return source.stem
     # Keep session units clear of Pascal keywords and RTL identifiers.
     if source.stem.startswith('usr') and source.stem[3:] in SHELL_COMMANDS:
         return source.stem[3:]
     return {'cpmx': 'cp.mx', 'mvmx': 'mv.mx', 'rmmx': 'rm.mx'}.get(source.stem, source.stem)
 
 
+def cli_sources(folder):
+    sources = sorted(folder.glob('*.pas')) + sorted((folder/'programs').glob('*.pas'))
+    names = {cli_name(source).lower() for source in sources}
+    if len(names) != len(sources) or names.intersection({'ls.mx', 'bye', 'exuserlib'}):
+        raise ValueError('Duplicate ARM command or reserved name')
+    return sources
+
+
+def compile_program(source, work, compiler, rtl):
+    # Keep the application SysUtils ahead of the embedded RTL and outside
+    # the PPU paths used by session units, graphics and translated modules.
+    private = work/'programs'/source.stem
+    private.mkdir(parents=True)
+    profile = Path('platform/bare/userrtl')
+    flags = [compiler, f'-Fu{private}', *compiler_flags(rtl, private)]
+    subprocess.run([*flags, f'-Fu{profile}', profile/'sysutils.pas'], check=True)
+    subprocess.run([*flags, '-Cn', source], check=True)
+    obj = private/(source.stem+'.o')
+    # --gc-sections drops INITFINAL along with the stock startup. The
+    # user profile replaces the hooks of System and ObjPas only.
+    table = subprocess.check_output(['arm-none-eabi-objdump', '-r', '-j', '.data.n_INITFINAL', obj],
+                                    text=True)
+    hooks = re.findall(r'^[0-9A-Fa-f]+\s+\S+\s+(\S+)', table, re.M)
+    if hooks not in (['INIT$_$SYSTEM'], ['INIT$_$SYSTEM', 'FINALIZE$_$OBJPAS']):
+        raise ValueError(f'Unsupported ARM program initialization in {source}: {hooks}')
+    return [obj, private/'sysutils.o', private/'exprogram.o', private/'exarmapi.o']
+
+
 def build(output, compiler, rtl, cad, generated_dir=None):
     output.mkdir(parents=True, exist_ok=True)
-    programs = [(path, cli_name(path), 'ArmMain', b'') for path in sorted(Path('apps/arm').glob('*.pas'))]
+    programs = [(path, cli_name(path), 'ArmMain', b'') for path in cli_sources(Path('apps/arm'))]
     if cad:
         roots = arm_roots()
         identities = module_ids()
@@ -386,6 +416,8 @@ def build(output, compiler, rtl, cad, generated_dir=None):
                 # Dead-section elimination keeps the multiplication helpers
                 # from system.o. app.ld rejects dependencies on RTL state.
                 objects.extend([work / 'exuserdirect.o', work / 'exusermath.o', rtl / 'system.o'])
+            elif source.parent.name == 'programs':
+                objects = compile_program(source, work, compiler, rtl)
             else:
                 subprocess.run([compiler, *flags, source], check=True)
                 objects = [work / (source.stem+'.o')]
