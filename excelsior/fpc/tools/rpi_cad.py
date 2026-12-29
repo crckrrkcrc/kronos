@@ -171,24 +171,38 @@ def arm_bindings(output, slots, libraries):
         + ','.join(map(str, sorted(libraries)))+');\nimplementation\nend.\n')
 
 
-def user_sorts(source, output):
+# MX adapters that have an image in the hosted tree and an ARM user body.
+# The count includes the initializer and any internal callbacks.
+USER_MODULES = {34: ('Strings', 19), 75: ('Sorts', 8)}
+
+
+def user_module(source, output, slot):
     """Keep the original MX image and supply the ARM user implementation."""
     from rpi_arm import parse_root
+    name, count = USER_MODULES[slot]
     image = source.read_text().split('implementation\n', 1)[1]
     image = image.removesuffix('end.\n').replace('    NativeBody := True;\n', '')
-    header = ('unit ExAot75_Sorts;\n{$mode objfpc}{$H+}{$B-}{$J-}{$goto on}\ninterface\n'
+    header = (f'unit ExAot{slot}_{name};\n'
+              '{$mode objfpc}{$H+}{$B-}{$J-}{$goto on}\ninterface\n'
               'uses ExCodeTypes, ExDirectApi;\n'
-              'procedure Init75(var Image: TCodeModule);\n'
-              'procedure Run75(var PC: Integer; const D: TDirectContext);\n'
+              f'procedure Init{slot}(var Image: TCodeModule);\n'
+              f'procedure Run{slot}(var PC: Integer; const D: TDirectContext);\n'
               'implementation\n')
+    if name == 'Strings':
+        header += ('type TExChar = AnsiChar; TExInteger = LongInt; TExWord = Cardinal;\n\n'
+                   + Path('runtime/exstringscan.inc').read_text() + '\n')
     unit = output/source.name
-    body = Path('runtime/exusersorts.inc').read_text()
+    body = Path(f'runtime/exuser{name.lower()}.inc').read_text()
     unit.write_text(header + image + body + '\nend.\n')
-    # Only the pool is mapped into guest memory. Read the public procedure
-    # addresses from the following MX table while the image is available.
-    meta = parse_root(75, unit, '').metadata
-    entries = struct.unpack_from('<8I', meta.data, meta.pool*4)
-    table = 'const SortEntry: array[0..7] of Integer = (' + ','.join(map(str, entries)) + ');\n'
+    # Only the pool is mapped into guest memory. Read the procedure addresses
+    # from the following MX table while the image is available.
+    root = parse_root(slot, unit, '')
+    meta = root.metadata
+    if root.name != name or meta.procs < count:
+        raise ValueError(f'Unexpected MX interface for {name}')
+    entries = struct.unpack_from(f'<{count}I', meta.data, meta.pool*4)
+    table = (f'const {name[:-1]}Entry: array[0..{count-1}] of Integer = ('
+             + ','.join(map(str, entries)) + ');\n')
     unit.write_text(header + table + image + body + '\nend.\n')
     return unit
 
@@ -236,14 +250,17 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
                 raise ValueError(f'Custom dispatcher for ARM slot {n}')
         # A slot can have a native service, a generated body or both. The
         # bCad dispatcher handles selected PCs natively, including in USR builds.
-        if dispatcher.count('      75: NativeSorts;\n') != 1:
-            raise ValueError('Expected the hosted Sorts dispatcher')
-        dispatcher = dispatcher.replace('      75: NativeSorts;\n', '      75: Run75(PC, Direct);\n')
+        for slot, (name, _) in USER_MODULES.items():
+            native = f'      {slot}: Native{name};\n'
+            if dispatcher.count(native) != 1:
+                raise ValueError(f'Expected the hosted {name} dispatcher')
+            dispatcher = dispatcher.replace(native, f'      {slot}: Run{slot}(PC, Direct);\n')
         generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', dispatcher)))
         libraries = {n: sources[units[n].lower()] for n in (generated & used) - external.keys()}
         arm_bindings(output, used | services, libraries)
         with TemporaryDirectory(dir=output) as temp:
-            libraries[75] = user_sorts(libraries[75], Path(temp))
+            for slot in USER_MODULES:
+                libraries[slot] = user_module(libraries[slot], Path(temp), slot)
             build_library(output, compiler, rtl, sources, libraries)
     linked = sorted(used - external.keys() - libraries.keys())
     (output / 'exstaticuses.inc').write_text(

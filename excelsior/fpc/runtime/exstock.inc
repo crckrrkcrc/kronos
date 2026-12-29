@@ -6,6 +6,7 @@
     ReturnFrame;
   end;
 
+  {$ifndef EX_RPI_BARE}
   procedure NativeStrings;
   var N,Dest,Last,Posn,Count,Source,Limit,Done,Value,Arg,MaxArg,Offset: Integer;
       Dst,Src,Pattern: TMxString;
@@ -114,6 +115,7 @@
     else Trap('Strings private procedure') end;
     ReturnFrame;
   end;
+  {$endif}
 
   procedure RunBlock; forward;
   procedure NativeScreen; forward;

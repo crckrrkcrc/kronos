@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_app_sections import check_library
 from rpi_arm import arm_roots, user_source
-from rpi_cad import cad_modules, registry, user_sorts
+from rpi_cad import cad_modules, registry, user_module
 
 
 def check_dispatch(directory):
@@ -23,10 +23,10 @@ def check_dispatch(directory):
         original = (work/'exstatic.inc').read_text()
         roots = arm_roots(programs)
     generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', original)))
-    # Hosted keeps the native adapter. ARM exports Sorts from exuserlib.
-    assert original.count('      75: NativeSorts;') == 1
-    lib = (generated - roots.keys()) | {75}
-    assert len(lib) == 301
+    # Hosted keeps native adapters for these user library modules.
+    adapters = {34: 'NativeStrings', 75: 'NativeSorts'}
+    lib = (generated - roots.keys()) | adapters.keys()
+    assert len(lib) == 302
     dispatch = (directory/'exstatic.inc').read_text()
     assert not re.search(r'\bRun\d+\(', dispatch)
     assert set(map(int, re.findall(r'ArmLibraryEntry\((\d+)\)', dispatch))) == lib
@@ -34,7 +34,10 @@ def check_dispatch(directory):
     expected = re.sub(r'\bRun(\d+)\(PC, Direct\);',
                       lambda m: ('RunArmRoot(PC, Direct);' if int(m[1]) in roots
                                  else f'RunArmRoot(PC, Direct, ArmLibraryEntry({m[1]}));'), original)
-    expected = expected.replace('75: NativeSorts;', '75: RunArmRoot(PC, Direct, ArmLibraryEntry(75));')
+    for slot, handler in adapters.items():
+        assert original.count(f'      {slot}: {handler};') == 1
+        expected = expected.replace(f'{slot}: {handler};',
+                                    f'{slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));')
     # Include the two nested case statements that select native CAD services.
     assert dispatch.split('  procedure RunBlock;', 1)[1] == expected.split('  procedure RunBlock;', 1)[1]
     metadata = (directory/'exlibinit.pas').read_text()
@@ -62,20 +65,21 @@ def check_image(directory):
         r'^([a-fA-F0-9]+) [tTD] (\S+)$', listing, re.M)}
     check_library({}, symbols)
     assert 'NATIVESORTS' not in listing and 'EXSORTS_' not in listing
+    assert 'NATIVESTRINGS' not in listing
 
 
-def check_sorts(directory):
-    # Compile the same translated unit as the ARM packer. Read entry PCs and
-    # the KOI8-R pool independently from the kernel's generated initializer.
+def check_user_unit(directory, slot, source, program):
+    # Compile the same units as the ARM packer. Read entry PCs and data pools
+    # independently from the kernel's generated initializer.
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work/'exlibinit.pas').write_bytes((directory/'exlibinit.pas').read_bytes())
-        unit = user_sorts(Path('src/sys/api/exaot75_sorts.pas'), work)
+        unit = user_module(Path(source), work, slot)
         unit.write_text(user_source(unit.read_text()))
         subprocess.run([os.environ.get('FPC','fpc'), '-B', '-Cr', '-Co', '-Ci',
-                        '-Furuntime', '-Fu'+tmp, '-FU'+tmp, '-FE'+tmp,
-                        'tests/testusersorts.pas'], check=True)
-        subprocess.run([work/'testusersorts'], check=True, timeout=30)
+                        '-Furuntime', '-Fu'+tmp, '-Fusrc/sys/pure', '-FU'+tmp, '-FE'+tmp,
+                        f'tests/{program}.pas'], check=True)
+        subprocess.run([work/program], check=True, timeout=30)
 
 
 def check_loader(directory):
@@ -101,5 +105,6 @@ if __name__ == '__main__':
     slots = check_dispatch(args.directory)
     check_image(args.directory)
     check_loader(args.directory)
-    check_sorts(args.directory)
+    check_user_unit(args.directory, 34, 'src/sys/pure/exaot34_strings.pas', 'testuserstrings')
+    check_user_unit(args.directory, 75, 'src/sys/api/exaot75_sorts.pas', 'testusersorts')
     print(f'{len(slots)} named AOT exports loaded from exuserlib.cod OK')
