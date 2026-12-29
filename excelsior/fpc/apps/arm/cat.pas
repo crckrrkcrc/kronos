@@ -1,6 +1,6 @@
 program cat;
 {$mode objfpc}{$H+}{$B-}
-uses StdIO, tskArgs, BIO, osKernel;
+uses StdIO, tskArgs, BIO;
 
 procedure Run;
 var I: Integer;
@@ -16,7 +16,6 @@ var I: Integer;
       Count := BIO.ReadInput(@Buffer,Request);
       if Count=0 then Break;
       StdIO.WriteString(PAnsiChar(@Buffer),Count);
-      osKernel.Yield;
     until False;
     BIO.CloseInput;
   end;

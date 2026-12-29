@@ -126,6 +126,23 @@ def install_tests(folder):
     """
     probe(folder, 'usrmode', 'mrs r1, cpsr\nand r1, r1, #31\n'+report)
     probe(folder, 'spin', 'mov r1, r0, lsr #20\n'+report+'b .')
+    # ClockMs (SVC 17) reads scheduler time. A tick inside a system call
+    # must reach the scheduler even if the next IRQ also lands in the kernel.
+    # Measure the largest unsigned delta between consecutive samples.
+    probe(folder, 'timeprobe', """
+        svc #17
+        mov r4, r0
+        ldr r5, =100000
+        mov r6, #0
+    1:  svc #17
+        sub r7, r0, r4
+        cmp r7, r6
+        movhi r6, r7
+        mov r4, r0
+        subs r5, r5, #1
+        bne 1b
+        mov r1, r6
+    """+report)
     probe(folder, 'peer', """
         ldr r1, [r0, #8]
         ldr r1, [r1]
@@ -208,17 +225,23 @@ def check_user(vm):
         issue(vm, name, b'invalid user buffer')
     # Use the actual section number reported by the running task. A fixed
     # address could hit an unused page and miss leaked permissions on IRQ.
-    lines = issue(vm, b'spin & delay 1 ; ps', b'spin running')
+    lines = issue(vm, b'spin & spin & delay 1 ; ps', b'spin running')
     sections = [line for line in lines if line.isdigit()]
-    if len(sections) != 1 or not 0 < int(sections[0]) < 128:
-        raise AssertionError(f'No active user section in {lines!r}')
+    if len(sections) != 2 or sections[0] == sections[1] or not all(0 < int(s) < 128 for s in sections):
+        raise AssertionError(f'Expected two distinct active user sections in {lines!r}')
     tasks = [fields[0] for fields in (line.split() for line in lines)
              if fields[1:] == [b'spin', b'running'] and fields[0].isdigit()]
-    if len(tasks) != 1:
-        raise AssertionError(f'No unique spin task in {lines!r}')
+    if len(tasks) != 2 or tasks[0] == tasks[1]:
+        raise AssertionError(f'Expected two running spin tasks in {lines!r}')
     issue(vm, b'peer '+sections[0], b'user fault')
-    issue(vm, b'kill '+tasks[0]+b' ; his '+tasks[0], b'spin stopped')
+    for task in tasks:
+        issue(vm, b'kill '+task+b' ; his '+task, b'spin stopped')
     assert issue(vm, b'pwd', b'/\n') == [b'/']
+
+    # At 50 Hz allow one tick of scheduling overhead on deterministic QEMU.
+    samples = issue(vm, b'timeprobe', b'')
+    if len(samples) != 1 or not samples[0].isdigit() or not 0 < int(samples[0]) <= 40:
+        raise AssertionError(f'Expected a clock step of 1..40 ms during frequent SVCs, got {samples!r}')
 
 
 def check_listing(vm, deep_path):

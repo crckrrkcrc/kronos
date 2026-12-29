@@ -22,6 +22,7 @@ procedure StopRpiTimer;
 function WaitForRpiTick: Boolean;
 procedure UserTimerIRQ;
 procedure UserCheckpoint;
+procedure CheckServiceTick(var SeenUS: LongWord);
 function UserTimerReady: Boolean;
 {$endif}
 function RpiClockMS: QWord;
@@ -327,11 +328,15 @@ begin
   Result := Running;
 end;
 
+function CanCheckpointUser: Boolean; inline;
+begin
+  Result := (CriticalDepth=0) and (Window.Id<>0) and
+    (Window.Id=Owner) and OwnsTLS(Window.Id) and (Window.State^<>Suspended);
+end;
+
 procedure UserCheckpoint;
 begin
-  if (CriticalDepth=0) and (Window.Id<>0) and
-     (Window.Id=Owner) and OwnsTLS(Window.Id) and (Window.State^<>Suspended) then
-    Checkpoint(Window.State);
+  if CanCheckpointUser then Checkpoint(Window.State);
 end;
 
 procedure UserIRQ; external name 'EX_USER_IRQ';
@@ -465,6 +470,21 @@ procedure WaitForInterrupt; assembler; nostackframe;
 asm
   mov r0, #0
   mcr p15, #0, r0, cr7, cr0, #4
+end;
+
+procedure CheckServiceTick(var SeenUS: LongWord);
+var Stamp: LongWord;
+begin
+  { A timer IRQ in a system service can advance the clock while the kernel
+    stack is protected. Sample once so a later IRQ stays pending. Only the
+    host-clock hook can poll elapsed time without adding a fallback tick. }
+  Stamp := LastUS;
+  if Stamp=SeenUS then Exit;
+  if Running and IRQEnabled and CanCheckpointUser and Assigned(ExTickHook) then
+  begin
+    SeenUS := Stamp;
+    Checkpoint(Window.State);
+  end;
 end;
 
 function WaitForRpiTick: Boolean;

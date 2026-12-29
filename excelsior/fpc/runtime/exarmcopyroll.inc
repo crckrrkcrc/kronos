@@ -35,8 +35,7 @@
         Block(cmWrite,Ord(Outward),Dest,Step);
         Inc(From,Step);
         Inc(Dest,Step);
-        Dec(Count,Step);
-        osKernel.Yield
+        Dec(Count,Step)
       end
     end;
 

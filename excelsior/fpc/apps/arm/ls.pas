@@ -1,6 +1,6 @@
 program ls;
 {$mode objfpc}{$H+}{$B-}
-uses ExArmLs, StdIO, tskArgs, tskEnv, osFiles, osKernel, SysUtils;
+uses ExArmLs, StdIO, tskArgs, tskEnv, osFiles, SysUtils;
 
 type
   TOptions = set of (optAll, optReverse, optLong, optNames, optDirs, optFiles);
@@ -129,7 +129,6 @@ begin
     StdIO.WriteString(Node.Name,-1);
     if Node.Directory then StdIO.WriteString('/',1);
     StdIO.WriteString(#10,1);
-    osKernel.Yield;
   end;
 end;
 
