@@ -91,15 +91,15 @@ type
   TArmImage = class
   private
     Data: TBytes;
-    Header: ^TArmHeader;
-    MetaOffset: Integer;
+    Layout: TArmLayout;
     procedure Relocate(Kind: Cardinal);
   public
     Entry: Pointer;
     Space: TUserSpace;
     destructor Destroy; override;
     function Bytes: Integer;
-    procedure InitModule(Slot: Integer; const Name: string; var M: TCodeModule;
+    property Format: TArmLayout read Layout;
+    procedure InitModule(const Name: string; var M: TCodeModule;
       const ExpectedImports: array of Integer);
   end;
   {$endif}

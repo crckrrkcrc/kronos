@@ -57,14 +57,14 @@ if ($testing) {
         }
         $required = @(
             'pwd','shell','login','version','delay','mem','his','ps','wait','stop','kill','mount','unmount','load'
-            'set','unset','su','us','exit','chdir','home','bye','examples'
+            'set','unset','su','us','exit','chdir','home','bye','examples','exuserlib'
             'nettest.pas','zero.pas','prg48.pas','rus.pas','dmp.pas','fnt.pas','senv.pas'
             'bad.pas','bad10.pas','chp.pas','chp10.pas','sig.pas','sig10.pas'
             'sk.pas','lrk.pas','excal.pas','abc_t.pas','abc_old_t.pas','lint.pas'
         )
         foreach ($app in $required) {
-            if (-not (Test-Path -LiteralPath (Join-Path $root "$apps/$app.arm") -PathType Leaf)) {
-                throw "Missing $app.arm. Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first."
+            if (-not (Test-Path -LiteralPath (Join-Path $root "$apps/$app.cod") -PathType Leaf)) {
+                throw "Missing $app.cod. Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first."
             }
         }
         $card = & $prepare $sd $folder -GrowXD -InstallApps {
@@ -76,7 +76,7 @@ if ($testing) {
         }
     } else {
         if ($Bare -and (Test-Path -LiteralPath (Join-Path $folder 'sd-partitions.img'))) {
-            Write-Host 'If /bin/*.arm is missing on an older card, close QEMU and run with -Bare -UpdateApps.'
+            Write-Host 'If /bin/arm/*.cod is missing on an older card, close QEMU and run with -Bare -UpdateApps.'
         }
         $card = & $prepare $sd $folder
     }

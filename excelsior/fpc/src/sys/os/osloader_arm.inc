@@ -24,107 +24,44 @@ begin
   Result := Length(Data);
 end;
 
-procedure InvalidArm(const Detail: string);
-begin
-  raise ELoadError.Create('invalid .arm '+Detail);
-end;
-
-{$push}{$Q-}
-function ArmChecksum(const Data: TBytes): Cardinal;
-var B: Byte;
-begin
-  Result := $811C9DC5;
-  for B in Data do Result := (Result xor B)*16777619;
-end;
-{$pop}
-
 procedure TArmImage.Relocate(Kind: Cardinal);
-var I,Remaining: Integer;
-    Sum,Offset,Previous: Cardinal;
-    Word: PCardinal;
 begin
-  if (Bytes<SizeOf(TArmHeader)) or (Bytes>MaxGraphBytes) then InvalidArm('size');
-  Header := @Data[0];
-  if (Header^.Magic<>ArmMagic) or (Header^.ABI<>ArmABI) or
-     (Header^.Kind<>Kind) then InvalidArm('type or ABI');
-  Remaining := Bytes-SizeOf(TArmHeader);
-  if (Header^.ImageSize>UserCodeLimit) or (Header^.ImageSize>Cardinal(Remaining)) or
-     (Header^.ImageSize mod 4<>0) or
-     (Header^.TextSize>Header^.ImageSize) or (Header^.TextSize mod 4<>0) or
-     (Header^.Entry>=Header^.TextSize) or (Header^.Entry mod 4<>0) then
-    InvalidArm('section or entry');
-  Dec(Remaining,Header^.ImageSize);
-  if Header^.RelocCount>Cardinal(Remaining div 4) then InvalidArm('relocation count');
-  Dec(Remaining,4*Header^.RelocCount);
-  if (Header^.MetaSize<>Cardinal(Remaining)) or
-     ((Kind in [ArmCLI,ArmShell]) and (Remaining<>0)) or
-     ((Kind=ArmAOT) and (Remaining<SizeOf(TArmMeta))) then InvalidArm('metadata size');
-  MetaOffset := Bytes-Remaining;
-  Sum := Header^.Checksum;
-  Header^.Checksum := 0;
-  if ArmChecksum(Data)<>Sum then InvalidArm('checksum');
-  Header^.Checksum := Sum;
-  { Keep the header, relocations and module metadata private. Only code and
-    its literals are published by TUserSpace on first entry. }
-  Space := TUserSpace.Create;
-  Move(Data[SizeOf(TArmHeader)],Pointer(Space.CodeBase)^,Header^.ImageSize);
-  Entry := Pointer(Space.CodeBase+Header^.Entry);
-  Previous := 0;
-  for I := 0 to Integer(Header^.RelocCount)-1 do
-  begin
-    Offset := WordAt(Data,(SizeOf(TArmHeader)+Header^.ImageSize) div 4+I);
-    if (Offset mod 4<>0) or (Offset>Header^.ImageSize-4) or
-       ((I>0) and (Offset<=Previous)) then InvalidArm('relocation offset');
-    Previous := Offset;
-    Word := PCardinal(Space.CodeBase+Offset);
-    if Word^>=Header^.ImageSize then InvalidArm('relocation target');
-    Inc(Word^,Space.CodeBase);
+  try
+    ParseArm(Data,Kind,Layout);
+    if (Kind=ArmLibrary) or (Layout.Header^.ImageSize>UserCodeLimit) then
+      raise ELoadError.Create('invalid .cod section or entry');
+    Space := TUserSpace.Create;
+    RelocateArm(Data,Layout,Space.CodeBase);
+    Entry := Pointer(Space.CodeBase+Layout.Header^.Entry);
+  except
+    on E: EArmFormat do raise ELoadError.Create(E.Message);
   end;
 end;
 
-procedure TArmImage.InitModule(Slot: Integer; const Name: string;
+procedure TArmImage.InitModule(const Name: string;
   var M: TCodeModule; const ExpectedImports: array of Integer);
-var Meta: ^TArmMeta;
-    Pos,N,I,P,Offset,Size,Sum: Integer;
+var I,TableSize: Integer;
 begin
-  Meta := @Data[MetaOffset];
-  if (Meta^.Slot<>Cardinal(Slot)) or (Meta^.ImportCount<>Cardinal(Length(ExpectedImports))) or
-     (Meta^.ImportCount>256) then InvalidArm('module slot or imports');
-  Pos := MetaOffset+SizeOf(TArmMeta);
-  for I := 0 to High(ExpectedImports) do
-  begin
-    if (Bytes-Pos<4) or (WordAt(Data,Pos div 4)<>Cardinal(ExpectedImports[I])) then
-      InvalidArm('import map');
-    Inc(Pos,4);
-  end;
-  N := Bytes-Pos;
-  if (N mod 4<>0) or (Meta^.Pool>Cardinal(N div 4)) or
-     (Meta^.Procs=0) or (Meta^.Procs>Cardinal(N div 4)-Meta^.Pool) or
-     (Meta^.Multi>(Cardinal(N div 4)-Meta^.Pool-Meta^.Procs) div 2) or
-     (Meta^.Globals<Meta^.ImportCount+3) or (Meta^.Globals>MaxGraphBytes div 4) or
-     (Meta^.Extra>MaxGraphBytes div 4-Meta^.Globals) then InvalidArm('module layout');
-  P := Pos div 4+Meta^.Pool+Meta^.Procs;
-  Sum := 0;
-  for I := 0 to Integer(Meta^.Multi)-1 do
-  begin
-    Offset := WordAt(Data,P);
-    Size := WordAt(Data,P+1);
-    if (Offset<2) or (Offset>=Integer(Meta^.Globals-Meta^.ImportCount-1)) or
-       (Size<0) or (Size>Integer(Meta^.Extra)-Sum) then InvalidArm('module globals');
-    Inc(Sum,Size);
-    Inc(P,2);
-  end;
-  if Sum<>Integer(Meta^.Extra) then InvalidArm('module extra size');
+  if (Layout.Name<>Name) or (Length(Layout.Imports)<>Length(ExpectedImports)) then
+    raise ELoadError.Create('invalid .cod module name or imports');
   M.Name := Name;
-  M.Path := Name+'.arm';
-  M.Pool := Meta^.Pool;
-  M.Code := Meta^.Procs;
-  M.Procs := Meta^.Procs;
-  M.Multi := Meta^.Multi;
-  M.Extra := Meta^.Extra;
-  M.Globals := Meta^.Globals;
+  M.Path := Name+'.cod';
+  M.Stamp := Layout.Stamp;
+  M.Pool := Layout.Code^.f_str_size;
+  M.Code := Layout.Code^.f_no_proc;
+  M.Procs := M.Code;
+  M.Multi := Layout.Code^.f_no_mg;
+  M.Extra := Layout.Extra;
+  M.Globals := Layout.Code^.f_glo_size;
   SetLength(M.Imports,Length(ExpectedImports));
   for I := 0 to High(ExpectedImports) do M.Imports[I].Target := ExpectedImports[I];
-  SetLength(M.Data,SizeOf(T_code_rec)+N);
-  Move(Data[Pos],M.Data[SizeOf(T_code_rec)],N);
+  { Reconstruct the MX data view. Native text and relocation slots are kept
+    out of the MX pool, whose offsets are relative to the 64-byte prefix. }
+  TableSize := 4*M.Procs;
+  SetLength(M.Data,Layout.ImageOffset+TableSize+8*M.Multi);
+  Move(Data[0],M.Data[0],Layout.ImageOffset);
+  Move(Data[Layout.MetaOffset],M.Data[Layout.ImageOffset],TableSize);
+  if M.Multi<>0 then
+    Move(Data[Layout.ImageOffset+Layout.Header^.ImageSize],
+         M.Data[Layout.ImageOffset+TableSize],8*M.Multi);
 end;

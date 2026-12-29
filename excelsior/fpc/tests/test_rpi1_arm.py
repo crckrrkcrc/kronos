@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent/'tools'))
 sys.path.insert(0, str(ROOT/'tools'))
 from mkxd import D_DIR, D_FILE, Volume
-from rpi_arm import ABI, AOT, CLI, HEADER, MAGIC, SHELL, SHELL_COMMANDS, checksum
+from rpi_arm import ABI, AOT, CLI, HEADER, SHELL, SHELL_COMMANDS, checksum, package
 
 REQUIRED_COMMANDS = ('ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
                      'mkfs', 'mknode', 'chmode', 'mou', 'dt', 'tmspo', 'patch', 'sethost', 'confignet',
@@ -31,14 +31,27 @@ def issue(vm, line, expected):
     return output.splitlines()[1:-1]
 
 
-def deny_untrusted(volume):
+def add_fixtures(volume):
     def child(parent, name):
-        return next(i for n,i,_ in volume.read_dir(volume.inode(parent)) if n == name)
+        return next(i for n, i, _ in volume.read_dir(volume.inode(parent)) if n == name)
 
-    program = child(child(0, 'bin'), 'unsafe.arm')
+    directory = child(child(0, 'bin'), 'arm')
+    program = child(directory, 'unsafe.cod')
     # Clear all write restrictions on this copy. Even su must refuse to
     # execute native code that every other user can overwrite.
     volume._wr(volume._inode_off(program)+52, 0)
+    # A data fixture and an unrelated program inside the destination. The
+    # latter must also survive a partial update by the privileged installer.
+    entries = volume.read_dir(volume.inode(directory))
+    data = volume.store_file(b'ABC', 0, 0)
+    volume._wr(volume._inode_off(data)+52, 0x222)
+    volume.write_dir(directory, entries + [('noend.cod', data, D_FILE)], 0, 0)
+    volume._wr(volume._inode_off(directory)+52, 0x222)
+
+
+def bin_entries(volume):
+    directory = next(i for name, i, _ in volume.read_dir(volume.inode(0)) if name == 'bin')
+    return {name: i for name, i, kind in volume.read_dir(volume.inode(directory)) if kind & D_FILE}
 
 
 def add_home(volume):
@@ -52,8 +65,8 @@ def add_home(volume):
 
 def sealed(data):
     result = bytearray(data)
-    struct.pack_into('<I', result, HEADER.size-4, 0)
-    struct.pack_into('<I', result, HEADER.size-4, checksum(result))
+    struct.pack_into('<I', result, len(result)-4, 0)
+    struct.pack_into('<I', result, len(result)-4, checksum(result))
     return result
 
 
@@ -67,24 +80,26 @@ def probe(folder, name, body, kind=CLI):
                        input='.text\n.arm\n' + body + '\nbx lr\n.ltorg\n', text=True, check=True)
         subprocess.run(['arm-none-eabi-objcopy', '-j', '.text', '-O', 'binary', obj, binary], check=True)
         code = binary.read_bytes()
-    header = HEADER.pack(MAGIC, ABI, kind, len(code), len(code), 0, 0, 0, 0)
-    (folder/(name+'.arm')).write_bytes(sealed(header+code))
+    (folder/(name+'.cod')).write_bytes(package(name, kind, code, len(code), 0, []))
 
 
 def install_tests(folder):
-    pwd = (folder/'pwd.arm').read_bytes()
+    pwd = (folder/'pwd.cod').read_bytes()
     aot = bytearray(pwd)
-    struct.pack_into('<I', aot, 8, AOT)
-    (folder/'hi.arm').write_bytes(sealed(aot))
-    (folder/'unsafe.arm').write_bytes(pwd)
+    struct.pack_into('<I', aot, len(aot)-HEADER.size+8, AOT)
+    (folder/'hi.cod').write_bytes(sealed(aot))
+    (folder/'unsafe.cod').write_bytes(pwd)
     damaged = bytearray(pwd)
     damaged[-1] ^= 1
-    (folder/'broken.arm').write_bytes(damaged)
+    (folder/'broken.cod').write_bytes(damaged)
     for name, field, value in (('badabi',1,ABI+1), ('oldabi',1,ABI-1), ('badentry',5,1),
                                ('badsize',3,0xfffffffc)):
         invalid = bytearray(pwd)
-        struct.pack_into('<I', invalid, field*4, value)
-        (folder/(name+'.arm')).write_bytes(sealed(invalid))
+        struct.pack_into('<I', invalid, len(invalid)-HEADER.size+field*4, value)
+        (folder/(name+'.cod')).write_bytes(sealed(invalid))
+    empty = bytearray(pwd)
+    struct.pack_into('<I', empty, 7*4, 0)  # defCode.f_glo_size
+    (folder/'noglobals.cod').write_bytes(sealed(empty))
     # WriteNumber and Write are services 4 and 3. Report the low five bits
     # of CPSR and the section holding TArmApi. Only an IRQ can preempt spin.
     report = """
@@ -242,13 +257,13 @@ def check_session(vm):
 
 
 def check_shell_boot(kernel, source, installer, folder):
-    # This folder still has whoami.arm. The installer accepts a partial update.
-    shell = folder/'shell.arm'
+    # This folder still has whoami.cod. The installer accepts a partial update.
+    shell = folder/'shell.cod'
     shell.unlink()
-    for label, expected in (('missing', b'missing program: /bin/shell.arm'),
-                            ('cli', b'/bin/shell.arm: invalid .arm type or ABI')):
+    for label, expected in (('missing', b'missing program: /bin/arm/shell.cod'),
+                            ('cli', b'/bin/arm/shell.cod: invalid .cod type or ABI')):
         if label == 'cli':
-            shutil.copyfile(folder/'whoami.arm', shell)
+            shutil.copyfile(folder/'whoami.cod', shell)
         disk = folder.parent/('shell-'+label+'.dsk')
         subprocess.run([installer, source, disk, folder], check=True)
         with serial(command(kernel, disk)) as vm:
@@ -264,28 +279,44 @@ def verify(kernel, source, installer, apps):
         folder.mkdir()
         for name in ('shell','pwd','whoami','ls','env','echo','cat','rm','mkdir','cp','mv','du','help','cd',
                      'ls.mx','time','cp.mx','mv.mx',*REQUIRED_COMMANDS):
-            shutil.copyfile(apps/(name+'.arm'), folder/(name+'.arm'))
-        (folder/'noend.arm').write_bytes(b'ABC')
+            shutil.copyfile(apps/(name+'.cod'), folder/(name+'.cod'))
         install_tests(folder)
         disk = Path(tmp)/'installed.dsk'
         subprocess.run([installer, source, disk, folder], check=True)
         volume = Volume.load(disk)
-        deny_untrusted(volume)
+        # XD1 already has /bin/echo.cod for Kronos. ARM packages must not
+        # replace any original directory entry or its contents.
+        before = Volume.load(source)
+        originals = bin_entries(before)
+        assert originals == bin_entries(volume)
+        for number in originals.values():
+            assert before.read_file(before.inode(number)) == volume.read_file(volume.inode(number))
+        del before
+        add_fixtures(volume)
         add_home(volume)
         volume.save(disk)
+        conflict = Path(tmp)/'conflict'
+        conflict.mkdir()
+        shutil.copyfile(folder/'pwd.cod', conflict/'noend.cod')
+        refused = Path(tmp)/'refused.dsk'
+        result = subprocess.run([installer, disk, refused, conflict], capture_output=True)
+        assert result.returncode and b'Cannot replace /bin/arm/noend.cod' in result.stderr, result
+        assert not refused.exists()
         with serial(command(kernel, disk)) as vm:
             receive(vm, ROOT_PROMPT, 90)
             issue(vm, b'hi', b'No history')
+            issue(vm, b'exuserlib', b'unknown command: exuserlib')
+            issue(vm, b'/bin/arm/exuserlib.cod', b'not a command: /bin/arm/exuserlib.cod')
             # Exercise all four alignments of the last argument's end.
             for length in range(1, 5):
                 name = b'x'*length
                 issue(vm, b'cat '+name, b'cat: '+name+b' -')
             for line, expected in (
-                (b'pwd', b'/\n'), (b'whoami', b'su\n'), (b'env USER', b'su\n'),
-                (b'echo hello arm', b'hello arm\n'), (b'ls /bin', b'pwd.arm\n'),
+                (b'pwd', b'/\n'), (b'/bin/arm/pwd.cod', b'/\n'), (b'whoami', b'su\n'), (b'env USER', b'su\n'),
+                (b'echo hello arm', b'hello arm\n'), (b'ls /bin/arm', b'pwd.cod\n'),
                 (b'ls -t /sys/os/osF*', b'127,077 bytes in 4 files on /sys/os/'), (b'help', b'pwd   cd [DIR]'),
                 (b'time pwd', b' secs'), (b'ls.mx /sys/os/osF*', b'osFileSystem.m'),
-                (b'cat /bin/noend.arm /missing', b'ABC'),
+                (b'cat /bin/arm/noend.cod /missing', b'ABC'),
                 (b'cat -h', b'concatenate files'), (b'cat /missing', b'cat: /missing -'),
                 (b'mkdir', b'make directories'), (b'du /', b'at "/"  total:'),
                 (b'rm', b'usage: rm PATH'), (b'cp file', b'usage: cp SOURCE DEST'),
@@ -296,13 +327,13 @@ def verify(kernel, source, installer, apps):
                 (b'mv.mx after=BAD src dst', b'illegal time specification'),
                 (b'ln -h', b'files link utility program'),
                 (b'rm.mx -h', b'remove files tree utility program'),
-                (b'find /bin/noend.arm', b'/bin/noend.arm\n'),
-                (b'find /bin/noend.arm -qv cmd="echo [%s] %s"', b'[/bin/noend.arm] /bin/noend.arm'),
-                (b'find /bin/noend.arm -qv cmd="echo %s >out"', b'expected a fixed command without redirection'),
-                (b'diff /bin/noend.arm ofs=1', b'00001: 42 43'),
+                (b'find /bin/arm/noend.cod', b'/bin/arm/noend.cod\n'),
+                (b'find /bin/arm/noend.cod -qv cmd="echo [%s] %s"', b'[/bin/arm/noend.cod] /bin/arm/noend.cod'),
+                (b'find /bin/arm/noend.cod -qv cmd="echo %s >out"', b'expected a fixed command without redirection'),
+                (b'diff /bin/arm/noend.cod ofs=1', b'00001: 42 43'),
                 (b'ascii -t', b'000c:   ^@ ^A ^B'),
                 (b'txc -h', b'text converter utility'),
-                (b'unpkr /bin/noend.arm', b'unpkr pkr_file destination_file'),
+                (b'unpkr /bin/arm/noend.cod', b'unpkr pkr_file destination_file'),
                 (b'mkfs -h', b'make file system utility'),
                 (b'mknode -h', b'make device node utility'),
                 (b'chmode -h', b'change file protection utility'),
@@ -318,10 +349,10 @@ def verify(kernel, source, installer, apps):
                 (b'confignet', b'HALT 143'),
                 (b'sethost h=2', b'HALT 141'),
                 (b'pwd x', b'pwd: unexpected argument'), (b'env BADKEY', b'unknown variable: BADKEY'),
-                (b'ls -DF', b'ls: -D and -F cannot be combined'), (b'broken', b'invalid .arm checksum'),
-                (b'badabi', b'invalid .arm type or ABI'), (b'oldabi', b'invalid .arm type or ABI'),
-                (b'badentry', b'invalid .arm section or entry'),
-                (b'badsize', b'invalid .arm section or entry'), (b'unsafe', b'/bin/unsafe.arm (defErrors 137)'),
+                (b'ls -DF', b'ls: -D and -F cannot be combined'), (b'broken', b'invalid .cod checksum'),
+                (b'badabi', b'invalid .cod type or ABI'), (b'oldabi', b'invalid .cod type or ABI'),
+                (b'noglobals', b'invalid .cod module layout'), (b'badentry', b'invalid .cod section or entry'),
+                (b'badsize', b'invalid .cod section or entry'), (b'unsafe', b'/bin/arm/unsafe.cod (defErrors 137)'),
             ):
                 lines = issue(vm, line, expected)
                 if line == b'sethost h=0':
@@ -352,55 +383,57 @@ def verify(kernel, source, installer, apps):
         # Replace selected programs on a previously bootable copy.
         update = Path(tmp)/'update'
         update.mkdir()
-        shutil.copyfile(folder/'whoami.arm', update/'pwd.arm')
-        shutil.copyfile(folder/'hi.arm', update/'env.arm')
+        shutil.copyfile(folder/'whoami.cod', update/'pwd.cod')
+        shutil.copyfile(folder/'hi.cod', update/'env.cod')
         # A session package cannot enter through the ordinary CLI, and a
         # CLI program cannot run using the shell task's service interface.
-        shutil.copyfile(folder/'version.arm', update/'whoami.arm')
-        shutil.copyfile(folder/'pwd.arm', update/'mem.arm')
+        shutil.copyfile(folder/'version.cod', update/'whoami.cod')
+        shutil.copyfile(folder/'pwd.cod', update/'mem.cod')
         # Keep a valid checksum and length so that only the metadata rule fails.
-        invalid = bytearray((folder/'ps.arm').read_bytes())
-        struct.pack_into('<I', invalid, HEADER.size-8, 4)
-        (update/'ps.arm').write_bytes(sealed(invalid+bytes(4)))
+        invalid = bytearray((folder/'ps.cod').read_bytes())
+        invalid[-HEADER.size:-HEADER.size] = bytes(4)
+        struct.pack_into('<I', invalid, len(invalid)-8, 4)
+        struct.pack_into('<I', invalid, 11*4, len(invalid)//4)  # defCode.f_size
+        (update/'ps.cod').write_bytes(sealed(invalid))
         # delay's service is private to delay, even inside another shell package.
-        shutil.copyfile(folder/'delay.arm', update/'version.arm')
+        shutil.copyfile(folder/'delay.cod', update/'version.cod')
         # A package installed for unset cannot write the task's environment.
-        shutil.copyfile(folder/'set.arm', update/'unset.arm')
+        shutil.copyfile(folder/'set.cod', update/'unset.cod')
         probe(update, 'his', 'svc #3', SHELL)
         changed = Path(tmp)/'changed.dsk'
         subprocess.run([installer, disk, changed, update], check=True)
         with serial(command(kernel, changed)) as vm:
             receive(vm, ROOT_PROMPT, 90)
             assert issue(vm, b'pwd', b'su\n') == [b'su']
-            issue(vm, b'env USER', b'invalid .arm type or ABI')
-            issue(vm, b'whoami', b'invalid .arm type or ABI')
-            issue(vm, b'mem', b'invalid .arm type or ABI')
-            issue(vm, b'ps', b'invalid .arm metadata size')
+            issue(vm, b'env USER', b'invalid .cod type or ABI')
+            issue(vm, b'whoami', b'invalid .cod type or ABI')
+            issue(vm, b'mem', b'invalid .cod type or ABI')
+            issue(vm, b'ps', b'invalid .cod metadata size')
             issue(vm, b'version 0', b'user fault: unknown shell service')
             issue(vm, b'unset CROSS=bad', b'user fault: unknown shell service')
             assert issue(vm, b'set CROSS', b'') == []
             issue(vm, b'his', b'user fault: unknown shell service')
             assert issue(vm, b'echo retained', b'retained\n') == [b'retained']
-        (folder/'pwd.arm').unlink()
-        (folder/'cat.arm').unlink()
-        (folder/'cp.mx.arm').unlink()
-        (folder/'mv.mx.arm').unlink()
+        (folder/'pwd.cod').unlink()
+        (folder/'cat.cod').unlink()
+        (folder/'cp.mx.cod').unlink()
+        (folder/'mv.mx.cod').unlink()
         for name in REQUIRED_COMMANDS:
-            (folder/(name+'.arm')).unlink()
+            (folder/(name+'.cod')).unlink()
         missing = Path(tmp)/'missing.dsk'
         subprocess.run([installer, source, missing, folder], check=True)
         with serial(command(kernel, missing)) as vm:
             receive(vm, ROOT_PROMPT, 90)
-            issue(vm, b'pwd', b'missing program: /bin/pwd.arm')
-            issue(vm, b'cat -h', b'missing program: /bin/cat.arm')
-            issue(vm, b'cp.mx -h', b'missing program: /bin/cp.mx.arm')
-            issue(vm, b'mv.mx', b'missing program: /bin/mv.mx.arm')
+            issue(vm, b'pwd', b'missing program: /bin/arm/pwd.cod')
+            issue(vm, b'cat -h', b'missing program: /bin/arm/cat.cod')
+            issue(vm, b'cp.mx -h', b'missing program: /bin/arm/cp.mx.cod')
+            issue(vm, b'mv.mx', b'missing program: /bin/arm/mv.mx.cod')
             for name in REQUIRED_COMMANDS:
                 command_name = name.encode('ascii')
                 line = b'cd /' if name == 'chdir' else command_name+b' -h'
-                issue(vm, line, b'missing program: /bin/'+command_name+b'.arm')
-            issue(vm, b'CD=/', b'missing program: /bin/chdir.arm')
-            issue(vm, b'V=test', b'missing program: /bin/set.arm')
+                issue(vm, line, b'missing program: /bin/arm/'+command_name+b'.cod')
+            issue(vm, b'CD=/', b'missing program: /bin/arm/chdir.cod')
+            issue(vm, b'V=test', b'missing program: /bin/arm/set.cod')
             issue(vm, b'cd', b'#current directory: /')
             assert issue(vm, b'whoami', b'su\n') == [b'su']
         check_shell_boot(kernel, source, installer, folder)

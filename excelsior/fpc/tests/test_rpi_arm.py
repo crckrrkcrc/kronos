@@ -7,11 +7,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
-from rpi_arm import (ABI, AOT, CLI, HEADER, MAGIC, META, SHELL, SHELL_COMMANDS,
-                     arm_roots, checksum, cli_name, pack, publish, relocations, user_source)
+from rpi_arm import (ABI, AOT, CLI, COD, HEADER, LIBRARY, MAGIC, MX, SHELL, SHELL_COMMANDS, VERSION,
+                     arm_roots, checksum, cli_name, module_ids, pack, package, publish, relocations, user_source)
 
 
 def check_user_source():
@@ -58,15 +59,48 @@ D.Finish();
         raise AssertionError(f'Unsupported user operation: {unsupported}')
 
 
-def verify(data, expected=CLI, meta=b''):
-    magic, abi, kind, size, text, entry, count, extra, digest = HEADER.unpack_from(data)
+def read_name(data, pos):
+    end = data.index(0, pos)
+    assert 0 < end-pos <= 255
+    assert not any(data[end:(end+4)&~3])
+    return data[pos:end].decode('ascii'), (end+4)&~3
+
+
+def verify(data, expected=CLI, root=None):
+    header = COD.unpack_from(data)
+    assert COD.size == 64 and header[0] == VERSION == 0x03000002
+    assert 4*header[11] == len(data) and header[12] == int.from_bytes(b'PAS', 'little')
+    name, end = read_name(data, COD.size)
+    start = COD.size+4*header[3]
+    assert end <= start
+    magic, abi, kind, size, text, entry, count, extra, digest = HEADER.unpack_from(data, len(data)-HEADER.size)
     assert (magic, abi, kind) == (MAGIC, ABI, expected)
     assert 0 <= entry < text <= size and not (entry | text | size) % 4
-    assert extra == len(meta) and len(data) == HEADER.size+size+4*count+extra
-    assert data[HEADER.size+size+4*count:] == meta
-    assert checksum(data[:HEADER.size-4] + bytes(4) + data[HEADER.size:]) == digest
-    code = bytearray(data[HEADER.size:HEADER.size+size])
-    offsets = struct.unpack_from(f'<{count}I', data, HEADER.size+size)
+    assert size == 4*header[4]
+    assert checksum(data[:-4]+bytes(4)) == digest
+    reloc = len(data)-HEADER.size-4*count
+    meta = reloc-extra
+    pos = start+size+8*header[10]
+    imports = []
+    for _ in range(header[8]-1):
+        stamp, = struct.unpack_from('<I', data, pos)
+        module, pos = read_name(data, pos+4)
+        imports.append((module, stamp))
+    assert pos == meta
+    if root:
+        identities = module_ids()
+        assert name == root.name and header[1] == identities[root.slot][1]
+        assert imports == [identities[target] for target in root.imports]
+        assert (header[3], header[7], header[9], header[10]) == (
+            root.metadata.pool, root.metadata.globals, root.metadata.procs, root.metadata.multi)
+        assert data[64:start]+data[meta:reloc]+data[start+size:start+size+8*header[10]] == root.metadata.data
+    elif kind == LIBRARY:
+        assert name == 'exuserlib' and extra >= 4
+        assert struct.unpack_from('<I', data, meta)[0] == 300
+    else:
+        assert header[8:11] == (1, 0, 0) and extra == 0 and end == start
+    code = bytearray(data[start:start+size])
+    offsets = struct.unpack_from(f'<{count}I', data, reloc)
     assert list(offsets) == sorted(set(offsets))
     for pos in offsets:
         assert pos%4 == 0 and pos+4 <= size
@@ -74,6 +108,118 @@ def verify(data, expected=CLI, meta=b''):
         assert target < size
         struct.pack_into('<I', code, pos, 0x100000+target)
     return code
+
+
+def check_failed_library():
+    import rpi_arm
+    import rpi_lib
+
+    def snapshot(folder):
+        return {p.name: p.read_bytes() for p in folder.glob('*.cod')}
+
+    with tempfile.TemporaryDirectory() as temp:
+        output = Path(temp)/'bin-arm'
+        output.mkdir()
+        image = package('old', CLI, bytes(4), 4, 0, [])
+        for name in ('ls', 'exit', 'exuserlib'):
+            (output/(name+'.cod')).write_bytes(image)
+        before = snapshot(output)
+        generated = Path(temp)/'exstatic.inc'
+        generated.write_bytes(b'original')
+        with tempfile.TemporaryDirectory(dir=output) as temp_stage:
+            stage = Path(temp_stage)
+            (stage/'cad').mkdir()
+            (stage/'cad/exstatic.inc').write_bytes(b'changed')
+            (stage/'new.cod').write_bytes(image)
+            foreign = output/'native.cod'
+            foreign.write_bytes(bytes(64))
+            original = snapshot(output)
+            try:
+                publish(stage, output, Path(temp))
+            except ValueError:
+                assert snapshot(output)==original and generated.read_bytes()==b'original'
+            else:
+                raise AssertionError('Published over a foreign package')
+            foreign.unlink()
+            blocked = Path(temp)/'exlibinit.pas'
+            blocked.mkdir()
+            (stage/'cad/exlibinit.pas').write_bytes(b'new')
+            try:
+                publish(stage, output, Path(temp))
+            except ValueError:
+                assert snapshot(output)==before and generated.read_bytes()==b'original'
+            else:
+                raise AssertionError('Published over an output directory')
+        with (patch('rpi_arm.arm_roots', return_value={}),
+              patch('rpi_arm.pack', return_value=b'new'),
+              patch('rpi_arm.subprocess.run'),
+              patch('rpi_arm_gui.COMMANDS', ()),
+              patch('rpi_arm_gui.build_gui'),
+              patch('rpi_lib.build', side_effect=RuntimeError('library failed')) as library):
+            try:
+                rpi_arm.build(output, 'fpc', Path(temp), True)
+            except RuntimeError as error:
+                assert str(error)=='library failed'
+            else:
+                raise AssertionError('Library build failure was ignored')
+            library.assert_called_once()
+        assert snapshot(output)==before
+
+
+def check_named_imports():
+    from rpi_arm import module_interface
+    sample = Path('src/sys/api/exaot77_lzw0.pas').read_text()
+    changed = sample.replace('76,90,87,48,', '76,90,87,49,', 1)
+    assert len(sample)==len(changed) and module_interface(sample)!=module_interface(changed)
+    moved_source = re.sub(r'Imports\[(\d+)\]\.Target := \d+;', r'Imports[\1].Target := 31;', sample)
+    assert sample!=moved_source and module_interface(sample)==module_interface(moved_source)
+
+    # The package must survive a complete permutation of the dispatcher's slots.
+    ids = module_ids()
+    assert len({name for name, _ in ids.values()}) == len(ids)
+    assert ids[47][0] != ids[89][0] and ids[129][0] != ids[286][0]
+    moved = {len(ids)-i: ident for i, ident in enumerate(ids.values())}
+    reverse = {ident: index for index, ident in moved.items()}
+    for root in arm_roots().values():
+        imports = [ids[n] for n in root.imports]
+        data = package(root.name, AOT, bytes(4), 4, 0, [], root.metadata, imports, ids[root.slot][1])
+        verify(data, AOT, root)
+        packed = package(root.name, AOT, bytes(4), 4, 0, [], root.metadata,
+                         [moved[reverse[item]] for item in imports], ids[root.slot][1])
+        assert data == packed
+
+
+def check_loader(loader):
+    with tempfile.TemporaryDirectory() as work:
+        path = Path(work)/'probe.cod'
+        data = package('Probe', AOT, struct.pack('<2I', 4, 0xE12FFF1E), 8, 0, [0],
+                       MX(2, 1, 0, 0, 5, b'Probe\0\0\0'+bytes(4)),
+                       [('Fonts:sys.graph.Fonts.m', 7), ('@BIO', 0xEA010203)], 0xFEEFC000)
+
+        def run(content, error=''):
+            path.write_bytes(content)
+            subprocess.run([loader.resolve(), path, 'invalid .cod '+error if error else ''], check=True)
+
+        def corrupt(pos, value, error):
+            changed = bytearray(data)
+            struct.pack_into('<I', changed, pos, value)
+            changed[-4:] = bytes(4)
+            struct.pack_into('<I', changed, len(changed)-4, checksum(changed))
+            run(changed, error)
+
+        run(data)
+        run(data[:63], 'size')
+        run(data[:-1]+bytes([data[-1]^1]), 'checksum')
+        corrupt(0, 2, 'type or ABI')
+        corrupt(12, 0xffffffff, 'size')
+        corrupt(32, 257, 'module layout')
+        corrupt(40, 0xffffffff, 'module layout')
+        corrupt(72, 8, 'relocation target')
+        corrupt(80, 8, 'import version Fonts:sys.graph.Fonts.m')
+        corrupt(84, int.from_bytes(b'Fake', 'little'), 'missing import Fakes:sys.graph.Fonts.m')
+        corrupt(len(data)-HEADER.size-4, 3, 'relocation offset')
+        corrupt(len(data)-HEADER.size+24, 0xffffffff, 'relocation count')
+        corrupt(len(data)-HEADER.size+28, 0xffffffff, 'metadata size')
 
 
 def check_linker():
@@ -132,17 +278,32 @@ def check_publish():
         output = Path(tmp)
         stage = output/'stage'
         stage.mkdir()
-        (output/'old.arm').write_bytes(b'old')
+        image = package('new', CLI, bytes(4), 4, 0, [])
+        (output/'old.cod').write_bytes(image)
         (output/'keep.txt').write_bytes(b'keep')
-        (stage/'new.arm').write_bytes(b'new')
+        (stage/'new.cod').write_bytes(image)
+        # A partial or previous host directory can contain a Kronos file.
+        for name in ('new.cod', 'keep.cod'):
+            native = output/name
+            native.write_bytes(bytes(64))
+            try:
+                publish(stage, output)
+            except ValueError:
+                assert native.read_bytes() == bytes(64)
+                assert (stage/'new.cod').is_file() and (output/'old.cod').is_file()
+            else:
+                raise AssertionError('Replaced a native .cod')
+            native.unlink()
+        (output/'exuserlib.cod').write_bytes(package('exuserlib', LIBRARY, bytes(4), 4, 0, []))
         publish(stage, output)
-        assert not (output/'old.arm').exists()
-        assert (output/'new.arm').read_bytes() == b'new'
+        assert not (output/'old.cod').exists()
+        assert not (output/'exuserlib.cod').exists()
+        assert (output/'new.cod').read_bytes() == image
         assert (output/'keep.txt').read_bytes() == b'keep'
 
 
 def check_directory(directory):
-    files = {path.stem for path in directory.glob('*.arm')}
+    files = {path.stem for path in directory.glob('*.cod')}
     names = {cli_name(path) for path in (ROOT/'apps/arm').glob('*.pas')}
     session = {'shell', 'login', 'version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
                'mount', 'unmount', 'load', 'set', 'unset', 'su', 'us', 'exit', 'chdir', 'home', 'bye'}
@@ -155,23 +316,23 @@ def check_directory(directory):
     assert {'cpmx', 'mvmx', 'rmmx'}.isdisjoint(files)
     assert 'cd' in cli
     cli.add('ls.mx')
-    assert (directory/'ls.mx.arm').read_bytes() == (directory/'ls.arm').read_bytes()
+    assert (directory/'ls.mx.cod').read_bytes() == (directory/'ls.cod').read_bytes()
     programs = cli | session
     assert len(programs) == 54
     assert programs <= files, sorted(programs - files)
-    assert (directory/'bye.arm').read_bytes() == (directory/'exit.arm').read_bytes()
+    assert (directory/'bye.cod').read_bytes() == (directory/'exit.cod').read_bytes()
     for name in cli:
-        verify((directory/(name+'.arm')).read_bytes())
+        verify((directory/(name+'.cod')).read_bytes())
     for name in session:
-        verify((directory/(name+'.arm')).read_bytes(), SHELL)
+        verify((directory/(name+'.cod')).read_bytes(), SHELL)
     if files != programs:
         from rpi_arm_gui import CLI_ALIASES, COMMANDS, OPTIONAL
         aliases = {source: source for source in CLI_ALIASES}
         for command, source in OPTIONAL.items():
             first = aliases.setdefault(source, command)
             if first != command:
-                expected = (directory/(first+'.arm')).read_bytes()
-                assert (directory/(command+'.arm')).read_bytes() == expected, command
+                expected = (directory/(first+'.cod')).read_bytes()
+                assert (directory/(command+'.cod')).read_bytes() == expected, command
         migrated = {
             'examples',
             'oldls.pas', 'oldmv.pas', 'stat.pas', 're.m86o.pas', 'rom.i41.pas',
@@ -194,13 +355,13 @@ def check_directory(directory):
         roots = arm_roots()
         assert len(roots) == 199
         assert roots[158].command == 'config' and roots[839].command == 'abc.839'
-        assert files == programs | set(COMMANDS) | {root.command for root in roots.values()}
-        assert len(files) == 301
+        assert files == programs | set(COMMANDS) | {root.command for root in roots.values()} | {'exuserlib'}
+        assert len(files) == 302
+        verify((directory/'exuserlib.cod').read_bytes(), LIBRARY)
         for name in COMMANDS:
-            verify((directory/(name+'.arm')).read_bytes())
+            verify((directory/(name+'.cod')).read_bytes())
         for root in roots.values():
-            assert META.unpack_from(root.metadata)[0] == root.slot
-            verify((directory/(root.command+'.arm')).read_bytes(), AOT, root.metadata)
+            verify((directory/(root.command+'.cod')).read_bytes(), AOT, root)
         kernel = directory.parent/'excelsior_rpi1.elf'
         if kernel.exists():
             symbols = subprocess.check_output(['arm-none-eabi-nm', kernel], text=True)
@@ -213,18 +374,24 @@ def check_directory(directory):
             # with a module outside the dispatcher's reachable slot set.
             assert not re.search(r'\bEXAOT\d+_\w+_\$\$_RUN\d+\$', symbols)
             users = set(map(int, re.findall(r'\bT USR_EXAOT(\d+)_', symbols)))
-            assert len(users) >= 300 and not users.intersection(roots)
-            assert not users.intersection(slots), sorted(users.intersection(slots))
+            assert not users, sorted(users)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', nargs='?', type=Path)
+    parser.add_argument('--loader', type=Path, help='host format test built with FPC')
     args = parser.parse_args()
     check_user_source()
+    check_named_imports()
     check_publish()
-    check_linker()
-    check_rejections()
+    check_failed_library()
+    if args.loader:
+        check_loader(args.loader)
+        print('ARM .cod parser, named bindings and malformed packages OK')
+    else:
+        check_linker()
+        check_rejections()
+        print('ARM .cod packages, invalid relocations and relocation at 1 MiB OK')
     if args.directory:
         check_directory(args.directory)
-    print('ARM packages, invalid relocations and relocation at 1 MiB OK')

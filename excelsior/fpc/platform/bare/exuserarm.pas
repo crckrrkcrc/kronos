@@ -4,6 +4,9 @@ unit ExUserArm;
   {$fatal ExUserArm requires the standalone ARM target}
 {$endif}
 interface
+{$ifdef EX_RPI_CAD}
+uses SysUtils, ExCodeTypes;
+{$endif}
 
 const
   UserSectionSize = $100000;
@@ -37,10 +40,17 @@ type
   end;
 
 procedure InstallUserMMU;
+{$ifdef EX_RPI_CAD}
+procedure LoadArmLibrary(const Data: TBytes);
+procedure UnloadArmLibrary;
+function ArmLibraryEntry(Slot: Integer): Pointer;
+procedure BindArmLibrary(Slot: Integer; var Image: TCodeModule);
+{$endif}
 
 implementation
 
-uses SysUtils, ExStdIO, ExRpiTimer;
+uses {$ifndef EX_RPI_CAD}SysUtils,{$endif} ExStdIO, ExRpiTimer
+  {$ifdef EX_RPI_CAD}, ExArmFormat, ExArmLibFormat{$endif};
 
 const
   { ARMv6 extended sections, domain 0 in client mode. The normal RAM
@@ -60,10 +70,7 @@ var
   Table: array[0..4095] of LongWord; external name '__ex_translation';
   KernelStack: Pointer;
   {$ifdef EX_RPI_CAD}
-  LibraryBegin: Byte; external name '__exlib_begin';
-  LibraryEnd: Byte; external name '__exlib_end';
-  LibraryLimit: Byte; external name '__exlib_limit';
-  HeapLimit: Byte; external name '__ex_heap_limit';
+  LibraryBegin,LibraryEnd: PtrUInt;
   {$endif}
 
 procedure EnableMMU(Base: Pointer); assembler; nostackframe;
@@ -89,19 +96,6 @@ begin
   FillChar(Table,SizeOf(Table),0);
   for I:=0 to $1FF do Table[I] := (Cardinal(I) shl 20) or KernelRAM;
   for I:=$200 to $20F do Table[I] := (Cardinal(I) shl 20) or Device;
-  {$ifdef EX_RPI_CAD}
-  { The linker reserves complete sections for immutable library code and
-    its literals. No heap or exception stack may share a user section.
-    The heap and exception machinery are not available at this point. }
-  if ((PtrUInt(@LibraryBegin) or PtrUInt(@LibraryLimit)) and (UserSectionSize-1)<>0) or
-     (PtrUInt(@LibraryBegin)<UserSectionSize) or
-     (PtrUInt(@LibraryBegin)>PtrUInt(@LibraryEnd)) or
-     (PtrUInt(@LibraryEnd)>PtrUInt(@LibraryLimit)) or
-     (PtrUInt(@LibraryLimit)>PtrUInt(@HeapLimit)) then
-    repeat until False;
-  for I:=PtrUInt(@LibraryBegin) shr 20 to Integer(PtrUInt(@LibraryLimit) shr 20)-1 do
-    Table[I] := (Cardinal(I) shl 20) or LibraryText;
-  {$endif}
   EnableMMU(@Table);
 end;
 
@@ -145,6 +139,10 @@ asm
   cpsie i
 .Ldone:
 end;
+
+{$ifdef EX_RPI_CAD}
+{$I exarmlibrary.inc}
+{$endif}
 
 { SYS and USR share r13/r14. Park the kernel SP in privileged memory.
   The exception handlers always see a frame comprising R[0..15], CPSR,
@@ -297,7 +295,7 @@ end;
 function TUserSpace.LibraryPC(PC: PtrUInt): Boolean;
 begin
   {$ifdef EX_RPI_CAD}
-  Result := (MXWords>0) and (PC>=PtrUInt(@LibraryBegin)) and (PC<PtrUInt(@LibraryEnd));
+  Result := (MXWords>0) and (PC>=LibraryBegin) and (PC<LibraryEnd);
   {$else}
   Result := False;
   {$endif}

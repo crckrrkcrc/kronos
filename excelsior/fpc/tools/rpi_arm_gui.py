@@ -59,7 +59,7 @@ def build_gui(work, compiler, rtl):
     flags = compiler_flags(rtl, work) + ['-dEX_BARE_GUI', '-Fusrc/users/leo/game', '-Fuapps/armgui', f'-Fi{work}']
     for command, name in OPTIONAL.items():
         if name in CLI_ALIASES:
-            (work / (command+'.arm')).write_bytes((work / (name+'.arm')).read_bytes())
+            (work / (command+'.cod')).write_bytes((work / (name+'.cod')).read_bytes())
     for name in (*GUI, *sorted(set(OPTIONAL.values()) - CLI_ALIASES)):
         source = Path('apps/armgui') / ('usr'+name.removesuffix('_leo')+'.pas')
         defines = ['-dLEO_PLOT'] if name == 'plotter_leo' else []
@@ -79,8 +79,8 @@ def build_gui(work, compiler, rtl):
                        check=True)
         image = pack(elf, CLI, b'')
         if name in GUI:
-            (work / (name+'.arm')).write_bytes(image)
+            (work / (name+'.cod')).write_bytes(image)
         else:
             for command, unit in OPTIONAL.items():
                 if unit == name:
-                    (work / (command+'.arm')).write_bytes(image)
+                    (work / (command+'.cod')).write_bytes(image)

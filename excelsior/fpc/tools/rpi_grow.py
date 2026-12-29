@@ -8,14 +8,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 import mkxd
 
 
-GUI_BYTES = 48 * 1024 * 1024
-# XD1 starts at 65 MiB on the 128 MiB SD card.
-MAX_BYTES = 63 * 1024 * 1024
+# The last 63 MiB of the SD card hold the GUI programs and shared code.
+GUI_BYTES = (128 - 65) * 1024 * 1024
 
 
 def grow(source, target):
     size = source.stat().st_size
-    if not 3 * mkxd.BLOCK <= size <= MAX_BYTES or size % mkxd.BLOCK:
+    if not 3 * mkxd.BLOCK <= size <= GUI_BYTES or size % mkxd.BLOCK:
         raise ValueError('Invalid XD1 image size')
     volume = mkxd.Volume.load(source)
     if (volume.magic != mkxd.CXE or volume.b_no != volume.total_blocks or

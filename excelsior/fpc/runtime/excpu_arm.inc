@@ -1,7 +1,7 @@
   { Generated roots keep the original slots. Only the selected root gets
     an executable image and a private copy of its MX data and imports. }
   procedure LoadArmRoot(Slot: Integer; const Name,Stem: string;
-    var Image: TCodeModule; const ExpectedImports: array of Integer);
+    Stamp: Cardinal; var Image: TCodeModule; const ExpectedImports: array of Integer);
   var Target: Integer;
   begin
     { The default launcher passes the unqualified command (bcad). Another
@@ -13,11 +13,45 @@
         raise ECommandError.Create('invalid ARM import slot');
     OpenArm(Stem,ArmAOT,True);
     try
-      ArmImage.InitModule(Slot,Name,Image,ExpectedImports);
+      if ArmImage.Format.Stamp<>Stamp then raise ELoadError.Create('invalid .cod module version');
+      ArmImage.InitModule(Name,Image,ExpectedImports);
     except
       on E: ELoadError do raise ECommandError.Create(ArmPath+': '+E.Message);
     end;
     ArmSlot := Slot;
+  end;
+
+  procedure BindArmModules;
+  var Slot: Integer;
+
+    procedure LinkImports(var Image: TCodeModule; const Imports: TArmImports);
+    var I,Target: Integer;
+    begin
+      if Length(Imports)<>Length(Image.Imports) then
+        raise ECommandError.Create(Image.Name+': invalid .cod import count');
+      for I := 0 to High(Imports) do
+      begin
+        Target := ResolveArmImport(ArmBindings,Imports[I]);
+        { Generated Init procedures define the permitted call graph. An
+          otherwise valid service must not replace another import ordinal. }
+        if (Target<>Image.Imports[I].Target) or (Target<0) or
+           (Target>=Length(Modules)) or (Modules[Target].Name='') then
+          raise ECommandError.Create(Image.Name+': invalid .cod import '+Imports[I].Name);
+        Image.Imports[I].Name := Imports[I].Name;
+        Image.Imports[I].Stamp := Imports[I].Stamp;
+        Image.Imports[I].Target := Target;
+      end;
+    end;
+
+  begin
+    try
+      if ArmImage<>nil then
+        LinkImports(Modules[ArmSlot],ArmImage.Format.Imports);
+      for Slot in ArmLibrarySlots do
+        BindArmLibrary(Slot,Modules[Slot]);
+    except
+      on E: EArmFormat do raise ECommandError.Create(E.Message);
+    end;
   end;
 
   procedure RunArmRoot(var Counter: Integer; const API: TDirectContext; LibraryEntry: Pointer=nil);

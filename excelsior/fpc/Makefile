@@ -468,6 +468,8 @@ test-rpi1: test-rpi1-sd
 test-rpi1-apps:
 	$(PYTHON) tests/testrpiapps.py
 	mkdir -p build/rpi1/host
+	$(FPC) $(FLAGS) -Cr -Co -Ci -FUbuild/rpi1/host -FEbuild/rpi1/host tests/testrpiarmformat.pas
+	$(PYTHON) tests/test_rpi_arm.py --loader build/rpi1/host/testrpiarmformat
 	$(FPC) $(FLAGS) -Fiapps -FUbuild/rpi1/host -FEbuild/rpi1/host tests/testrpiarchive.pas
 	$(PYTHON) tests/testrpiarchive.py build/rpi1/host/testrpiarchive
 	$(PYTHON) -c 'from pathlib import Path; import sys; sys.path.insert(0,"tools"); import rpi_extra; rpi_extra.build(Path("build/rpi1/host"))'
@@ -506,6 +508,7 @@ test-rpi1-bare-apps: rpi1-bare
 test-rpi1-bare-gui: rpi1-bare-gui
 	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)-gui/bin-arm
 	$(PYTHON) tests/test_rpi_lib.py $(RPI_BARE_DIR)-gui
+	$(PYTHON) tests/test_rpi_grow.py $(RPI_BARE_DIR)-gui
 
 rpi1-bare-sd:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR)-sd RPI_FLAGS="$(RPI_BARE_SD_FLAGS) -dEX_RPI_UART"
@@ -543,7 +546,7 @@ rpi1: rpi1-arm-bin
 rpi1-arm-bin: rpi1-embedded-rtl
 	mkdir -p $(RPI_INSTALL_DIR)
 	flock $(RPI_INSTALL_DIR)/.lock $(FPC) $(FLAGS) -FU$(RPI_INSTALL_DIR) -FE$(RPI_INSTALL_DIR) tools/rpi_install.pas
-	$(PYTHON) tools/rpi_arm.py --output $(RPI_DIR)/bin-arm --compiler "$(RPI_EMBEDDED)/ppcrossarm" --rtl "$(RPI_EMBEDDED)/rtl" $(if $(RPI_CAD),--cad)
+	$(PYTHON) tools/rpi_arm.py --output $(RPI_DIR)/bin-arm --compiler "$(RPI_EMBEDDED)/ppcrossarm" --rtl "$(RPI_EMBEDDED)/rtl" $(if $(RPI_CAD),--cad --generated-dir "$(RPI_DIR)")
 
 rpi1-embedded-rtl:
 	$(PYTHON) tools/rpi_embedded.py "$(RPI_EMBEDDED)" "$(RPI_FPCSRC)" "$(RPI_MSG)" "$(FPC)" $(RPI_ARM)
@@ -557,7 +560,9 @@ ifneq ($(filter -dEX_BARE_GUI,$(RPI_FLAGS)),)
 endif
 endif
 ifdef RPI_CAD
-	$(PYTHON) tools/rpi_cad.py $(RPI_DIR) $(if $(RPI_EMBEDDED),--bare --compiler "$(RPI_EMBEDDED)/ppcrossarm" --rtl "$(RPI_EMBEDDED)/rtl")
+ifndef RPI_EMBEDDED
+	$(PYTHON) tools/rpi_cad.py $(RPI_DIR)
+endif
 	$(PYTHON) tools/rpi_resources.py $(RPI_DIR)
 endif
 ifdef RPI_APP_LINK
@@ -582,7 +587,7 @@ endif
 endif
 endif
 
-# Seed graphical resources only on the stock XD1. Bare disks also need /bin/*.arm.
+# Seed graphical resources only on the stock XD1. Bare disks also need /bin/arm/*.cod.
 ifeq ($(BOOT_IMAGE),../xd/xd1.dsk)
 ifdef RPI_CAD
 RPI_SEED_ARGS = --seed-resources $(RPI_SEED_DIR)/rpi_seed

@@ -78,22 +78,22 @@ def verify(kernel, source, installer, apps):
         folder = Path(tmp)/'apps'
         folder.mkdir()
         for name in ('shell', 'whoami', 'env', 'cat', 'set', 'bye', 'su', 'us', 'exit'):
-            shutil.copyfile(apps/(name+'.arm'), folder/(name+'.arm'))
-        login = folder/'login.arm'
+            shutil.copyfile(apps/(name+'.cod'), folder/(name+'.cod'))
+        login = folder/'login.cod'
         for variant, error in (
-                ('missing', b'missing program: /bin/login.arm'),
-                ('cli', b'/bin/login.arm: invalid .arm type or ABI'),
+                ('missing', b'missing program: /bin/arm/login.cod'),
+                ('cli', b'/bin/arm/login.cod: invalid .cod type or ABI'),
                 ('start', b'login required'),
                 ('dispatch', b'user fault: unknown login service'),
                 ('valid', None)):
             if variant == 'cli':
-                shutil.copyfile(folder/'whoami.arm', login)
+                shutil.copyfile(folder/'whoami.cod', login)
             elif variant in ('start', 'dispatch'):
                 # SysShell 25, shLoginStart 12, shDispatch 8.
                 op = 12 if variant == 'start' else 8
                 probe(folder, 'login', f'mov r0, #{op}\nsvc #25', SHELL)
             elif variant == 'valid':
-                shutil.copyfile(apps/'login.arm', login)
+                shutil.copyfile(apps/'login.cod', login)
             disk = Path(tmp)/(variant+'.dsk')
             subprocess.run([installer, source, disk, folder], check=True)
             accounts(disk)

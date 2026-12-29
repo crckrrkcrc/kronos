@@ -154,6 +154,21 @@ def generate(directory, bare=False, compiler=None, rtl=None):
     return programs
 
 
+def arm_bindings(output, slots, libraries):
+    from rpi_arm import module_ids
+    ids = module_ids()
+    entries = sorted((ids[n][0], ids[n][1], n) for n in slots)
+    rows = [f"    (Name:'{name}'; Stamp:${stamp:08X}; Slot:{slot})"
+            for name, stamp, slot in entries]
+    (output/'exarmbindings.pas').write_text(
+        'unit ExArmBindings;\n{$mode objfpc}{$H+}\ninterface\nuses ExArmFormat;\n'
+        f'const ArmSlotCount = {max(slots)+1};\n'
+        f'  ArmBindings: array[0..{len(rows)-1}] of TArmBinding = (\n'
+        + ',\n'.join(rows)+'\n  );\n'
+        + f"  ArmLibrarySlots: array[0..{len(libraries)-1}] of Integer = (\n    "
+        + ','.join(map(str, sorted(libraries)))+');\nimplementation\nend.\n')
+
+
 def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
     # Keep module IDs: generated Run procedures refer to the original slot numbers.
     static = Path('runtime/static')
@@ -184,9 +199,10 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
     external = {}
     libraries = {}
     if bare:
-        from rpi_arm import arm_roots
+        from rpi_arm import arm_roots, module_ids
         from rpi_lib import build as build_library
         external = arm_roots(programs)
+        identities = module_ids()
         commands = {n: cmd for _,cmd,n in programs if n != ''}
         commands.update({n: cmd for cmd,n in STATIC.values()})
         for n, root in external.items():
@@ -198,10 +214,11 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
         # bCad dispatcher handles selected PCs natively, including in USR builds.
         generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', dispatcher)))
         libraries = {n: sources[units[n].lower()] for n in (generated & used) - external.keys()}
+        arm_bindings(output, used | services, libraries)
         build_library(output, compiler, rtl, sources, libraries)
     linked = sorted(used - external.keys() - libraries.keys())
     (output / 'exstaticuses.inc').write_text(
-        ('  ExLibInit,\n' if bare else '') + ''.join(f'  {units[n]},\n' for n in linked))
+        ('  ExLibInit, ExArmBindings,\n' if bare else '') + ''.join(f'  {units[n]},\n' for n in linked))
     # Drop unused initializers and complete case arms including nested CAD handlers.
     lines = []
     keep = True
@@ -214,7 +231,14 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
             if n in external:
                 root = external[n]
                 imports = ','.join(map(str, root.imports))
-                line = f"    LoadArmRoot({n},'{root.name}','{root.command}',Modules[{n}],[{imports}]);\n"
+                stamp = identities[n][1]
+                line = (f"    LoadArmRoot({n},'{root.name}','{root.command}',"
+                        f"${stamp:08X},Modules[{n}],[{imports}]);\n")
+        if bare and line.startswith("  procedure RunBlock;"):
+            # Resolve after the last Init, including native services.
+            if lines[-1] != '  end;\n':
+                raise ValueError('Unknown InitModules terminator')
+            lines.insert(-1, '    BindArmModules;\n')
         arm = re.match(r'^      (\d+): ', line)
         if arm:
             keep = int(arm[1]) in used
@@ -224,7 +248,7 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
             keep = True
         if keep:
             if bare:
-                line = re.sub(r'\bRun(\d+)\(PC, Direct\);', r'RunArmRoot(PC, Direct, @RunLib\1);', line)
+                line = re.sub(r'\bRun(\d+)\(PC, Direct\);', r'RunArmRoot(PC, Direct, ArmLibraryEntry(\1));', line)
             lines.append(line)
     (output / 'exstatic.inc').write_text(''.join(lines))
 

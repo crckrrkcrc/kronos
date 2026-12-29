@@ -5,7 +5,26 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from rpi_arm import aot_entry, compiler_flags, dependency, user_source
+from rpi_arm import (LIBRARY, aot_entry, check_package, compiler_flags, dependency, encode_imports,
+                     module_ids, pack, parse_root, user_source, words)
+
+
+def catalog(exports, addresses):
+    """The directory contains named exports and their imports in MX ordinal order.
+    Dispatcher slots never cross the package boundary.
+    """
+    identities = module_ids()
+    external = set()
+    members = []
+    for slot, (symbol, targets) in sorted(exports.items()):
+        offset = addresses[symbol]
+        if offset % 4:
+            raise ValueError(f'Unaligned library entry {symbol}')
+        external.update(targets)
+        members.append(words([offset, len(targets)]) + encode_imports([identities[slot]])
+                       + encode_imports(identities[n] for n in targets))
+    imports = sorted(identities[n] for n in external - exports.keys())
+    return words([len(members)]) + b''.join(members), imports
 
 
 def build(output, compiler, rtl, sources, libraries):
@@ -13,9 +32,9 @@ def build(output, compiler, rtl, sources, libraries):
     # from the generated Run procedures. Wrapper units may also use a body
     # that does not have a slot of its own in the active module graph.
     initializers = ['unit ExLibInit;', '{$mode objfpc}{$H+}', 'interface',
-                    'uses ExCodeTypes;', '{$L exuserlib.o}']
+                    'uses ExCodeTypes;']
     bodies = ['implementation']
-    names = []
+    exports = {}
     with TemporaryDirectory(dir=output) as temp:
         work = Path(temp)
         pending = []
@@ -28,8 +47,7 @@ def build(output, compiler, rtl, sources, libraries):
                 raise ValueError(f'Unsupported initializer in {source}')
             initializers.append(head)
             symbol = aot_entry(n, source)
-            names.append(symbol)
-            initializers.append(f"procedure RunLib{n}; external name 'USR_{symbol}';")
+            exports[n] = (symbol, parse_root(n, source, '').imports)
             bodies.append(head + init[1].rstrip())
             pending.append(source)
         units = set()
@@ -50,48 +68,37 @@ def build(output, compiler, rtl, sources, libraries):
         subprocess.run([compiler, *compiler_flags(rtl, work), index], check=True)
         objects = [work / (unit+'.o') for unit in sorted(units)]
         objects.extend([work / 'exuserdirect.o', work / 'exusermath.o', rtl / 'system.o'])
-        # Keep relocations so the final link can place the library at its
-        # actual section-aligned address. Root only the public Run entries.
-        script = work / 'lib.ld'
-        script.write_text('SECTIONS { .exuserlib : { *(.text .text.* .rodata .rodata.*) } }\n')
+        # app.ld rejects writable data. Retain the same relocation records
+        # as the individual programs, rooting all public MX procedures.
         response = work / 'lib.rsp'
-        response.write_text(''.join(f'-u {name}\n' for name in names)
+        response.write_text(''.join(f'-u {symbol}\n' for symbol, _ in exports.values())
                             + ''.join(f'"{path.as_posix()}"\n' for path in objects))
-        obj = work / 'library.o'
-        subprocess.run(['arm-none-eabi-ld', '-r', '--gc-sections', '--fatal-warnings',
-                        '-T', script, '-o', obj, '@'+str(response)], check=True)
-        validate_sections(obj)
-        # A partial link retains undefined symbols even in unused RTL
-        # sections. Copying only text and its relocations eliminates these
-        # names and fails on references to any discarded data or function.
-        result = work / 'exuserlib.o'
-        subprocess.run(['arm-none-eabi-objcopy', '-j', '.exuserlib', '-j', '.ARM.attributes',
-                        '--prefix-symbols=USR_', obj, result], check=True)
-        validate_symbols(result, names)
-        result.replace(output/result.name)
+        elf = work / 'exuserlib.elf'
+        subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
+                        '-T', 'platform/bare/app.ld', '-e', '0', '-o', elf, '@'+str(response)], check=True)
+        listing = subprocess.check_output(['arm-none-eabi-nm', elf], text=True)
+        addresses = {name: int(value, 16) for value, name in re.findall(
+            r'^([0-9a-fA-F]+) T (\S+)$', listing, re.M)}
+        metadata, imports = catalog(exports, addresses)
+        image = pack(elf, LIBRARY, metadata, 'exuserlib', imports)
+        folder = output/'bin-arm'
+        folder.mkdir(exist_ok=True)
+        result = work/'exuserlib.cod'
+        result.write_bytes(image)
+        destination = folder/result.name
+        if destination.exists():
+            check_package(destination)
+        result.replace(destination)
+    write_graph(output, exports)
     (output/'exlibinit.pas').write_text('\n'.join(initializers+bodies+['end.', '']))
 
 
-def validate_sections(obj):
-    sections = subprocess.check_output(['arm-none-eabi-objdump', '-h', obj], text=True)
-    lines = iter(sections.splitlines())
-    for line in lines:
-        fields = line.split()
-        if not fields or not fields[0].isdigit():
-            continue
-        flags = next(lines).strip().split(', ')
-        if 'ALLOC' not in flags or not int(fields[2], 16):
-            continue
-        if fields[1] != '.exuserlib' or not {'READONLY','CODE','CONTENTS','LOAD'} <= set(flags):
-            raise ValueError(f'Unexpected library section: {line}')
-
-
-def validate_symbols(obj, names):
-    undefined = subprocess.check_output(['arm-none-eabi-nm', '-u', obj], text=True)
-    if undefined:
-        raise ValueError(f'External library references: {undefined}')
-    listing = subprocess.check_output(['arm-none-eabi-nm', obj], text=True)
-    addresses = set(re.findall(r'^[0-9a-fA-F]+ T (\S+)$', listing, re.M))
-    missing = {'USR_'+name for name in names} - addresses
-    if missing:
-        raise ValueError(f'Missing library procedures: {missing}')
+def write_graph(output, exports):
+    # The kernel owns the dispatcher and native services. Resolve the file's
+    # names first and compare the resulting graph with this build's allowlist.
+    graph = [f'  {n},{len(targets)}' + ''.join(f',{t}' for t in targets)
+             for n, (_, targets) in sorted(exports.items())]
+    count = sum(2+len(targets) for _, targets in exports.values())
+    (output/'exlibexports.inc').write_text(
+        f'const LibraryExports = {len(exports)};\n'
+        f'      LibraryLinks: array[0..{count-1}] of Word = (\n' + ',\n'.join(graph) + ');\n')

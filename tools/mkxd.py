@@ -45,7 +45,7 @@ INODE_SZ = 64           # bytes per inode (16 words)
 INODES_PER_BLOCK = BLOCK // INODE_SZ            # 64
 DNODE_SZ = 64           # bytes per directory entry
 CXE = 0x00455843        # superblock magic ('C','X','E',0 little-endian)
-MAXFILE_BLOCKS = WORDS  # a "long" file indexes at most 1024 blocks == 4 MB
+MAXFILE_BLOCKS = WORDS  # creation uses one index page, reading supports all eight
 RS = 0x1e               # Excelsior text line separator
 
 # inode.mode bits
@@ -189,8 +189,21 @@ class Volume:
     def file_blocks(self, ino):
         n = ceil_div(ino.eof, BLOCK)
         if ino.is_long():
-            idx = ino.ref[0] * BLOCK
-            return [self._rd(idx + i * 4) for i in range(n)]
+            # Each of the eight references covers another 4 MiB. The pages
+            # need not be adjacent to each other or to the data they index.
+            if n > len(ino.ref) * WORDS:
+                raise ValueError("Too many blocks in long file")
+            blocks = []
+            for start in range(0, n, WORDS):
+                page = ino.ref[start // WORDS]
+                if not self.inoH < page < self.b_no:
+                    raise ValueError("Invalid index page in long file")
+                for i in range(min(n-start, WORDS)):
+                    block = self._rd(page * BLOCK + 4*i)
+                    if not self.inoH < block < self.b_no:
+                        raise ValueError("Invalid data block in long file")
+                    blocks.append(block)
+            return blocks
         return ino.ref[:n]
 
     def read_file(self, ino):

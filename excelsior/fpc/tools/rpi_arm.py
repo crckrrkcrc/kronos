@@ -7,18 +7,31 @@ import re
 import struct
 import subprocess
 import tempfile
+from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 
-# Keep in sync with runtime/exarmformat.pas. The FPC ABI of ExUserDirect
-# and the generated module numbering are part of the application ABI.
-MAGIC, ABI, CLI, AOT, SHELL = 0x314D5241, 6, 1, 2, 3
+# The common 16-word defCode header carries a local CPU code for ARMv6.
+# The extension at EOF identifies the user-mode calling convention.
+VERSION = 0x03000002
+COD = struct.Struct('<16I')
+MAGIC, ABI, CLI, AOT, SHELL, LIBRARY = 0x314D5241, 7, 1, 2, 3, 4
 SHELL_COMMANDS = ('version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
                   'mount', 'unmount', 'load', 'set', 'unset', 'su', 'us', 'exit', 'chdir',
                   'home', 'bye')
 HEADER = struct.Struct('<9I')
-META = struct.Struct('<7I')
+
+
+@dataclass(frozen=True)
+class MX:
+    pool: int
+    procs: int
+    multi: int
+    extra: int
+    globals: int
+    data: bytes
 
 
 @dataclass(frozen=True)
@@ -28,7 +41,7 @@ class Root:
     name: str
     command: str
     imports: tuple
-    metadata: bytes
+    metadata: MX
 
 
 def words(values):
@@ -57,8 +70,10 @@ def parse_root(slot, source, command):
     if len(data) != int(last)+1 or [int(i) for i, _ in pairs] != list(range(int(count))):
         raise ValueError(f'Invalid data or imports in {source}')
     imports = tuple(int(target) for _, target in pairs)
-    meta = META.pack(slot, int(pool), int(procs), int(multi), int(extra), int(globals_), len(imports))
-    return Root(slot, source, name, command, imports, meta + words(imports) + data)
+    meta = MX(int(pool), int(procs), int(multi), int(extra), int(globals_), data)
+    if len(data) != 4*(meta.pool+meta.procs+2*meta.multi) or data.split(b'\0')[0] != name.encode():
+        raise ValueError(f'Invalid pool or procedure table in {source}')
+    return Root(slot, source, name, command, imports, meta)
 
 
 def arm_roots(programs=None):
@@ -91,6 +106,95 @@ def checksum(data):
     for byte in data:
         value = ((value ^ byte) * 16777619) & 0xffffffff
     return value
+
+
+def module_interface(source):
+    fields = re.search(r'Pool := \d+;.*?SetLength\(Imports,\d+\);', source, re.S)[0]
+    payload = re.search(r'DataBytes: array.*?of Byte = \(([\d,\s]+)\);', source, re.S)
+    if payload:
+        fields += bytes(map(int, payload[1].split(','))).hex()
+    return fields
+
+
+@lru_cache(maxsize=1)
+def module_ids():
+    """Give each implementation a reproducible name and interface stamp.
+
+    The numeric Init/Run suffixes and import targets are build-local. Exclude
+    them from the interface stamp so moving a unit to another slot is harmless.
+    """
+    sources = {}
+    with Path('src/INDEX.csv').open(encoding='utf-8-sig') as stream:
+        for origin, target, _ in csv.reader(stream):
+            match = re.match(r'exaot(\d+)_', Path(target).name)
+            if match:
+                sources[int(match[1])] = origin.removeprefix('src/')
+    modules = {}
+    for path in sorted(Path('src').rglob('exaot*_*.pas')):
+        slot = int(re.match(r'exaot(\d+)_', path.name)[1])
+        source = path.read_text(encoding='utf-8')
+        name = re.search(r"Name := '([^']+)';", source)[1]
+        fields = module_interface(source)
+        if slot in modules:
+            raise ValueError(f'Duplicate module {slot}')
+        # Image-only adapters need no INDEX row of their own.
+        origin = sources.get(slot, (path.parent / path.stem.split('_', 1)[1]).relative_to('src').as_posix())
+        modules[slot] = (name, origin, fields)
+    registry = Path('runtime/static/exstatic.inc').read_text()
+    for slot, name, procs, globals_ in re.findall(
+            r"Modules\[(\d+)\]\.Name := '(@\w+)'; Modules\[\d+\]\.Procs := (\d+); Modules\[\d+\]\.Globals := (\d+);",
+            registry):
+        modules[int(slot)] = (name, '', procs+','+globals_)
+    counts = Counter(name for name, _, _ in modules.values())
+    result = {}
+    for slot, (name, origin, fields) in modules.items():
+        key = name if counts[name] == 1 else name+':'+origin.replace('/', '.')
+        result[slot] = key, checksum((key+' '+fields).encode())
+    if any(len(name)>96 or "'" in name for name, _ in result.values()):
+        raise ValueError('Unsupported qualified name')
+    if len({key for key, stamp in result.values()}) != len(result):
+        raise ValueError('Ambiguous module name')
+    return result
+
+
+def cod_string(name):
+    raw = name.encode('ascii')
+    if not raw or len(raw)>255 or any(c<33 or c>126 or c==47 for c in raw):
+        raise ValueError(f'Invalid module name {name!r}')
+    return raw + bytes(4-len(raw)%4)
+
+
+def encode_imports(imports):
+    return b''.join(words([stamp])+cod_string(name) for name, stamp in imports)
+
+
+def package(name, kind, image, text_size, entry, offsets, metadata=b'', imports=(), stamp=0):
+    """Write defCode sections in words, followed by ARM-specific byte offsets."""
+    pool = cod_string(name)
+    globals_, procs, multi = len(imports)+3, 0, 0
+    pairs = b''
+    if kind == AOT:
+        if not isinstance(metadata, MX):
+            raise ValueError('Missing AOT module descriptor')
+        globals_, procs, multi = metadata.globals, metadata.procs, metadata.multi
+        # The MX dispatcher indexes the original pool and procedure PCs.
+        # Keep the native image separately executable, including its literals.
+        pool = metadata.data[:4*metadata.pool]
+        pairs = metadata.data[4*(metadata.pool+procs):]
+        metadata = metadata.data[4*metadata.pool:4*(metadata.pool+procs)]
+    elif kind not in (CLI, SHELL, LIBRARY) or (kind != LIBRARY and (imports or metadata)):
+        raise ValueError('Unexpected ARM kind or metadata')
+    if len(imports)>255 or (len(image) | len(metadata) | entry | text_size) % 4 or not 0 <= entry < text_size <= len(image):
+        raise ValueError('Invalid ARM layout')
+    body = pool + image + pairs + encode_imports(imports) + metadata + words(offsets)
+    size = COD.size + len(body) + HEADER.size
+    prefix = COD.pack(VERSION, stamp, 0, len(pool)//4, len(image)//4, 0, 0,
+                      globals_, 1+len(imports), procs, multi, size//4,
+                      int.from_bytes(b'PAS\0', 'little'), 0, 0, 0)
+    header = HEADER.pack(MAGIC, ABI, kind, len(image), text_size, entry, len(offsets), len(metadata), 0)
+    data = bytearray(prefix) + body + header
+    struct.pack_into('<I', data, len(data)-4, checksum(data))
+    return data
 
 
 def relocations(listing, image, text_size, symbols):
@@ -130,7 +234,7 @@ def relocations(listing, image, text_size, symbols):
     return sorted(offsets)
 
 
-def pack(elf, kind, metadata):
+def pack(elf, kind, metadata, module=None, imports=(), stamp=0):
     if kind == SHELL and metadata:
         raise ValueError('Unexpected shell metadata')
 
@@ -169,10 +273,7 @@ def pack(elf, kind, metadata):
         if len(fields) >= 5 and fields[-3] in ('.text', '.rodata'):
             symbols[fields[-1]] = fields[-3]
     offsets = relocations(dump('-r'), image, text_size, symbols)
-    header = HEADER.pack(MAGIC, ABI, kind, len(image), text_size, entry, len(offsets), len(metadata), 0)
-    package = bytearray(header) + image + words(offsets) + metadata
-    struct.pack_into('<I', package, HEADER.size-4, checksum(package))
-    return package
+    return package(module or elf.stem, kind, image, text_size, entry, offsets, metadata, imports, stamp)
 
 
 TRAPS = ('invalid continuation', 'invalid procedure', 'range', 'set element',
@@ -186,7 +287,7 @@ TRAPS = ('invalid continuation', 'invalid procedure', 'range', 'set element',
 def user_source(source):
     """Translate the generated operations of an MX Run procedure.
 
-    The .cod compiler's original units are also used by hosted builds. Keep
+    The MX translator's original units are also used by hosted builds. Keep
     these intact. Both sides of the isolated interface use ExUserDirect.
     """
     if source.count('uses ExCodeTypes, ExDirectApi;') != 1:
@@ -260,11 +361,13 @@ def cli_name(source):
     return {'cpmx': 'cp.mx', 'mvmx': 'mv.mx', 'rmmx': 'rm.mx'}.get(source.stem, source.stem)
 
 
-def build(output, compiler, rtl, cad):
+def build(output, compiler, rtl, cad, generated_dir=None):
     output.mkdir(parents=True, exist_ok=True)
     programs = [(path, cli_name(path), 'ArmMain', b'') for path in sorted(Path('apps/arm').glob('*.pas'))]
     if cad:
         roots = arm_roots()
+        identities = module_ids()
+        roots_by_name = {root.command: root for root in roots.values()}
         for slot in sorted(roots, key=lambda n: (dependency(roots[n].source) is not None, n)):
             root = roots[slot]
             entry = aot_entry(root.slot, root.source)
@@ -293,31 +396,67 @@ def build(output, compiler, rtl, cad):
             kind = AOT if meta else CLI
             if name in ('shell', 'login') or name in SHELL_COMMANDS:
                 kind = SHELL
-            (work / (name+'.arm')).write_bytes(pack(elf, kind, meta))
+            if kind == AOT:
+                root = roots_by_name[name]
+                imports = [identities[target] for target in root.imports]
+                data = pack(elf, kind, meta, root.name, imports, identities[root.slot][1])
+            else:
+                data = pack(elf, kind, meta)
+            (work / (name+'.cod')).write_bytes(data)
         # Both entry names share the user implementation. The explicit
         # ls.mx command always uses the guest tree walker, even without flags.
-        (work/'ls.mx.arm').write_bytes((work/'ls.arm').read_bytes())
+        (work/'ls.mx.cod').write_bytes((work/'ls.cod').read_bytes())
         # The monitor consumes bye's tail before passing control to the package.
-        (work/'bye.arm').write_bytes((work/'exit.arm').read_bytes())
+        (work/'bye.cod').write_bytes((work/'exit.cod').read_bytes())
         if cad:
             from rpi_arm_gui import COMMANDS, build_gui
-            if len(set(COMMANDS)) != len(COMMANDS) or any((work/(name+'.arm')).exists() for name in COMMANDS):
+            if len(set(COMMANDS)) != len(COMMANDS) or any((work/(name+'.cod')).exists() for name in COMMANDS):
                 raise ValueError('Duplicate GUI program')
             build_gui(work, compiler, rtl)
-            if not all((work/(name+'.arm')).is_file() for name in COMMANDS):
+            if not all((work/(name+'.cod')).is_file() for name in COMMANDS):
                 raise ValueError('Incomplete ARM GUI programs')
-        publish(work, output)
+            stage = work/'cad'
+            stage.mkdir()
+            from rpi_cad import generate
+            generate(stage, True, compiler, rtl)
+            (stage/'bin-arm/exuserlib.cod').replace(work/'exuserlib.cod')
+        publish(work, output, generated_dir if cad else None)
 
 
-def publish(work, output):
-    # The installer reads every .arm in this directory. Retire obsolete
+def check_package(path):
+    # A caller may point --output at a directory of original Kronos files.
+    # Recognize ARM independently of ABI so old builds can still be updated.
+    with path.open('rb') as stream:
+        size = stream.seek(0, os.SEEK_END)
+        stream.seek(0)
+        if size >= COD.size+HEADER.size and stream.read(4) == words([VERSION]):
+            stream.seek(-HEADER.size, os.SEEK_END)
+            if stream.read(4) == words([MAGIC]):
+                return
+    raise ValueError(f'Refusing to overwrite an unrelated file: {path}')
+
+
+def publish(work, output, generated_dir=None):
+    # The installer reads every .cod in this directory. Retire obsolete
     # commands only after the complete replacement set has linked.
-    packages = sorted(work.glob('*.arm'))
-    for package in packages:
-        package.replace(output / package.name)
+    packages = sorted(work.glob('*.cod'))
+    previous = sorted(output.glob('*.cod'))
+    replacements = [(path, output/path.name) for path in packages]
+    if generated_dir is not None:
+        replacements.extend((path, generated_dir/path.name)
+                            for path in (work/'cad').iterdir() if path.is_file())
+    for path in previous:
+        check_package(path)
+    for _, target in replacements:
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise ValueError(f'Invalid output file: {target}')
+    if generated_dir is not None:
+        generated_dir.mkdir(parents=True, exist_ok=True)
+    for source, target in replacements:
+        source.replace(target)
     current = {package.name for package in packages}
-    for path in output.glob('*.arm'):
-        if path.name not in current and path.is_file():
+    for path in previous:
+        if path.name not in current:
             path.unlink()
 
 
@@ -327,5 +466,6 @@ if __name__ == '__main__':
     parser.add_argument('--compiler', required=True)
     parser.add_argument('--rtl', type=Path, required=True)
     parser.add_argument('--cad', action='store_true')
+    parser.add_argument('--generated-dir', type=Path)
     args = parser.parse_args()
-    build(args.output, args.compiler, args.rtl, args.cad)
+    build(args.output, args.compiler, args.rtl, args.cad, args.generated_dir)
