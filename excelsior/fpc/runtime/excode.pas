@@ -61,7 +61,9 @@ var HostedTrace: Boolean;
 implementation
 uses
   {$ifdef EX_STATIC_UNITS}
-  ExWMTerminal, ExDirectApi, ExSIOqqBUS, ExTT2Keys, ExHeap, ExGuestHeap, ExLexicon, ExExMem, ExExMacro, ExExTex, ExCPD, ExMouseQQ, ExSorts, ExRegExp, ExRealMath, ExMyEditor, ExDebug,
+  ExWMTerminal, ExDirectApi, ExSIOqqBUS, ExTT2Keys, ExHeap, ExGuestHeap, ExLexicon, ExExMem, ExExMacro, ExExTex, ExCPD, ExMouseQQ,
+  {$ifndef EX_RPI_BARE}ExSorts,{$endif}
+  ExRegExp, ExRealMath, ExMyEditor, ExDebug,
   {$I exstaticuses.inc}
   {$endif}
   {$ifdef EX_RPI_BARE}ExArmFormat, ExArmHost, ExUserArm,
