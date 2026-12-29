@@ -32,8 +32,8 @@ var
         J: Integer;
     begin
       Text('  Illegal specification           : "'); Text(S); Text('"'#10'  must be "');
-      Letter := Pattern[I+1]; Api.Write(Api.Context,@Letter,1);
-      Text('" or "'); Dec(Letter,32); Api.Write(Api.Context,@Letter,1);
+      Letter := Pattern[I+1]; StdIO.WriteString(@Letter,1);
+      Text('" or "'); Dec(Letter,32); StdIO.WriteString(@Letter,1);
       Text('" or "-" or "+": ');
       for J:=0 to I do Text(' ');
       Text('^'#10);

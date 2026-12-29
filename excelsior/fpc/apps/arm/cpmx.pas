@@ -1,6 +1,6 @@
 program CpMx;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy;
+uses ExArmCopy, StdIO, tskArgs, BIO, osKernel;
 
 type
   TPath = array[0..8191] of AnsiChar;
@@ -11,7 +11,7 @@ begin
   while P[Result]<>#0 do Inc(Result)
 end;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var R: TCopyRequest;
     Model,Source,Target,Detail: TPath;
     Base,Owner,AfterTime,BeforeTime,CAfter,CBefore,Failures: Integer;
@@ -21,18 +21,18 @@ var R: TCopyRequest;
 
   function Flag(C: AnsiChar): Boolean;
   begin
-    Result := Api.HasFlag(Api.Context,'-',C)
+    Result := tskArgs.HasFlag('-',C)
   end;
 
   procedure Text(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   function Service(Operation: LongInt; Path: PAnsiChar=nil; Value: LongInt=0): LongInt;
   begin
     R.Source := Path;
-    Result := Api.CopyOp(Api.Context,Operation,Value,@R)
+    Result := BIO.CopyOp(Operation,Value,@R)
   end;
 
   procedure Check(Code: LongInt; Path: PAnsiChar);
@@ -78,11 +78,11 @@ var R: TCopyRequest;
   function Limit(Key: PAnsiChar; Night: Boolean): Integer;
   var S: PAnsiChar; Count: LongInt;
   begin
-    if not Api.ArgumentValue(Api.Context,Key,S,Count) then begin
+    if not tskArgs.ArgumentValue(Key,S,Count) then begin
       if Night then Exit(High(Integer)) else Exit(0)
     end;
     Result := Service(cmLimit,S,Ord(Night));
-    if Result<0 then Api.Fail(Api.Context,'illegal time specification',nil)
+    if Result<0 then StdIO.Fail('illegal time specification',nil)
   end;
 
   procedure SelectTarget;
@@ -90,7 +90,7 @@ var R: TCopyRequest;
   begin
     if Last=0 then Save(Model,'.')
     else begin
-      Save(Model,Api.Words[Last]);
+      Save(Model,tskArgs.WordAt(Last));
       Dec(Last)
     end;
     if Model[0]=#0 then Check(copyBadName,'cp.mx');
@@ -102,7 +102,7 @@ var R: TCopyRequest;
       else if Model[J]='$' then begin
         Inc(J);
         if not (Model[J] in ['0'..'9','@','.']) then
-          Api.Fail(Api.Context,'illegal use of $ sign',nil);
+          StdIO.Fail('illegal use of $ sign',nil);
         ConstantPath := False
       end;
       Inc(J)
@@ -146,7 +146,7 @@ var R: TCopyRequest;
     until Result in ['y','Y','n','N','q','Q','a','A','i','I',#24];
     if Result=#24 then Text('^X'#10)
     else begin
-      Api.Write(Api.Context,@Result,1);
+      StdIO.WriteString(@Result,1);
       Text(#10)
     end
   end;
@@ -185,7 +185,7 @@ var R: TCopyRequest;
       end
       else if Verbose then begin Text(@Target); Text(#10) end;
       R.Flags := Base;
-      if not Flag('H') and (Hidden or Api.HasFlag(Api.Context,'+','H')) then
+      if not Flag('H') and (Hidden or tskArgs.HasFlag('+','H')) then
         R.Flags := R.Flags or copyHidden;
       if Flag('d') and not Exists then MakePath;
       R.Owner := Owner;
@@ -206,19 +206,19 @@ var R: TCopyRequest;
   {$I ../../runtime/exarmcopyroll.inc}
 
 begin
-  Last := Api.WordCount-1;
+  Last := tskArgs.WordCount-1;
   if (Last<0) or Flag('h') then begin
     Text('cp.mx [-qvicmrdoxUbABylWC] [+H|-H] SOURCE ... [DEST]'#10+
          'cp.mx -R[v] FILE /dev/fd0[,/dev/fd1]   reverse arguments to restore, -z for raw data'#10+
          '[after=TIME] [before=TIME] [cafter=TIME] [cbefore=TIME] [owner=USER]'#10);
     Exit
   end;
-  if Flag('R') or (Flag('z') and (IsDevice(Api.Words[0]) or IsDevice(Api.Words[Last]))) then begin
+  if Flag('R') or (Flag('z') and (IsDevice(tskArgs.WordAt(0)) or IsDevice(tskArgs.WordAt(Last)))) then begin
     MediaCopy(Flag('R'),Flag('v'));
     Exit
   end;
-  if (Flag('o') and Flag('x')) or (Flag('H') and Api.HasFlag(Api.Context,'+','H')) then
-    Api.Fail(Api.Context,'invalid flag combination',nil);
+  if (Flag('o') and Flag('x')) or (Flag('H') and tskArgs.HasFlag('+','H')) then
+    StdIO.Fail('invalid flag combination',nil);
   Base := 0;
   if Flag('c') or Flag('m') or Flag('z') then Base := Base or copyInPlace;
   if Flag('v') then Base := Base or copyVerify;
@@ -229,16 +229,16 @@ begin
   if Flag('x') then Base := Base or copyExclusive;
   Remove := Flag('r') or Flag('m');
   Owner := -1;
-  if Api.ArgumentValue(Api.Context,'owner',Value,N) then begin
-    if Flag('U') then Api.Fail(Api.Context,'invalid combination -U owner=',nil);
+  if tskArgs.ArgumentValue('owner',Value,N) then begin
+    if Flag('U') then StdIO.Fail('invalid combination -U owner=',nil);
     Owner := Service(cmOwner,Value);
-    if Owner<0 then Api.Fail(Api.Context,'unknown user ',Value)
+    if Owner<0 then StdIO.Fail('unknown user ',Value)
   end;
   AfterTime := Limit('after',False);
   BeforeTime := Limit('before',True);
   CAfter := Limit('cafter',False);
   CBefore := Limit('cbefore',True);
-  if (BeforeTime<AfterTime) or (CBefore<CAfter) then Api.Fail(Api.Context,'invalid time range',nil);
+  if (BeforeTime<AfterTime) or (CBefore<CAfter) then StdIO.Fail('invalid time range',nil);
   Verbose := Service(cmInteractive)<>0;
   Query := Verbose and not Flag('q');
   if Flag('l') then Verbose := Query;
@@ -246,9 +246,9 @@ begin
   SelectTarget;
   I := 0;
   while I<=Last do begin
-    Status := Service(cmStart,Api.Words[I],1);
+    Status := Service(cmStart,tskArgs.WordAt(I),1);
     if Status<>0 then begin
-      Save(Detail,Api.Words[I]);
+      Save(Detail,tskArgs.WordAt(I));
       Append(Detail,' at ');
       Number(Detail,R.Mode);
       Check(Status,@Detail)
@@ -259,16 +259,16 @@ begin
       CopyDirectory;
       if Last<0 then Exit
     until False;
-    Check(Status,Api.Words[I]);
+    Check(Status,tskArgs.WordAt(I));
     Inc(I)
   end;
   if Failures>0 then begin
     Text('copy: i/o errors total ');
-    Api.WriteNumber(Api.Context,Failures);
+    StdIO.WriteNumber(Failures);
     Text(#10)
   end
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

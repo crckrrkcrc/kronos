@@ -504,7 +504,7 @@ rpi1-bare-apps:
 
 test-rpi1-bare-apps: rpi1-bare
 	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)/bin-arm --compiler "$(RPI_EMBEDDED_DIR)/ppcrossarm" --rtl "$(RPI_EMBEDDED_DIR)/rtl"
-	$(PYTHON) tests/test_rpi1_arm.py $(RPI_BARE_DIR)/kernel.qimg "$(BOOT_IMAGE)" $(RPI_INSTALL) $(RPI_BARE_DIR)/bin-arm
+	$(PYTHON) tests/test_rpi1_arm.py $(RPI_BARE_DIR)/kernel.qimg "$(BOOT_IMAGE)" $(RPI_INSTALL) $(RPI_BARE_DIR)/bin-arm --compiler "$(RPI_EMBEDDED_DIR)/ppcrossarm" --rtl "$(RPI_EMBEDDED_DIR)/rtl"
 
 test-rpi1-bare-gui: rpi1-bare-gui
 	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)-gui/bin-arm

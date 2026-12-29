@@ -36,7 +36,7 @@
         Inc(From,Step);
         Inc(Dest,Step);
         Dec(Count,Step);
-        Api.Yield(Api.Context)
+        osKernel.Yield
       end
     end;
 
@@ -108,10 +108,10 @@
 
   var J,L: Integer;
   begin
-    if Api.WordCount<>2 then Check(copyBadParam,'expected FILE /dev/NAME or /dev/NAME FILE');
-    Outward := IsDevice(Api.Words[1]);
-    FilePath := Api.Words[Ord(not Outward)];
-    Devices := Api.Words[Ord(Outward)];
+    if tskArgs.WordCount<>2 then Check(copyBadParam,'expected FILE /dev/NAME or /dev/NAME FILE');
+    Outward := IsDevice(tskArgs.WordAt(1));
+    FilePath := tskArgs.WordAt(Ord(not Outward));
+    Devices := tskArgs.WordAt(Ord(Outward));
     if IsDevice(FilePath) then Check(copyBadParam,FilePath);
     Validate;
     if Outward then begin

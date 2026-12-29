@@ -1,6 +1,6 @@
 program ls;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi, ExArmLs;
+uses ExArmLs, StdIO, tskArgs, tskEnv, osFiles, osKernel, SysUtils;
 
 type
   TOptions = set of (optAll, optReverse, optLong, optNames, optDirs, optFiles);
@@ -16,17 +16,17 @@ begin
   Result := True;
 end;
 
-function UseMx(const Api: TArmApi): Boolean;
+function UseMx: Boolean;
 var I,J: LongInt;
     S: PAnsiChar;
     N: LongInt;
 begin
-  if Api.GetEnv(Api.Context,'NAME',S,N) and
+  if tskEnv.GetEnv('NAME',S,N) and
      (((N=5) and StartsWith(S,'ls.mx')) or ((N=9) and StartsWith(S,'oldls.pas'))) then Exit(True);
   { Wildcards, date filters and the additional mx flags use the tree walk. }
-  for I := 0 to Api.Argc-1 do
+  for I := 0 to tskArgs.Argc-1 do
   begin
-    S := Api.Argv[I];
+    S := tskArgs.Arg(I);
     if (S[0] = '-') and (S[1] = '-') and (S[2] = #0) then Break;
     J := 0;
     while S[J] <> #0 do
@@ -44,16 +44,16 @@ begin
   Result := False;
 end;
 
-function Parse(const Api: TArmApi; out Options: TOptions): LongInt;
+function Parse(out Options: TOptions): LongInt;
 var S: PAnsiChar;
     J: LongInt;
     Bad: array[0..1] of AnsiChar;
 begin
   Options := [];
   Result := 0;
-  while Result < Api.Argc do
+  while Result < tskArgs.Argc do
   begin
-    S := Api.Argv[Result];
+    S := tskArgs.Arg(Result);
     if S[0] <> '-' then Break;
     Inc(Result);
     if (S[1] = '-') and (S[2] = #0) then Break;
@@ -71,82 +71,82 @@ begin
       else
         Bad[0] := S[J];
         Bad[1] := #0;
-        Api.Fail(Api.Context,'unknown ls option: ',@Bad[0]);
+        StdIO.Fail('unknown ls option: ',@Bad[0]);
       end;
       Inc(J);
     end;
   end;
   if (optDirs in Options) and (optFiles in Options) then
-    Api.Fail(Api.Context,'ls: -D and -F cannot be combined',nil);
+    StdIO.Fail('ls: -D and -F cannot be combined',nil);
 end;
 
 {$I ../../runtime/exarmlsuser.inc}
 
-procedure Show(const Api: TArmApi; Path: PAnsiChar; Options: TOptions);
-var Count,I,Index,N: LongInt;
-    Node: TArmNode;
-    C: Pointer;
+procedure Show(Path: PAnsiChar; Options: TOptions);
+var Total,Count,I,Index,N: LongInt;
+    Node: osFiles.TNode;
     Entries: TListArena;
     Order: PEntryOrder;
     Room: PtrUInt;
     E: PListEntry;
 begin
-  C := Api.Context;
-  Count := Api.OpenDir(C,Path,optAll in Options,optDirs in Options,
-                       optFiles in Options,optLong in Options);
+  Total := osFiles.OpenDir(Path,optLong in Options);
+  Count := 0;
   Room := PtrUInt(@Entries)+SizeOf(Entries);
   Order := PEntryOrder(@Entries);
-  for I := 0 to Count-1 do
+  for I := 0 to Total-1 do
   begin
-    Api.ReadDir(C,I,False,Node);
-    E := AddEntry(Api,Order,Room,I,Node.SortKey);
+    osFiles.ReadDir(I,False,Node);
+    if not osFiles.Visible(Node,optAll in Options,optDirs in Options,optFiles in Options) then Continue;
+    E := AddEntry(Order,Room,Count,Node.SortKey);
     E^.Mode := Ord(Node.Directory);
     E^.Index := I;
+    Inc(Count);
   end;
   if Count>1 then SortEntries(Order,0,Count-1,False,lsSimple);
   N := 0;
   while Path[N] <> #0 do Inc(N);
-  Api.Write(C,Path,N);
-  if (N = 0) or (Path[N-1] <> '/') then Api.Write(C,'/',1);
-  Api.Write(C,#10,1);
+  StdIO.WriteString(Path,N);
+  if (N = 0) or (Path[N-1] <> '/') then StdIO.WriteString('/',1);
+  StdIO.WriteString(#10,1);
   for I := 0 to Count-1 do
   begin
     if optReverse in Options then Index := Count-1-I else Index := I;
-    Api.ReadDir(C,Order^[Index]^.Index,optNames in Options,Node);
+    osFiles.ReadDir(Order^[Index]^.Index,optNames in Options,Node);
     if optLong in Options then
     begin
-      Api.Write(C,Node.Rights,-1);
-      Api.Write(C,#9,1);
-      if optNames in Options then Api.Write(C,Node.UserName,-1)
-      else Api.WriteNumber(C,Node.UserId);
-      Api.Write(C,#9,1);
-      if optNames in Options then Api.Write(C,Node.GroupName,-1)
-      else Api.WriteNumber(C,Node.GroupId);
-      Api.Write(C,#9,1);
-      Api.WriteNumber(C,Node.Size);
-      Api.Write(C,#9,1);
+      StdIO.WriteString(Node.Rights,-1);
+      StdIO.WriteString(#9,1);
+      if optNames in Options then StdIO.WriteString(Node.UserName,-1)
+      else StdIO.WriteNumber(Node.UserId);
+      StdIO.WriteString(#9,1);
+      if optNames in Options then StdIO.WriteString(Node.GroupName,-1)
+      else StdIO.WriteNumber(Node.GroupId);
+      StdIO.WriteString(#9,1);
+      StdIO.WriteNumber(Node.Size);
+      StdIO.WriteString(#9,1);
     end;
-    Api.Write(C,Node.Name,-1);
-    if Node.Directory then Api.Write(C,'/',1);
-    Api.Write(C,#10,1);
-    Api.Yield(C);
+    StdIO.WriteString(Node.Name,-1);
+    if Node.Directory then StdIO.WriteString('/',1);
+    StdIO.WriteString(#10,1);
+    osKernel.Yield;
   end;
 end;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Options: TOptions;
     First,I: LongInt;
 begin
-  if UseMx(Api) then
+  if UseMx then
   begin
-    ListTree(Api);
+    ListTree;
     Exit;
   end;
-  First := Parse(Api,Options);
-  if First = Api.Argc then Show(Api,Api.Cwd,Options)
-  else for I := First to Api.Argc-1 do Show(Api,Api.Argv[I],Options);
+  First := Parse(Options);
+  if First = tskArgs.Argc then Show(SysUtils.GetCurrentDir,Options)
+  else for I := First to tskArgs.Argc-1 do Show(tskArgs.Arg(I),Options);
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

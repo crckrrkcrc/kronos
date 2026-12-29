@@ -1,10 +1,10 @@
 program UsrABC;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmArchive, ExArmCopy, UsrFileIO;
+uses ExArmArchive, ExArmCopy, UsrFileIO, StdIO, tskArgs, tskEnv, BIO;
 
 { Both source variants use the installed vvv.abc. -o selects the older
   three-file input format and asks before replacing an existing translation. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 const Path='vvv.abc';
 var
   Current,Incoming: TArmEntry;
@@ -14,14 +14,14 @@ var
 
   procedure Print(Text: PAnsiChar);
   begin
-    Api.Write(Api.Context,Text,-1)
+    StdIO.WriteString(Text,-1)
   end;
 
   procedure Decoded(Text: PAnsiChar);
   var R: TCopyRequest;
   begin
     R.Source:=Text;
-    Api.CopyOp(Api.Context,cmDecode,0,@R);
+    BIO.CopyOp(cmDecode,0,@R);
     Print(R.Target)
   end;
 
@@ -37,10 +37,10 @@ var
     Decoded(@Incoming.Key); Print(#10'  ');
     Decoded(@Current.Value); Print(#10'  ');
     Decoded(@Incoming.Value); Print(#10'     first?');
-    Api.CopyOp(Api.Context,cmFlush,0,nil);
+    BIO.CopyOp(cmFlush,0,nil);
     repeat
-      Answer:=Api.CopyOp(Api.Context,cmReadKey,1,nil);
-      if Answer<0 then Api.Fail(Api.Context,'missing answer',nil)
+      Answer:=BIO.CopyOp(cmReadKey,1,nil);
+      if Answer<0 then StdIO.Fail('missing answer',nil)
     until Answer in [Ord('y'),Ord('n')];
     Print(#10);
     Result:=Answer=Ord('y')
@@ -54,81 +54,81 @@ var
     procedure Advance;
     begin
       Inc(At);
-      if At<Count then Api.FileOp(Api.Context,arEntry,At,@Current)
+      if At<Count then BIO.FileOp(arEntry,At,@Current)
     end;
 
   begin
-    if Old then InputCount:=Api.FileOp(Api.Context,arLegacy,0,Name)
-    else InputCount:=Api.FileOp(Api.Context,arSource,0,Name);
+    if Old then InputCount:=BIO.FileOp(arLegacy,0,Name)
+    else InputCount:=BIO.FileOp(arSource,0,Name);
     Changed:=0;
     At:=-1;
     Advance;
     for Next:=0 to InputCount-1 do begin
-      Api.FileOp(Api.Context,arInput,Next,@Incoming);
+      BIO.FileOp(arInput,Next,@Incoming);
       if (Next>0) and (Compare(@Previous,@Incoming.Key)>=0) then
-        Api.Fail(Api.Context,'invalid dictionary',nil);
+        StdIO.Fail('invalid dictionary',nil);
       Len:=0;
       repeat
         Previous[Len]:=Incoming.Key[Len];
         Inc(Len)
       until Previous[Len-1]=#0;
       while (At<Count) and (Compare(@Current.Key,@Incoming.Key)<0) do begin
-        Api.FileOp(Api.Context,arKeep,At,nil);
+        BIO.FileOp(arKeep,At,nil);
         Advance
       end;
       if (At<Count) and (Compare(@Current.Key,@Incoming.Key)=0) then begin
         if Old and ((Compare(@Current.Value,@Incoming.Value)=0) or KeepFirst) then begin
-          Api.FileOp(Api.Context,arKeep,At,nil);
+          BIO.FileOp(arKeep,At,nil);
           Advance;
           Continue
         end;
         Advance
       end;
-      Api.FileOp(Api.Context,arTake,Next,nil);
+      BIO.FileOp(arTake,Next,nil);
       Inc(Changed)
     end;
     while At<Count do begin
-      Api.FileOp(Api.Context,arKeep,At,nil);
+      BIO.FileOp(arKeep,At,nil);
       Advance
     end;
-    Count:=Api.FileOp(Api.Context,arFinish,0,nil);
+    Count:=BIO.FileOp(arFinish,0,nil);
     S:=Name; Len:=0;
     while S^<>#0 do begin
       if (Byte(S^) and $C0)<>$80 then Inc(Len);
       Inc(S)
     end;
-    if Len<8 then Api.Write(Api.Context,'        ',8-Len);
+    if Len<8 then StdIO.WriteString('        ',8-Len);
     Print(Name); Print(' ');
-    Number(Api,Changed,4);
+    Number(Changed,4);
     Print(' words'#10)
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','h') then begin
+  if tskArgs.HasFlag('-','h') then begin
     Print('usage: ');
-    if Api.GetEnv(Api.Context,'NAME',ProgramName,N) then Print(ProgramName);
+    if tskEnv.GetEnv('NAME',ProgramName,N) then Print(ProgramName);
     Print(' -c | -m [-o] NAME ... | PATTERN'#10);
     Exit
   end;
-  if Api.HasFlag(Api.Context,'-','c') then begin
-    CreateFile(Api,Path,@Current,0);
+  if tskArgs.HasFlag('-','c') then begin
+    CreateFile(Path,@Current,0);
     Exit
   end;
-  Count:=Api.FileOp(Api.Context,arOpen,0,nil);
-  if Api.HasFlag(Api.Context,'-','m') then begin
-    Old:=Api.HasFlag(Api.Context,'-','o');
-    for I:=0 to Api.WordCount-1 do Merge(Api.Words[I]);
-    if Api.WordCount>0 then Api.FileOp(Api.Context,arSave,0,nil)
-  end else if Api.WordCount>0 then begin
-    Api.FileOp(Api.Context,arPattern,0,Api.Words[0]);
+  Count:=BIO.FileOp(arOpen,0,nil);
+  if tskArgs.HasFlag('-','m') then begin
+    Old:=tskArgs.HasFlag('-','o');
+    for I:=0 to tskArgs.WordCount-1 do Merge(tskArgs.WordAt(I));
+    if tskArgs.WordCount>0 then BIO.FileOp(arSave,0,nil)
+  end else if tskArgs.WordCount>0 then begin
+    BIO.FileOp(arPattern,0,tskArgs.WordAt(0));
     for I:=0 to Count-1 do
-      if Api.FileOp(Api.Context,arMatch,I,nil)<>0 then begin
-        Api.FileOp(Api.Context,arEntry,I,@Current);
+      if BIO.FileOp(arMatch,I,nil)<>0 then begin
+        BIO.FileOp(arEntry,I,@Current);
         Decoded(@Current.Key); Print(' = '); Decoded(@Current.Value); Print(#10)
       end
   end
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

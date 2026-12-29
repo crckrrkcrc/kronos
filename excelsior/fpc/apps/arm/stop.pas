@@ -1,14 +1,14 @@
 program stop;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
 const
-  Action = shStop;
+  Action = jobStop;
   Usage = 'usage: stop TASK ...';
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
   {$I jobs.inc}
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

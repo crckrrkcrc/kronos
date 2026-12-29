@@ -398,15 +398,15 @@ def compile_program(source, work, compiler, rtl, shell=False, *, extra_flags=())
     # the PPU paths used by other programs and translated modules.
     private = Path(tempfile.mkdtemp(dir=work, prefix='program-'))
     profile = Path('platform/bare/userrtl')
-    flags = [compiler, f'-Fu{private}', *compiler_flags(rtl, private), *extra_flags]
+    flags = [compiler, f'-Fu{private}', f'-Fu{profile}', *compiler_flags(rtl, private), *extra_flags]
     if shell:
         flags.append('-dEX_ARM_SHELL')
         startup = profile/'exprogram.pas'
-        objects = [private/'exarmshell.o']
+        api = private/'exarmshell.o'
     else:
         startup = profile/'sysutils.pas'
-        objects = [private/'sysutils.o', private/'exarmapi.o']
-    subprocess.run([*flags, f'-Fu{profile}', startup], check=True)
+        api = private/'exarmapi.o'
+    subprocess.run([*flags, startup], check=True)
     subprocess.run([*flags, '-Cn', source], check=True)
     obj = private/(source.stem+'.o')
     # --gc-sections drops INITFINAL along with the stock startup. The
@@ -416,7 +416,11 @@ def compile_program(source, work, compiler, rtl, shell=False, *, extra_flags=())
     hooks = re.findall(r'^[0-9A-Fa-f]+\s+\S+\s+(\S+)', table, re.M)
     if hooks not in (['INIT$_$SYSTEM'], ['INIT$_$SYSTEM', 'FINALIZE$_$OBJPAS']):
         raise ValueError(f'Unsupported ARM program initialization in {source}: {hooks}')
-    return [obj, private/'exprogram.o', *objects]
+    # FPC emits only the used profile modules in this private directory.
+    # Extra GUI and game objects are selected separately by build_gui.
+    units = sorted(path for path in private.glob('*.o')
+                   if path != obj and (profile/path.with_suffix('.pas').name).is_file())
+    return [obj, api, *units]
 
 
 def build(output, compiler, rtl, cad, generated_dir=None):

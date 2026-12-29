@@ -1,19 +1,18 @@
 program delay;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
 var Seconds: LongInt;
-  {$I shelltool.inc}
 
 begin
   Seconds := 1;
-  if Api.Argc>0 then Seconds := Api.Service(shInteger,0,nil);
-  if (Api.Argc>1) or (Seconds<0) or (Seconds>Api.Service(shMaxDelay,0,nil)) then
-    Fail('usage: delay [SECONDS]');
-  Api.Service(shDelay,Seconds,nil)
+  if tskArgs.Argc>0 then Seconds := Tasks.IntegerArg(0);
+  if (tskArgs.Argc>1) or (Seconds<0) or (Seconds>Tasks.MaxDelay) then
+    StdIO.Fail('usage: delay [SECONDS]');
+  Tasks.Delay(Seconds)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

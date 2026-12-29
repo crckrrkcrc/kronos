@@ -1,10 +1,10 @@
 program UsrLint;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmArchive, ExArmCopy, UsrFileIO;
+uses ExArmArchive, ExArmCopy, UsrFileIO, StdIO, tskArgs, BIO;
 
 { src/users/misc/pcc/m2/lint.m. Keep one track in each order. The first
   pass validates the complete directory and trailer before creating files. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 const
   Step: array[0..3] of LongInt=(13,8,13,21);
   Header='###HDR###';
@@ -23,13 +23,13 @@ var
 
   procedure Print(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   procedure Check(Code: Integer; S: PAnsiChar);
   begin
     Request.Source:=S;
-    Api.CopyOp(Api.Context,cmCheck,Code,@Request)
+    BIO.CopyOp(cmCheck,Code,@Request)
   end;
 
   function StartBlock(S: PAnsiChar): Integer;
@@ -70,7 +70,7 @@ var
     Request.Offset:=Base;
     Request.Count:=TrackBytes;
     Request.Data:=@Physical;
-    Api.CopyOp(Api.Context,cmRead,1,@Request);
+    BIO.CopyOp(cmRead,1,@Request);
     Phase:=0;
     for J:=0 to Track-1 do begin
       K:=Phase div 3;
@@ -102,7 +102,7 @@ var
   begin
     J:=Posn;
     while J<Stop do begin
-      Print('BLOCK # '); Number(Api,J div Block); Print(#10);
+      Print('BLOCK # '); Number(J div Block); Print(#10);
       K:=0;
       while (K<Block) and (J<Stop) do begin
         if Ord(At(J)) and 127<32 then Line[K]:='.' else Line[K]:=At(J);
@@ -110,7 +110,7 @@ var
       end;
       Line[K]:=#0;
       Request.Source:=@Line;
-      Api.CopyOp(Api.Context,cmDecode,0,@Request);
+      BIO.CopyOp(cmDecode,0,@Request);
       Print(Request.Target)
     end;
     Print(#10)
@@ -120,10 +120,10 @@ var
   var Key,J: Integer;
   begin
     Print('OLD NAME:'); Print(@Member.Name); Print('     NEW NAME:');
-    Api.CopyOp(Api.Context,cmFlush,0,nil);
+    BIO.CopyOp(cmFlush,0,nil);
     J:=0;
     repeat
-      Key:=Api.CopyOp(Api.Context,cmReadKey,1,nil);
+      Key:=BIO.CopyOp(cmReadKey,1,nil);
       if (Key<0) or (Key in [10,13,30]) then Break;
       if Key in [8,127] then begin
         if J>0 then Dec(J)
@@ -138,24 +138,24 @@ var
 
   procedure MemberPath;
   begin
-    WithSuffix(Api,Directory,@Member.Name,Path)
+    WithSuffix(Directory,@Member.Name,Path)
   end;
 
   procedure Validate;
   var Raw: array[0..16] of AnsiChar;
       J,K: LongInt;
   begin
-    if Posn>Stop-27 then Api.Fail(Api.Context,'truncated archive header',nil);
+    if Posn>Stop-27 then StdIO.Fail('truncated archive header',nil);
     for J:=0 to 15 do begin
       Raw[J]:=At(Posn+10+J);
-      if (Raw[J]<' ') or (Raw[J]=#127) then Api.Fail(Api.Context,'bad archive name',nil)
+      if (Raw[J]<' ') or (Raw[J]=#127) then StdIO.Fail('bad archive name',nil)
     end;
     J:=16;
     while (J>0) and (Raw[J-1]=' ') do Dec(J);
-    if J=0 then Api.Fail(Api.Context,'bad archive name',nil);
+    if J=0 then StdIO.Fail('bad archive name',nil);
     Raw[J]:=#0;
     Request.Source:=@Raw;
-    Api.CopyOp(Api.Context,cmDecode,0,@Request);
+    BIO.CopyOp(cmDecode,0,@Request);
     K:=0;
     while (K<48) and (Request.Target[K]<>#0) do begin
       Member.Name[K]:=Request.Target[K];
@@ -172,7 +172,7 @@ var
     Inc(Posn,27);
     Member.Offset:=Posn;
     while (Posn<Stop) and not Marker(Trailer) and not Marker(Header) do Inc(Posn);
-    if Posn>=Stop then Api.Fail(Api.Context,'truncated archive data',nil);
+    if Posn>=Stop then StdIO.Fail('truncated archive data',nil);
     if Member.Name[0]=#0 then Exit;
     Member.Size:=Posn-Member.Offset;
     J:=0;
@@ -184,14 +184,14 @@ var
     if (Member.Name[0]='.') and ((J=1) or ((J=2) and (Member.Name[1]='.'))) then
       Check(copyBadName,@Member.Name);
     Request.Source:=@Member.Name;
-    Api.CopyOp(Api.Context,cmEncode,0,@Request);
+    BIO.CopyOp(cmEncode,0,@Request);
     J:=0;
     while Request.Target[J]<>#0 do Inc(J);
     if J>32 then Check(copyBadName,@Member.Name);
     MemberPath;
     Request.Source:=@Path;
-    Api.CopyOp(Api.Context,cmCanCreate,0,@Request);
-    if Api.FileOp(Api.Context,arAddMember,0,@Member)=0 then Check(copyDuplicate,Path);
+    BIO.CopyOp(cmCanCreate,0,@Request);
+    if BIO.FileOp(arAddMember,0,@Member)=0 then Check(copyDuplicate,Path);
     Inc(Count)
   end;
 
@@ -200,8 +200,8 @@ var
   begin
     MemberPath;
     Request.Source:=@Path;
-    Api.CopyOp(Api.Context,cmCanCreate,0,@Request);
-    Api.CopyOp(Api.Context,cmResize,Member.Size,@Request);
+    BIO.CopyOp(cmCanCreate,0,@Request);
+    BIO.CopyOp(cmResize,Member.Size,@Request);
     Sent:=0;
     while Sent<Member.Size do begin
       Position:=Member.Offset+Sent;
@@ -212,60 +212,60 @@ var
       { cmWrite requires a word-aligned staging address for partial sectors. }
       Request.Data:=@Physical;
       for I:=0 to Request.Count-1 do PByte(@Physical)[I]:=PByte(@Logical)[Position-Base+I];
-      Api.CopyOp(Api.Context,cmWrite,0,@Request);
+      BIO.CopyOp(cmWrite,0,@Request);
       Inc(Sent,Request.Count)
     end;
-    Api.CopyOp(Api.Context,cmCreate,0,@Request);
-    Print(Path); Print(' '); Number(Api,Member.Size); Print(#10)
+    BIO.CopyOp(cmCreate,0,@Request);
+    Print(Path); Print(' '); Number(Member.Size); Print(#10)
   end;
 
   procedure Arguments;
   var S: PAnsiChar;
       J: Integer;
   begin
-    S:=Api.Words[0];
+    S:=tskArgs.WordAt(0);
     if (S[0]='/') and (S[1]='d') and (S[2]='e') and (S[3]='v') and (S[4]='/') then
-      WithSuffix(Api,S,'',Device)
-    else WithSuffix(Api,'/dev/',S,Device);
+      WithSuffix(S,'',Device)
+    else WithSuffix('/dev/',S,Device);
     S:='.';
-    if Api.WordCount>1 then S:=Api.Words[1];
+    if tskArgs.WordCount>1 then S:=tskArgs.WordAt(1);
     if S^=#0 then Check(copyBadName,'destination');
     J:=0;
     while S[J]<>#0 do Inc(J);
-    if S[J-1]='/' then WithSuffix(Api,S,'',Directory)
-    else WithSuffix(Api,S,'/',Directory);
+    if S[J-1]='/' then WithSuffix(S,'',Directory)
+    else WithSuffix(S,'/',Directory);
     First:=4;
-    if Api.WordCount=3 then First:=StartBlock(Api.Words[2]);
+    if tskArgs.WordCount=3 then First:=StartBlock(tskArgs.WordAt(2));
     if (First<4) or (First>58) then Check(copyBadParam,'start block (4..58)');
-    Automatic:=Api.HasFlag(Api.Context,'-','a')
+    Automatic:=tskArgs.HasFlag('-','a')
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','h') or (Api.WordCount<1) or (Api.WordCount>3) then begin
+  if tskArgs.HasFlag('-','h') or (tskArgs.WordCount<1) or (tskArgs.WordCount>3) then begin
     Print('usage: lint.pas [-al] fd0 [DIR [start-block=4]]'#10);
     Exit
   end;
   Arguments;
   Request.Source:=@Device;
-  Api.CopyOp(Api.Context,cmReadDevice,0,@Request);
+  BIO.CopyOp(cmReadDevice,0,@Request);
   if (Request.Size and (Sector-1)<>0) or (Request.Size>copyMaxBytes) then Check(copyBadParam,Device);
   Stop:=Cardinal(Request.Size) div TrackBytes*TrackBytes;
   Posn:=First*Block;
   if Stop<=Posn then Check(copyNoData,Device);
   Base:=-TrackBytes;
-  if Api.HasFlag(Api.Context,'-','l') then Listing;
+  if tskArgs.HasFlag('-','l') then Listing;
   Count:=0;
   while (Posn<Stop) and not Marker(Header) do Inc(Posn);
-  if Posn>=Stop then Api.Fail(Api.Context,'no archive header',nil);
+  if Posn>=Stop then StdIO.Fail('no archive header',nil);
   while Marker(Header) do Validate;
-  if not Marker(Trailer) then Api.Fail(Api.Context,'missing archive trailer',nil);
+  if not Marker(Trailer) then StdIO.Fail('missing archive trailer',nil);
   for N:=0 to Count-1 do begin
-    Api.FileOp(Api.Context,arMember,N,@Member);
+    BIO.FileOp(arMember,N,@Member);
     Extract
   end;
   Print('BYE'#10)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

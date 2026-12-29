@@ -5,7 +5,7 @@ const
 
 procedure Text(S: PAnsiChar);
 begin
-  Api.Write(Api.Context,S,-1)
+  StdIO.WriteString(S,-1)
 end;
 
 function Equal(A,B: PAnsiChar): Boolean;
@@ -17,24 +17,24 @@ end;
 function OpenBoard(Usage: PAnsiChar; Interactive: Boolean): Boolean;
 var Name: PAnsiChar; N: Integer;
 begin
-  if (Api.Argc=1) and Equal(Api.Argv[0],'-h') then begin
+  if (tskArgs.Argc=1) and Equal(tskArgs.Arg(0),'-h') then begin
     Text('usage: ');
-    if Api.GetEnv(Api.Context,'NAME',Name,N) then Text(Name);
+    if tskEnv.GetEnv('NAME',Name,N) then Text(Name);
     Text(Usage);
     Exit(False)
   end;
-  if (Api.WordCount=0) or (Api.Words[0]^=#0) then begin
-    Api.CopyOp(Api.Context,cmStop,1,nil);
+  if (tskArgs.WordCount=0) or (tskArgs.WordAt(0)^=#0) then begin
+    BIO.CopyOp(cmStop,1,nil);
     Exit(False)
   end;
-  Api.FileOp(Api.Context,moOpen,Ord(Interactive),Api.Words[0]);
+  BIO.FileOp(moOpen,Ord(Interactive),tskArgs.WordAt(0));
   Result:=True
 end;
 
 function Next(Owner: Integer; var Index: Integer; out Node: TModelNode): Boolean;
 begin
   Node.No:=Index;
-  Index:=Api.FileOp(Api.Context,moNext,Owner,@Node);
+  Index:=BIO.FileOp(moNext,Owner,@Node);
   Result:=Node.Id<>0
 end;
 
@@ -43,16 +43,16 @@ end;
   var Request: TCopyRequest;
   begin
     Request.Source:=@Name;
-    Api.CopyOp(Api.Context,cmDecode,0,@Request);
+    BIO.CopyOp(cmDecode,0,@Request);
     Text(Request.Target)
   end;
 
   function Key: AnsiChar;
   var Code: Integer;
   begin
-    Api.CopyOp(Api.Context,cmFlush,0,nil);
-    Code:=Api.CopyOp(Api.Context,cmReadKey,1,nil);
-    if Code<0 then Api.Fail(Api.Context,'Edit.ReadString (defErrors 163)',nil);
+    BIO.CopyOp(cmFlush,0,nil);
+    Code:=BIO.CopyOp(cmReadKey,1,nil);
+    if Code<0 then StdIO.Fail('Edit.ReadString (defErrors 163)',nil);
     Result:=AnsiChar(Code)
   end;
 
@@ -74,17 +74,17 @@ end;
         end;
         #21: N:=0;
       else
-        if N=High(Line) then Api.Fail(Api.Context,'Edit.ReadString (defErrors 131)',nil);
+        if N=High(Line) then StdIO.Fail('Edit.ReadString (defErrors 131)',nil);
         Line[N]:=C;
         Inc(N)
       end
     until False;
     Line[N]:=#0;
     Request.Source:=@Line;
-    Api.CopyOp(Api.Context,cmEncode,0,@Request);
+    BIO.CopyOp(cmEncode,0,@Request);
     I:=0;
     while Request.Target[I]<>#0 do begin
-      if I>=Capacity-1 then Api.Fail(Api.Context,'Edit.ReadString (defErrors 131)',nil);
+      if I>=Capacity-1 then StdIO.Fail('Edit.ReadString (defErrors 131)',nil);
       Dest[I]:=Request.Target[I];
       Inc(I)
     end;

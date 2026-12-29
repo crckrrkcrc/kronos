@@ -143,14 +143,14 @@
     User^.PoolBase := Pools[Current];
     for Operation := Low(TArmOperation) to High(TArmOperation) do
       User^.Stubs[Operation] := Space.Stub(Ord(Operation)+1);
-    Space.Start(Entry,PtrUInt(Resume),PtrUInt(User));
+    Space.StartProgram(profileAOT,Entry,PtrUInt(Resume),PtrUInt(User));
     repeat
-      Number := Space.Next;
       { A generated branch can set PC and leave Run without calling Enter
-        or Invoke. Next accepts service zero only from the return stub.
-        The next dispatcher entry checks the continuation in its case. }
-      if Number=0 then begin SavePC; Exit end;
-      if Number>Ord(High(TArmOperation))+1 then Trap('invalid AOT service');
+        or Invoke. The next dispatcher entry checks the continuation. }
+      case Space.NextService(Number) of
+        svcReturn: begin SavePC; Exit end;
+        svcInvalid: Trap('invalid AOT service');
+      end;
       Operation := TArmOperation(Number-1);
       V.Lo := Space.R[0];
       V.Hi := Space.R[1];

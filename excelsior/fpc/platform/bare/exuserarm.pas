@@ -13,6 +13,9 @@ const
   UserCodeLimit = UserSectionSize-$1000;
 
 type
+  TProgramProfile = (profileCLI, profileShell, profileAOT);
+  TServiceState = (svcReturn, svcRequest, svcInvalid);
+
   TUserSpace = class
   private
     Allocation,MXAllocation: Pointer;
@@ -27,6 +30,7 @@ type
     SavedPSR,SavedFPSCR: LongWord;
     VFP: array[0..15] of QWord;
     FDriver,Published: Boolean;
+    FProfile: TProgramProfile;
   public
     constructor Create;
     destructor Destroy; override;
@@ -34,6 +38,8 @@ type
     property MXBase: PtrUInt read FMXBase;
     property MXWords: Integer read FMXWords;
     function Stub(N: Cardinal): Pointer;
+    procedure StartProgram(Profile: TProgramProfile; Entry: Pointer; Arg0,Arg1: Cardinal);
+    function NextService(out Number: Cardinal): TServiceState;
     procedure Start(Entry: Pointer; Arg0,Arg1: Cardinal);
     function Next: Cardinal;
     property Driver: Boolean read FDriver write FDriver;
@@ -49,7 +55,8 @@ procedure BindArmLibrary(Slot: Integer; var Image: TCodeModule);
 
 implementation
 
-uses {$ifndef EX_RPI_CAD}SysUtils,{$endif} ExStdIO, ExRpiTimer
+uses {$ifndef EX_RPI_CAD}SysUtils,{$endif} ExStdIO, ExRpiTimer, ExArmServices, ExArmShell
+  {$ifdef EX_STATIC_UNITS}, ExUserDirect{$endif}
   {$ifdef EX_RPI_CAD}, ExArmFormat, ExArmLibFormat{$endif};
 
 const
@@ -305,6 +312,36 @@ function TUserSpace.Stub(N: Cardinal): Pointer;
 begin
   if N>127 then raise ECommandError.Create('user fault: service number');
   Result := Pointer(CodeBase+UserCodeLimit+N*8);
+end;
+
+procedure TUserSpace.StartProgram(Profile: TProgramProfile; Entry: Pointer; Arg0,Arg1: Cardinal);
+begin
+  FProfile := Profile;
+  Start(Entry,Arg0,Arg1)
+end;
+
+function TUserSpace.NextService(out Number: Cardinal): TServiceState;
+begin
+  { Number alone is ambiguous. The kernel selects the profile before entry.
+    Next accepts zero only from Stub(0). Each caller reports its own faults
+    and saves its continuation or flushes its output on return. }
+  Number := Next;
+  if Number=0 then Exit(svcReturn);
+  case FProfile of
+    profileCLI:
+      case Number of
+        SysGetEnv..SysListMx, SysChange..SysCopy, SysMove..SysPatch,
+        {$ifdef EX_BARE_GUI}SysGui,SysFile,{$endif}
+        SysArgumentNumber,SysArgumentValue: Exit(svcRequest);
+      end;
+    profileShell:
+      if Number=SysShell then Exit(svcRequest);
+    {$ifdef EX_STATIC_UNITS}
+    profileAOT:
+      if Number<=Ord(High(TArmOperation))+1 then Exit(svcRequest);
+    {$endif}
+  end;
+  Result := svcInvalid
 end;
 
 procedure TUserSpace.Start(Entry: Pointer; Arg0,Arg1: Cardinal);

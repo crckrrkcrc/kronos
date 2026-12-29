@@ -1,22 +1,22 @@
 program UsrGenLib;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, UsrFootprint;
+uses ExArmCopy, UsrFootprint, StdIO, tskArgs, tskEnv, BIO;
 
 { pedTools validates the signatures of the entire table before allowing
   any record to influence the geometry. Only tool number 5 is used here. }
-procedure ReadTool(const Api: TArmApi; out Tool: TPad);
+procedure ReadTool(out Tool: TPad);
 var Data: array[0..31,0..7] of LongInt;
     R: TCopyRequest;
     I: Integer;
 begin
   Tool.Size:=0; Tool.Drill:=0;
   R.Source:='ped.tools'; R.Data:=@Data; R.Count:=SizeOf(Data); R.Offset:=0;
-  if Api.CopyOp(Api.Context,cmTryRead,0,@R)<>SizeOf(Data) then Exit;
+  if BIO.CopyOp(cmTryRead,0,@R)<>SizeOf(Data) then Exit;
   for I:=0 to 31 do if Data[I,7]<>$ABCD+I then Exit;
   Tool.Size:=Data[5,1]; Tool.Drill:=Data[5,2]
 end;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Command: PAnsiChar;
     LengthName: LongInt;
     Spec: TPackage;
@@ -31,15 +31,15 @@ var Command: PAnsiChar;
 
   procedure Model(Name: PAnsiChar; Kind: TLayout; Pins,Width,Height: Integer);
   begin
-    Api.Write(Api.Context,Name,-1);
-    Api.Write(Api.Context,#10,1);
+    StdIO.WriteString(Name,-1);
+    StdIO.WriteString(#10,1);
     Spec.Layout:=Kind;
     Spec.Pins:=Pins;
     Spec.Width:=Width;
     Spec.Height:=Height;
     if Kind=SingleRow then Spec.Pitch:=96 else Spec.Pitch:=Height;
     if (Kind=SingleRow) and (Pins=2) then Spec.Pitch:=Width;
-    SavePackage(Api,Name,Spec)
+    SavePackage(Name,Spec)
   end;
 
   procedure Dip(Name: PAnsiChar; Rows,Pins: Integer);
@@ -53,12 +53,12 @@ var Command: PAnsiChar;
   end;
 
 begin
-  if not Api.GetEnv(Api.Context,'NAME',Command,LengthName) then Command:='genlib.pas';
-  if (Api.Argc=1) and (Api.Argv[0][0]='-') and (Api.Argv[0][1]='h') and
-     (Api.Argv[0][2]=#0) then begin
-    Api.Write(Api.Context,'usage: ',-1);
-    Api.Write(Api.Context,Command,-1);
-    Api.Write(Api.Context,' Generate component .mdl files in the current directory.'#10,-1);
+  if not tskEnv.GetEnv('NAME',Command,LengthName) then Command:='genlib.pas';
+  if (tskArgs.Argc=1) and (tskArgs.Arg(0)[0]='-') and (tskArgs.Arg(0)[1]='h') and
+     (tskArgs.Arg(0)[2]=#0) then begin
+    StdIO.WriteString('usage: ',-1);
+    StdIO.WriteString(Command,-1);
+    StdIO.WriteString(' Generate component .mdl files in the current directory.'#10,-1);
     Exit
   end;
   Spec.WithPad:=not (Called('genlib_cds.pas') or Called('genlib10.pas'));
@@ -67,7 +67,7 @@ begin
     Model('PLAN18',Plan18,18,4*96,8*96);
     Exit
   end;
-  ReadTool(Api,Spec.Tool);
+  ReadTool(Spec.Tool);
   Model('SNP59',Matrix,96,31*96,2*96);
   Dip('DIP8',3,8);
   Dip('DIP14',3,14);
@@ -94,5 +94,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

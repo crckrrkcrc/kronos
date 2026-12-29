@@ -1,6 +1,6 @@
 program Diff;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy;
+uses ExArmCopy, StdIO, tskArgs, BIO;
 
 type
   TBlock = array[0..copyReadChunk-1] of Byte;
@@ -18,7 +18,7 @@ begin
   for I:=0 to Count-1 do Dest[I] := Source[I]
 end;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const
   Hex: array[0..15] of AnsiChar = '0123456789ABCDEF';
   IOFailure = LongInt($80000001);
@@ -34,17 +34,17 @@ var
 
   function Op(Code: Integer; Value: Integer=0): Integer;
   begin
-    Result := Api.CopyOp(Api.Context,Code,Value,@Request)
+    Result := BIO.CopyOp(Code,Value,@Request)
   end;
 
   procedure Text(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   procedure FlushRows;
   begin
-    if Pending>0 then Api.Write(Api.Context,@Output,Pending);
+    if Pending>0 then StdIO.WriteString(@Output,Pending);
     Pending := 0
   end;
 
@@ -53,7 +53,7 @@ var
   begin
     N := LengthOf(Path);
     M := LengthOf(Name);
-    if (N>High(Prefix)-3) or (M>High(Suffix)-3) then Api.Fail(Api.Context,'path too long',nil);
+    if (N>High(Prefix)-3) or (M>High(Suffix)-3) then StdIO.Fail('path too long',nil);
     Prefix[0] := '"';
     CopyBytes(@Prefix[1],Path,N);
     Prefix[N+1] := '"'; Prefix[N+2] := ' '; Prefix[N+3] := #0;
@@ -98,7 +98,7 @@ var
     N := Bytes;
     while N>=10 do begin N := N div 10; Dec(Width) end;
     while Width>1 do begin Text(' '); Dec(Width) end;
-    Api.WriteNumber(Api.Context,Bytes);
+    StdIO.WriteNumber(Bytes);
     Text('] '); Text(Path); Text(#10)
   end;
 
@@ -148,7 +148,7 @@ var
   var I: Integer;
   begin
     Put(#10);
-    if Terminal then Api.Write(Api.Context,@Line,Used)
+    if Terminal then StdIO.WriteString(@Line,Used)
     else begin
       if Pending+Used>Length(Output) then FlushRows;
       for I:=0 to Used-1 do Output[Pending+I] := Line[I];
@@ -161,8 +161,8 @@ var
       Eof,OtherSize,Offset,Count,J,K,N,Diffs: Integer;
       Directory: Boolean;
   begin
-    A := Api.Words[0];
-    B := Api.Words[1];
+    A := tskArgs.WordAt(0);
+    B := tskArgs.WordAt(1);
     if not Size(A,Eof,Directory) then Exit;
     Header(A,Eof,6);
     if not Size(B,OtherSize,Directory) then Exit;
@@ -170,7 +170,7 @@ var
       Base := A;
       for J:=0 to LengthOf(A)-1 do if A[J]='/' then Base := @A[J+1];
       N := LengthOf(B);
-      if N+1+LengthOf(Base)>High(Joined) then Api.Fail(Api.Context,'path too long',nil);
+      if N+1+LengthOf(Base)>High(Joined) then StdIO.Fail('path too long',nil);
       CopyBytes(@Joined[0],B,N);
       Joined[N] := '/';
       CopyBytes(@Joined[N+1],Base,LengthOf(Base)+1);
@@ -208,7 +208,7 @@ var
     end;
     FlushRows;
     if Differences>0 then begin
-      Api.WriteNumber(Api.Context,Differences);
+      StdIO.WriteNumber(Differences);
       Text(' differences'#10)
     end
   end;
@@ -218,10 +218,10 @@ var
       Offset,Eof,J,N,Count,Key: LongInt;
       Directory: Boolean;
   begin
-    Path := Api.Words[0];
+    Path := tskArgs.WordAt(0);
     if not Size(Path,Eof,Directory) then Exit;
     Header(Path,Eof,0);
-    if not Api.ArgumentNumber(Api.Context,'ofs',Offset) then Offset := 0;
+    if not tskArgs.ArgumentNumber('ofs',Offset) then Offset := 0;
     if Offset<0 then begin Error(Path,Path,copyBadParam); Exit end;
     Rows := 0;
     while Offset<Eof do begin
@@ -252,23 +252,23 @@ var
   end;
 
 begin
-  if (Api.WordCount=0) or Api.HasFlag(Api.Context,'-','h') then begin
+  if (tskArgs.WordCount=0) or tskArgs.HasFlag('-','h') then begin
     Text('   "diff"   dump & compare files utility program   (c) KRONOS'#10+
          'dump:'#10'    diff  file_name [ofs=number] [-hw]'#10+
          'compare:'#10'    diff  file_name1 file_name2 [-hl]'#10+
          '                                     Ned, 19-Dec-89'#10);
     Exit
   end;
-  Wait := Api.HasFlag(Api.Context,'-','w');
-  Log := Api.HasFlag(Api.Context,'-','l');
+  Wait := tskArgs.HasFlag('-','w');
+  Log := tskArgs.HasFlag('-','l');
   Pending := 0;
   Terminal := Op(cmInteractive)<>0;
   if Terminal then begin Text(#27'[?25l'); Op(cmFlush) end;
-  if Api.WordCount>1 then Compare else Dump;
+  if tskArgs.WordCount>1 then Compare else Dump;
   FlushRows;
   if Terminal then Text(#27'[?25h')
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

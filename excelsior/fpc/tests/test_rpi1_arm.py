@@ -70,7 +70,9 @@ def add_home(volume):
         entries = [('..', directory, D_DIR | D_HIDDEN)]
         directory = child
         path += '/' + name
-    volume.write_dir(directory, entries, 0, 0)
+    # A regular hidden file exercises -a even when the filesystem skips '..'.
+    hidden = volume.store_file(b'test', 0, 0)
+    volume.write_dir(directory, entries + [('hidden', hidden, D_FILE | D_HIDDEN)], 0, 0)
     return path.encode()
 
 
@@ -219,6 +221,22 @@ def check_user(vm):
     assert issue(vm, b'pwd', b'/\n') == [b'/']
 
 
+def check_listing(vm, deep_path):
+    home = b'/rpi-home/'
+    child = deep_path[len(home):].split(b'/', 1)[0]+b'/'
+    # The first snapshot entry is a file, the second is a directory.
+    # Filtering must preserve the original index for the second ReadDir.
+    assert issue(vm, b'ls -D /rpi-home', child) == [home, child]
+    assert issue(vm, b'ls -F /rpi-home', b'profile.@') == [home, b'profile.@']
+    assert issue(vm, b'ls -lF /rpi-home', b'profile.@') == [
+        home, b'--rwxrwxrwx\t0\t0\t14\tprofile.@']
+    assert issue(vm, b'ls -r /rpi-home', child) == [home, b'profile.@', child]
+    assert issue(vm, b'ls -DF /rpi-home', b'cannot be combined') == [
+        b'exshell: ls: -D and -F cannot be combined']
+    assert issue(vm, b'ls -F '+deep_path, deep_path) == [deep_path+b'/']
+    assert issue(vm, b'ls -a '+deep_path, b'hidden') == [deep_path+b'/', b'hidden']
+
+
 def check_session(vm, deep_path):
     issue(vm, b'version', b'Excelsior iV  v1.310')
     issue(vm, b'ps -l', b'shell running user=su group=root +')
@@ -285,7 +303,20 @@ def check_shell_boot(kernel, source, installer, folder):
             assert ROOT_PROMPT not in output, output[-512:]
 
 
-def verify(kernel, source, installer, apps):
+def install_optional_tests(folder, compiler, rtl):
+    from rpi_arm import compile_program, pack
+    for name, unit, call in (('nofile', 'BIO', 'FileOp(0,0,nil)'),
+                             ('nogui', 'Terminal', 'Gui(0,0,0,nil)')):
+        source = folder.parent/(name+'.pas')
+        source.write_text(f'program {name}; uses {unit}; begin {unit}.{call} end.')
+        objects = compile_program(source, folder.parent, compiler, rtl)
+        elf = source.with_suffix('.elf')
+        subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
+                        '-T', ROOT/'platform/bare/app.ld', '-e', 'ArmMain', '-o', elf, *objects], check=True)
+        (folder/(name+'.cod')).write_bytes(pack(elf, CLI, b''))
+
+
+def verify(kernel, source, installer, apps, compiler=None, rtl=None):
     fingerprint = sha256(kernel.read_bytes()).digest()
     original = sha256(source.read_bytes()).digest()
     with TemporaryDirectory() as tmp:
@@ -295,6 +326,8 @@ def verify(kernel, source, installer, apps):
                      'ls.mx','time','cp.mx','mv.mx',*REQUIRED_COMMANDS):
             shutil.copyfile(apps/(name+'.cod'), folder/(name+'.cod'))
         install_tests(folder)
+        if compiler:
+            install_optional_tests(folder, compiler, rtl)
         disk = Path(tmp)/'installed.dsk'
         subprocess.run([installer, source, disk, folder], check=True)
         volume = Volume.load(disk)
@@ -371,6 +404,11 @@ def verify(kernel, source, installer, apps):
                 lines = issue(vm, line, expected)
                 if line == b'sethost h=0':
                     assert not lines, lines
+            if compiler:
+                issue(vm, b'nofile', b'file service unavailable')
+                issue(vm, b'nogui', b'GUI service unavailable')
+                assert issue(vm, b'pwd', b'/\n') == [b'/']
+            check_listing(vm, deep_path)
             check_session(vm, deep_path)
             for name in (b'echo', b'echo.cod'):
                 issue(vm, b'load '+name, b'echo.cod')
@@ -459,6 +497,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in ('kernel','source','installer','apps'):
         parser.add_argument(argument, type=Path)
+    parser.add_argument('--compiler')
+    parser.add_argument('--rtl', type=Path)
     args = parser.parse_args()
-    verify(args.kernel, args.source, args.installer, args.apps)
+    if bool(args.compiler) != bool(args.rtl):
+        parser.error('--compiler and --rtl must be supplied together')
+    verify(args.kernel, args.source, args.installer, args.apps, args.compiler, args.rtl)
     print('Pi 1 ARM disk replacement, USR mode, memory isolation, SVC and preemption OK')

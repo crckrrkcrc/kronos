@@ -20,26 +20,26 @@ begin
   while P[Result]<>#0 do Inc(Result)
 end;
 
-function SaveName(const Api: TArmApi; Text: PAnsiChar; LowBound: PtrUInt;
+function SaveName(Text: PAnsiChar; LowBound: PtrUInt;
                   var Top: PtrUInt): PAnsiChar;
 var N,I: Integer;
 begin
   N := TextLength(Text);
-  if Top<LowBound+PtrUInt(N+1) then Api.Fail(Api.Context,'ls: directory too large',nil);
+  if Top<LowBound+PtrUInt(N+1) then StdIO.Fail('ls: directory too large',nil);
   Top := (Top-PtrUInt(N+1)) and not PtrUInt(3);
   Result := PAnsiChar(Top);
   for I:=0 to N do Result[I] := Text[I]
 end;
 
-function AddEntry(const Api: TArmApi; Order: PEntryOrder; var Top: PtrUInt;
+function AddEntry(Order: PEntryOrder; var Top: PtrUInt;
                   Index: Integer; Name: PAnsiChar): PListEntry;
 var Lower: PtrUInt;
 begin
   Lower := PtrUInt(Order)+PtrUInt(Index+1)*SizeOf(Pointer);
-  if Top<Lower+SizeOf(TListEntry) then Api.Fail(Api.Context,'ls: directory too large',nil);
+  if Top<Lower+SizeOf(TListEntry) then StdIO.Fail('ls: directory too large',nil);
   Dec(Top,SizeOf(TListEntry));
   Result := PListEntry(Top);
-  Result^.Name := SaveName(Api,Name,Lower,Top);
+  Result^.Name := SaveName(Name,Lower,Top);
   Result^.Attr := nil;
   Order^[Index] := Result
 end;
@@ -93,7 +93,7 @@ begin
   end
 end;
 
-procedure ListTree(const Api: TArmApi);
+procedure ListTree;
 var
   Data: TListArena;
   Order: PEntryOrder;
@@ -109,12 +109,12 @@ var
 
   function Service(Op: Integer; Value: Integer=0; Buffer: Pointer=nil): Integer;
   begin
-    Result := Api.ListMx(Api.Context,Op,Value,Buffer)
+    Result := osFiles.ListMx(Op,Value,Buffer)
   end;
 
   function Flag(Letter: AnsiChar): Boolean;
   begin
-    Result := Api.HasFlag(Api.Context,'-',Letter)
+    Result := tskArgs.HasFlag('-',Letter)
   end;
 
   procedure Flush;
@@ -251,7 +251,7 @@ var
     Lower := PtrUInt(@Data);
     { lmEntry reuses the service text buffer. Keep the directory name for
       the header, file prefix and the final volume line. }
-    Path := SaveName(Api,Path,Lower,Top);
+    Path := SaveName(Path,Lower,Top);
     Prefix := Path;
     Count := 0; Hidden := 0;
     repeat
@@ -264,7 +264,7 @@ var
         if (Name[0]<>'.') or (Name[1]<>'.') or (Name[2]<>#0) then Inc(Hidden);
         Continue
       end;
-      E := AddEntry(Api,Order,Top,Count,Name);
+      E := AddEntry(Order,Top,Count,Name);
       E^.Mode := Mode;
       Inc(Count)
     until False;
@@ -284,7 +284,7 @@ var
     for N:=0 to Count-1 do begin
       E := Order^[N];
       if Detailed then begin
-        if Top<Lower+SizeOf(TListAttrs) then Api.Fail(Api.Context,'ls: directory too large',nil);
+        if Top<Lower+SizeOf(TListAttrs) then StdIO.Fail('ls: directory too large',nil);
         Dec(Top,SizeOf(TListAttrs));
         E^.Attr := Pointer(Top);
         Service(Op,PtrInt(E^.Name),E^.Attr);
@@ -401,7 +401,7 @@ begin
   { In major/#/ls.m both directory grouping and the final scan direction
     differ. The latter is observable even with -s and equal timestamps. }
   Style := lsMx;
-  if Api.GetEnv(Api.Context,'NAME',Command,I) and (I=9) and StartsWith(Command,'oldls.pas') then
+  if tskEnv.GetEnv('NAME',Command,I) and (I=9) and StartsWith(Command,'oldls.pas') then
     Style := lsOld;
   Reverse := Flag('r') xor (Style=lsOld) xor (ByTime and not Flag('s'));
   One := Flag('1');
@@ -430,7 +430,7 @@ begin
     Service(lmCalendar,Service(lmClock),@Today);
     NowYear := Today.Year
   end;
-  if Api.WordCount=0 then Tree(-1)
-  else for I:=0 to Api.WordCount-1 do Tree(I);
+  if tskArgs.WordCount=0 then Tree(-1)
+  else for I:=0 to tskArgs.WordCount-1 do Tree(I);
   Flush
 end;

@@ -1,15 +1,14 @@
 program unmount;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
-  {$I shelltool.inc}
+procedure Run;
 
 begin
-  if Api.Argc<>1 then Fail('usage: unmount DIR');
-  Api.Service(shUnmount,0,Api.Argv[0])
+  if tskArgs.Argc<>1 then StdIO.Fail('usage: unmount DIR');
+  Tasks.Unmount(tskArgs.Arg(0))
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

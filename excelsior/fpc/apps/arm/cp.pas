@@ -1,13 +1,13 @@
 program cp;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi;
+uses StdIO, tskArgs, osFiles;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 begin
-  if Api.Argc<>2 then Api.Fail(Api.Context,'usage: cp SOURCE DEST',nil);
-  Api.Change(Api.Context,acCopy,Api.Argv[0],Api.Argv[1]);
+  if tskArgs.Argc<>2 then StdIO.Fail('usage: cp SOURCE DEST',nil);
+  osFiles.Copy(tskArgs.Arg(0),tskArgs.Arg(1));
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

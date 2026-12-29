@@ -1,14 +1,14 @@
 program kill;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
 const
-  Action = shKill;
+  Action = jobKill;
   Usage = 'usage: kill TASK ...';
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
   {$I jobs.inc}
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

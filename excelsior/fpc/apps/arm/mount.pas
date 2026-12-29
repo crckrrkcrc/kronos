@@ -1,8 +1,8 @@
 program mount;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
 const Usage = 'usage: mount DIR DEVICE [-ro|-rw]';
 var First: LongInt;
     ReadOnly: Boolean;
@@ -15,21 +15,21 @@ var First: LongInt;
   end;
 
 begin
-  if (Api.Argc<>2) and (Api.Argc<>3) then Fail(Usage);
+  if (tskArgs.Argc<>2) and (tskArgs.Argc<>3) then StdIO.Fail(Usage);
   First := 0;
   ReadOnly := True;
-  if Api.Argc=3 then begin
-    if Option(Api.Argv[0]) then First := 1
-    else if not Option(Api.Argv[2]) then Fail(Usage);
-    ReadOnly := Same(Api.Argv[2-First*2],'-ro')
+  if tskArgs.Argc=3 then begin
+    if Option(tskArgs.Arg(0)) then First := 1
+    else if not Option(tskArgs.Arg(2)) then StdIO.Fail(Usage);
+    ReadOnly := Same(tskArgs.Arg(2-First*2),'-ro')
   end;
-  Request.Dir := Api.Argv[First];
-  Request.Device := Api.Argv[First+1];
-  Api.Service(shMount,Ord(ReadOnly),@Request);
-  Text('#"'); Text(Request.Device); Text('" ['); Text(Request.LabelText);
-  Text('] mounted at "'); Text(Request.Dir); Text('"'#10)
+  Request.Dir := tskArgs.Arg(First);
+  Request.Device := tskArgs.Arg(First+1);
+  Tasks.Mount(Request,ReadOnly);
+  StdIO.WriteString('#"'); StdIO.WriteString(Request.Device); StdIO.WriteString('" ['); StdIO.WriteString(Request.LabelText);
+  StdIO.WriteString('] mounted at "'); StdIO.WriteString(Request.Dir); StdIO.WriteString('"'#10)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

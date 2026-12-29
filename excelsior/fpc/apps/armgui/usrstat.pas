@@ -1,34 +1,34 @@
 program UsrStat;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi, ExArmFile, UsrFileIO;
+uses ExArmFile, UsrFileIO, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Usage: TArmVolume;
     Req: TArmFileRequest;
 
   procedure Show(LabelText: PAnsiChar; Total,Available: Cardinal);
   begin
-    Api.Write(Api.Context,LabelText,-1);
-    Number(Api,Total);
-    Api.Write(Api.Context,', used/free ',-1);
-    Number(Api,Total-Available);
-    Api.Write(Api.Context,'/',1);
-    Number(Api,Available);
-    Api.Write(Api.Context,#10,1)
+    StdIO.WriteString(LabelText,-1);
+    Number(Total);
+    StdIO.WriteString(', used/free ',-1);
+    Number(Total-Available);
+    StdIO.WriteString('/',1);
+    Number(Available);
+    StdIO.WriteString(#10,1)
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','h') or (Api.WordCount>1) then begin
-    Api.Write(Api.Context,'usage: stat.pas [mounted directory]'#10,-1);
+  if tskArgs.HasFlag('-','h') or (tskArgs.WordCount>1) then begin
+    StdIO.WriteString('usage: stat.pas [mounted directory]'#10,-1);
     Exit
   end;
-  if Api.WordCount=0 then Req.Path:='.' else Req.Path:=Api.Words[0];
+  if tskArgs.WordCount=0 then Req.Path:='.' else Req.Path:=tskArgs.WordAt(0);
   Req.Buffer:=@Usage; Req.Count:=SizeOf(Usage);
-  Api.FileOp(Api.Context,afUsage,0,@Req);
+  BIO.FileOp(afUsage,0,@Req);
   Show('Max # of blocks: ',Usage.Blocks,Usage.FreeBlocks);
   Show('Max # of files:  ',Usage.Files,Usage.FreeFiles)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

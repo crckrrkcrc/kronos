@@ -1,8 +1,8 @@
 program Mkfs;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmAdmin;
+uses ExArmCopy, ExArmAdmin, StdIO, tskArgs, BIO, osKernel;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const ReadOnlyCode = LongInt($80000401);
 var Device: PAnsiChar;
     LabelText: array[0..7] of AnsiChar;
@@ -45,17 +45,17 @@ var Device: PAnsiChar;
   end;
 
 begin
-  if CopyOp(cmIpr)<>0 then Api.Fail(Api.Context,'mkfs requires interactive confirmation',nil);
-  if Api.WordCount=0 then begin Usage; Exit end;
-  if not Api.ArgumentNumber(Api.Context,'fs',Kind) then Kind := 1;
+  if CopyOp(cmIpr)<>0 then StdIO.Fail('mkfs requires interactive confirmation',nil);
+  if tskArgs.WordCount=0 then begin Usage; Exit end;
+  if not tskArgs.ArgumentNumber('fs',Kind) then Kind := 1;
   if (Kind<>1) and (Kind<>2) then TypeError;
-  Device := Api.Words[0];
+  Device := tskArgs.WordAt(0);
   Request.Path := Device;
   Code := Service(amCheckDevice);
   if Code<>0 then Failed('open ');
-  if Api.WordCount>1 then begin
+  if tskArgs.WordCount>1 then begin
     { The legacy limit is seven KOI8 bytes, not seven UTF-8 bytes. }
-    R.Source := Api.Words[1];
+    R.Source := tskArgs.WordAt(1);
     CopyOp(cmEncode);
     N := 0;
     while (N<High(LabelText)) and (R.Target[N]<>#0) do begin
@@ -74,5 +74,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

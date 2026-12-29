@@ -8,17 +8,17 @@ var
 
   function CopyOp(Op: Integer; Value: Integer=0): Integer;
   begin
-    Result := Api.CopyOp(Api.Context,Op,Value,@R)
+    Result := BIO.CopyOp(Op,Value,@R)
   end;
 
   function Service(Op: Integer; Value: Integer=0): Integer;
   begin
-    Result := Api.AdminOp(Api.Context,Op,Value,@Request)
+    Result := osKernel.AdminOp(Op,Value,@Request)
   end;
 
   procedure Text(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   procedure Stop(Code: Integer);
@@ -35,7 +35,7 @@ var
   procedure Add(S: PAnsiChar);
   begin
     while S^<>#0 do begin
-      if Used>=High(Message) then Api.Fail(Api.Context,'diagnostic too long',nil);
+      if Used>=High(Message) then StdIO.Fail('diagnostic too long',nil);
       Message[Used] := S^;
       Inc(Used); Inc(S)
     end;

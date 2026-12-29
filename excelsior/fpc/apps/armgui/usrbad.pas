@@ -1,10 +1,10 @@
 program UsrBad;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmModel;
+uses ExArmCopy, ExArmModel, StdIO, tskArgs, tskEnv, BIO;
 
 { Repair in the order used by bad.m. A later owner in the All list
   wins a duplicated reverse link. A second walk drops the stale links. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 var RootIndex,FreeSignal: Integer;
     Item: TModelNode;
   {$I usrmodel.inc}
@@ -14,14 +14,14 @@ var RootIndex,FreeSignal: Integer;
   begin
     Index:=0;
     while Next(Owner.Id,Index,Pin) do begin
-      if Pin.Tag<>mtPin then Api.FileOp(Api.Context,moUnlink,Owner.Id,@Pin)
+      if Pin.Tag<>mtPin then BIO.FileOp(moUnlink,Owner.Id,@Pin)
       else if Check then begin
         if ((Owner.Tag=mtChip) and (Pin.Chip<>Owner.Id)) or
            ((Owner.Tag=mtSignal) and (Pin.Signal<>Owner.Id)) then
-          Api.FileOp(Api.Context,moUnlink,Owner.Id,@Pin)
+          BIO.FileOp(moUnlink,Owner.Id,@Pin)
       end else begin
         if Owner.Tag=mtChip then Pin.Chip:=Owner.Id else Pin.Signal:=Owner.Id;
-        Api.FileOp(Api.Context,moConnect,Pin.Id,@Pin)
+        BIO.FileOp(moConnect,Pin.Id,@Pin)
       end
     end
   end;
@@ -31,28 +31,28 @@ var RootIndex,FreeSignal: Integer;
       Pad,Pin: TModelNode;
       Request: TCopyRequest;
   begin
-    if Chip.ChipType=0 then Api.Fail(Api.Context,'missing chip type',nil);
+    if Chip.ChipType=0 then StdIO.Fail('missing chip type',nil);
     Index:=0;
     while Next(Chip.ChipType,Index,Pad) do begin
       if Pad.Tag<>mtExternalPin then begin
-        Api.FileOp(Api.Context,moUnlink,Chip.ChipType,@Pad);
+        BIO.FileOp(moUnlink,Chip.ChipType,@Pad);
         Continue
       end;
       Pin.No:=Pad.No;
-      if Api.FileOp(Api.Context,moPinAt,Chip.Id,@Pin)=0 then begin
+      if BIO.FileOp(moPinAt,Chip.Id,@Pin)=0 then begin
         Request.Source:=@Chip.Name;
-        Api.CopyOp(Api.Context,cmDecode,0,@Request);
+        BIO.CopyOp(cmDecode,0,@Request);
         Text('create free pin in chip '); Text(Request.Target); Text(#10);
-        if FreeSignal=0 then Api.Fail(Api.Context,'missing ..free.. signal',nil);
-        Pin.Id:=Api.FileOp(Api.Context,moNewPin,0,nil);
+        if FreeSignal=0 then StdIO.Fail('missing ..free.. signal',nil);
+        Pin.Id:=BIO.FileOp(moNewPin,0,nil);
         Pin.Signal:=FreeSignal;
         Pin.No:=Pad.No;
-        Api.FileOp(Api.Context,moSetPin,Chip.Id,@Pin);
-        Api.FileOp(Api.Context,moTie,Board,@Pin)
+        BIO.FileOp(moSetPin,Chip.Id,@Pin);
+        BIO.FileOp(moTie,Board,@Pin)
       end;
       Pin.No:=Pad.No;
       Pin.Chip:=Chip.Id;
-      Api.FileOp(Api.Context,moConnect,Pin.Id,@Pin)
+      BIO.FileOp(moConnect,Pin.Id,@Pin)
     end
   end;
 
@@ -61,14 +61,14 @@ var RootIndex,FreeSignal: Integer;
   begin
     if Pin.Chip<>0 then begin
       Current.No:=Pin.No;
-      if Api.FileOp(Api.Context,moPinAt,Pin.Chip,@Current)=0 then begin
-        Api.FileOp(Api.Context,moSetPin,Pin.Chip,@Pin);
+      if BIO.FileOp(moPinAt,Pin.Chip,@Current)=0 then begin
+        BIO.FileOp(moSetPin,Pin.Chip,@Pin);
         Exit
       end;
       if Current.Id=Pin.Id then Exit
     end;
-    if Pin.Signal<>0 then Api.FileOp(Api.Context,moUnlink,Pin.Signal,@Pin);
-    Api.FileOp(Api.Context,moUnlink,Board,@Pin)
+    if Pin.Signal<>0 then BIO.FileOp(moUnlink,Pin.Signal,@Pin);
+    BIO.FileOp(moUnlink,Board,@Pin)
   end;
 
 begin
@@ -88,9 +88,9 @@ begin
   RootIndex:=0;
   while Next(Board,RootIndex,Item) do
     if Item.Tag=mtPin then RepairPin(Item);
-  Api.FileOp(Api.Context,moSave,Board,nil)
+  BIO.FileOp(moSave,Board,nil)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

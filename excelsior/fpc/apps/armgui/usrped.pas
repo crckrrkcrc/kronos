@@ -1,8 +1,8 @@
 program UsrPed;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi, ExArmGui;
+uses ExArmGui, Terminal;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var
   Event: TGuiInput;
   Buttons: Integer;
@@ -12,12 +12,12 @@ var
 
   procedure Request(Operation: TBoardOperation; Value: Integer=0);
   begin
-    Api.Gui(guiEdit,Ord(Operation),Value,nil)
+    Terminal.Gui(guiEdit,Ord(Operation),Value,nil)
   end;
 
   procedure Click;
   begin
-    Api.Gui(guiBoardState,0,0,@State);
+    Terminal.Gui(guiBoardState,0,0,@State);
     if State.MouseX>=boardView then Exit;
     case State.Mode of
       0: Request(boPick);
@@ -29,7 +29,7 @@ var
   procedure Edit(A: TBoardAction);
   var I,Tool,Step: Integer;
   begin
-    Api.Gui(guiBoardState,0,0,@State);
+    Terminal.Gui(guiBoardState,0,0,@State);
     case A of
       baCancel: Request(boCancel);
       baUp,baDown,baRight,baLeft: begin
@@ -66,28 +66,28 @@ var
     end
   end;
 begin
-  Api.Gui(guiBoard,0,0,nil);
-  Api.Gui(guiRender,0,0,nil);
+  Terminal.Gui(guiBoard,0,0,nil);
+  Terminal.Gui(guiRender,0,0,nil);
   Buttons:=0;
   repeat
-    Changed:=Api.Gui(guiPoll,100,0,@Event)<>0;
+    Changed:=Terminal.Gui(guiPoll,100,0,@Event)<>0;
     if Event.Key<0 then Exit;
     if Changed then begin
-      Api.Gui(guiMotion,Event.DX,Event.DY,nil);
+      Terminal.Gui(guiMotion,Event.DX,Event.DY,nil);
       if (Event.Buttons and 1<>0) and (Buttons and 1=0) then
         Click;
       Buttons:=Event.Buttons
     end;
     if Event.Key<>0 then begin
       Action:=BoardAction(Event.Key);
-      if Action=baSave then begin Api.Gui(guiSave,0,0,nil); Exit end;
+      if Action=baSave then begin Terminal.Gui(guiSave,0,0,nil); Exit end;
       if Action<>baNone then Edit(Action);
       Changed:=True
     end;
-    if Changed then Api.Gui(guiRender,0,0,nil)
+    if Changed then Terminal.Gui(guiRender,0,0,nil)
   until False
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

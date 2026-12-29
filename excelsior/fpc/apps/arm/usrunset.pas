@@ -1,9 +1,8 @@
 program UsrUnset;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
-  {$I shelltool.inc}
+procedure Run;
   {$I usrvariable.inc}
 
 begin
@@ -11,5 +10,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

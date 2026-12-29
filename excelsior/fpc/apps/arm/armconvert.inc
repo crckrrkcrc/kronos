@@ -2,12 +2,12 @@
   cmCreate. cmTryRead opens the source by name independently of that buffer. }
 procedure Text(S: PAnsiChar);
 begin
-  Api.Write(Api.Context,S,-1)
+  StdIO.WriteString(S,-1)
 end;
 
 function Service(Op: Integer; Value: Integer=0): Integer;
 begin
-  Result := Api.CopyOp(Api.Context,Op,Value,@Request)
+  Result := BIO.CopyOp(Op,Value,@Request)
 end;
 
 procedure IOFailure(Path,Detail: PAnsiChar; Code: Cardinal);

@@ -1,12 +1,12 @@
 program echo;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi;
+uses StdIO, tskEnv;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Value: PAnsiChar;
     Count,I: LongInt;
 begin
-  if Api.GetEnv(Api.Context,'ARGS',Value,Count) then
+  if tskEnv.GetEnv('ARGS',Value,Count) then
   begin
     I := 0;
     while I < Count do
@@ -20,11 +20,11 @@ begin
       else if Value[I] = #30 then Value[I] := #10;
       Inc(I);
     end;
-    Api.Write(Api.Context,Value,Count);
+    StdIO.WriteString(Value,Count);
   end;
-  Api.Write(Api.Context,#10,1);
+  StdIO.WriteString(#10,1);
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

@@ -1,16 +1,16 @@
 program whoami;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi;
+uses StdIO, tskArgs, tskEnv;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Value: PAnsiChar;
     Count: LongInt;
 begin
-  if Api.Argc <> 0 then Api.Fail(Api.Context,'whoami: unexpected argument',nil);
-  if Api.GetEnv(Api.Context,'USER',Value,Count) then Api.Write(Api.Context,Value,Count);
-  Api.Write(Api.Context,#10,1);
+  if tskArgs.Argc <> 0 then StdIO.Fail('whoami: unexpected argument',nil);
+  if tskEnv.GetEnv('USER',Value,Count) then StdIO.WriteString(Value,Count);
+  StdIO.WriteString(#10,1);
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

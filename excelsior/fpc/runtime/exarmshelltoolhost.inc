@@ -114,9 +114,10 @@ begin
   try
     StartShellArm(Space,Entry,Args);
     repeat
-      Service := Space.Next;
-      if Service=0 then Break;
-      if Service<>SysShell then Reject;
+      case Space.NextService(Service) of
+        svcReturn: Break;
+        svcInvalid: Reject;
+      end;
       if ShellOutput(Task,Space) then Continue;
       Op := Space.R[0];
       if (Op>High(Byte)) or not (Op in Allowed) then Reject;

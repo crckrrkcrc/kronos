@@ -1,6 +1,6 @@
 program UsrXonix;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmGui, Xonix, ExUserMath;
+uses ExArmGui, Xonix, ExUserMath, Terminal;
 
 { Xonix uses the embedded FPC remainder helper with a positive constant
   divisor. The ordinary RTL path depends on privileged exception state. }
@@ -17,7 +17,7 @@ const
 type
   TPicture = array[0..Height*Width-1] of Cardinal;
 
-procedure Draw(const Api: TArmApi; const Game: TGame; var Pixels: TPicture);
+procedure Draw(const Game: TGame; var Pixels: TPicture);
 var
   L,C,X,Y: Integer;
   F: TFish;
@@ -57,7 +57,7 @@ begin
           else
             Pixels[((Lns-L)*4+Y)*Width+(C-1)*8+X]:=$FF000000;
     end;
-  Api.Gui(guiFrame,Width,Height,@Pixels);
+  Terminal.Gui(guiFrame,Width,Height,@Pixels);
   N:=0;
   Text('Xonix | ');
   case Game.Phase of
@@ -74,23 +74,23 @@ begin
       Text('Game over | Total '); Number(Game.Total); Text(' | Press a key to restart')
     end
   end;
-  Api.Gui(guiCaption,N,0,@Title)
+  Terminal.Gui(guiCaption,N,0,@Title)
 end;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Game: TGame;
     Pixels: TPicture;
     Event: TGuiInput;
     Key: TKey;
     Deadline: QWord;
 begin
-  Api.Gui(guiGame,Width,Height,nil);
+  Terminal.Gui(guiGame,Width,Height,nil);
   Game.Init;
   Game.Advance(noKey,0);
-  Draw(Api,Game,Pixels);
+  Draw(Game,Pixels);
   Key:=noKey;
   Deadline:=0;
-  while Api.Gui(guiPoll,3,0,@Event)>=0 do begin
+  while Terminal.Gui(guiPoll,3,0,@Event)>=0 do begin
     if Deadline=0 then Deadline:=Event.Time+15*TickMs;
     case Event.Key of
       27: Exit;
@@ -107,7 +107,7 @@ begin
     if (Event.Time>=Deadline) or ((Game.Phase<>playing) and (Key<>noKey)) then begin
       Game.Advance(Key,Event.Time);
       Key:=noKey;
-      Draw(Api,Game,Pixels);
+      Draw(Game,Pixels);
       if Game.Phase=playing then Deadline:=Event.Time+2*TickMs
       else Deadline:=Event.Time+15*TickMs
     end
@@ -115,5 +115,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

@@ -1,8 +1,8 @@
 program UsrSig;
 {$mode objfpc}{$H+}{$B-}{$J-}{$codepage utf8}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmModel;
+uses ExArmCopy, ExArmModel, StdIO, tskArgs, tskEnv, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Signal: TModelNode;
     Action: Integer;
   {$define ModelEditor}
@@ -27,11 +27,11 @@ begin
         Text('Непонятная команда.'#10);
         Continue
       end;
-      Api.FileOp(Api.Context,moAttributes,Signal.Id,@Signal)
+      BIO.FileOp(moAttributes,Signal.Id,@Signal)
     until False;
-  Api.FileOp(Api.Context,moSave,Board,nil)
+  BIO.FileOp(moSave,Board,nil)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

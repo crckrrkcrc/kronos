@@ -1,22 +1,22 @@
 program Login;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell;
+uses StdIO, Tasks;
 
-procedure Run(const Api: TArmShellApi);
-var State: LongInt;
+procedure Run;
+var State: TLoginState;
 begin
   repeat
-    Api.Service(shWrite,-1,PAnsiChar(#10'username: '));
-    State := Api.Service(shLoginName,0,nil);
+    StdIO.WriteString(#10'username: ');
+    State := Tasks.LoginName;
     while State=loginChallenge do
     begin
-      Api.Service(shWrite,-1,PAnsiChar(#10'password: '));
-      State := Api.Service(shLoginPassword,0,nil);
+      StdIO.WriteString(#10'password: ');
+      State := Tasks.LoginPassword;
     end;
-    if State=loginReady then Api.Service(shLoginStart,0,nil);
+    if State=loginReady then Tasks.LoginStart;
   until False;
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

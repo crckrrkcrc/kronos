@@ -1,8 +1,8 @@
 program Chmode;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmAdmin, ExArmLs, ExArmMove;
+uses ExArmCopy, ExArmAdmin, ExArmLs, ExArmMove, StdIO, tskArgs, BIO, osFiles, osKernel;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const InvalidMode = copyBadParam;
 var Path,Spec,UserName: PAnsiChar;
     NewOwner,Mask,I,Size: Integer;
@@ -56,7 +56,7 @@ var Path,Spec,UserName: PAnsiChar;
       if C in ['y','Y','n','N','q','Q','a','A','i','I',#24] then Break;
       Text(#7)
     until False;
-    if C=#24 then Text('^X'#10) else Api.Write(Api.Context,@C,1);
+    if C=#24 then Text('^X'#10) else StdIO.WriteString(@C,1);
     case C of
       'q','Q': Stop(0);
       'i','I': begin Skip := True; Text(#10); Exit(False) end;
@@ -73,12 +73,12 @@ var Path,Spec,UserName: PAnsiChar;
   var Name: PAnsiChar;
       N: Integer;
   begin
-    Name := PAnsiChar(Api.ListMx(Api.Context,Operation,Id,nil));
+    Name := PAnsiChar(osFiles.ListMx(Operation,Id,nil));
     if Name=nil then begin
       Text(' ');
       if Id<100 then Text('0');
       if Id<10 then Text('0');
-      Api.WriteNumber(Api.Context,Id);
+      StdIO.WriteNumber(Id);
       Text(' ')
     end else begin
       Text(Name);
@@ -96,7 +96,7 @@ var Path,Spec,UserName: PAnsiChar;
     { Account names reuse the user-space directory walk scratch area. }
     J := 0;
     while R.Source[J]<>#0 do begin
-      if J=High(FullPath) then Api.Fail(Api.Context,'path too long',nil);
+      if J=High(FullPath) then StdIO.Fail('path too long',nil);
       FullPath[J] := R.Source[J];
       Inc(J)
     end;
@@ -105,7 +105,7 @@ var Path,Spec,UserName: PAnsiChar;
       if (Mode and Rights[J]<>0)=(J<2) then Printed[J] := Pattern[J+1]
       else Printed[J] := '-'
     end;
-    Text('|'); Api.Write(Api.Context,@Printed,Length(Printed)); Text('|  ');
+    Text('|'); StdIO.WriteString(@Printed,Length(Printed)); Text('|  ');
     ShowName(lmUser,(Owner shr 8) and $7F); Text(' ');
     ShowName(lmGroup,Owner and $7F); Text('  ');
     Text(FullPath); Text(#10)
@@ -124,7 +124,7 @@ var Path,Spec,UserName: PAnsiChar;
     if (Mode=Request.Mode) and (Owner=Request.Owner) then Exit;
     if CopyOp(cmIpr)<>0 then begin Query := False; Verbose := False end;
     if not Accept then Exit;
-    Api.MoveOp(Api.Context,mmInfo,0,@R);
+    BIO.MoveOp(mmInfo,0,@R);
     if Mode<>Request.Mode then begin
       Code := Service(amAccess,Mode);
       if Code<>0 then FileError(Code,'change_mode',R.Name)
@@ -158,26 +158,26 @@ var Path,Spec,UserName: PAnsiChar;
   end;
 
 begin
-  if (Api.WordCount=0) or Api.HasFlag(Api.Context,'-','h') then begin Usage; Exit end;
-  Path := Api.Words[0];
+  if (tskArgs.WordCount=0) or tskArgs.HasFlag('-','h') then begin Usage; Exit end;
+  Path := tskArgs.WordAt(0);
   IncludeBits := 0; ExcludeBits := 0;
-  SetMode := Api.ArgumentValue(Api.Context,'pro',Spec,Size);
+  SetMode := tskArgs.ArgumentValue('pro',Spec,Size);
   ChangeMode := SetMode;
   if SetMode then Mask := AbsoluteMode(Spec)
-  else for I:=1 to Api.WordCount-1 do
-    if RelativeMode(Api.Words[I],False) then ChangeMode := True;
+  else for I:=1 to tskArgs.WordCount-1 do
+    if RelativeMode(tskArgs.WordAt(I),False) then ChangeMode := True;
   NewOwner := -1;
-  if Api.ArgumentValue(Api.Context,'owner',UserName,Size) then begin
+  if tskArgs.ArgumentValue('owner',UserName,Size) then begin
     R.Source := UserName;
     NewOwner := CopyOp(cmOwner);
     if NewOwner<0 then begin
       Text('No such user: "'); Text(UserName); Text('"'#10); Stop(copyMissing)
     end
   end;
-  Directories := Api.HasFlag(Api.Context,'-','d');
-  Query := not Api.HasFlag(Api.Context,'-','q');
-  Verbose := not Api.HasFlag(Api.Context,'-','v');
-  Tree := Api.HasFlag(Api.Context,'-','T');
+  Directories := tskArgs.HasFlag('-','d');
+  Query := not tskArgs.HasFlag('-','q');
+  Verbose := not tskArgs.HasFlag('-','v');
+  Tree := tskArgs.HasFlag('-','T');
   if CopyOp(cmIpr)<>0 then begin
     if Query then begin
       Text(#10'rm: -q key can not be ommited in independent run mode'#10);
@@ -189,5 +189,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

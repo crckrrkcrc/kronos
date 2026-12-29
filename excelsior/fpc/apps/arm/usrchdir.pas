@@ -1,15 +1,14 @@
 program UsrChdir;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
-  {$I shelltool.inc}
+procedure Run;
 
 begin
-  if Api.Argc<>1 then Fail('usage: cd [DIR]');
-  Api.Service(shChDir,0,Api.Argv[0])
+  if tskArgs.Argc<>1 then StdIO.Fail('usage: cd [DIR]');
+  Tasks.ChDir(tskArgs.Arg(0))
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

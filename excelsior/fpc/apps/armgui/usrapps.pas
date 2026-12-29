@@ -1,6 +1,6 @@
 program UsrApps;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi;
+uses StdIO, tskArgs;
 
 {$I usrapps.inc}
 
@@ -22,23 +22,23 @@ begin
   Result:=False
 end;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var I: Integer;
     Filter: PAnsiChar;
 begin
-  if Api.WordCount>1 then begin
-    Api.Write(Api.Context,'usage: apps.pas [substring]'#10,-1);
+  if tskArgs.WordCount>1 then begin
+    StdIO.WriteString('usage: apps.pas [substring]'#10,-1);
     Exit
   end;
   Filter:='';
-  if Api.WordCount=1 then Filter:=Api.Words[0];
+  if tskArgs.WordCount=1 then Filter:=tskArgs.WordAt(0);
   for I:=0 to High(Applications) do
     if Matches(Applications[I],Filter) then begin
-      Api.Write(Api.Context,Applications[I],-1);
-      Api.Write(Api.Context,#10,1)
+      StdIO.WriteString(Applications[I],-1);
+      StdIO.WriteString(#10,1)
     end
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

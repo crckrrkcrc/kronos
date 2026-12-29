@@ -304,6 +304,17 @@ def check_publish():
         assert (output/'keep.txt').read_bytes() == b'keep'
 
 
+def check_user_modules():
+    # Keep ABI tables inside the user RTL, including code shared through includes.
+    forbidden = re.compile(r'\b(?:ExProgram|ExArmApi|TArmApi|TArmShellApi|CurrentApi)\b|\bApi\s*\.', re.I)
+    sources = [ROOT/'runtime'/name for name in ('exarmlsuser.inc', 'exarmcopyroll.inc')]
+    for folder in (ROOT/'apps/arm', ROOT/'apps/armgui'):
+        sources.extend(path for path in folder.rglob('*') if path.suffix in ('.pas', '.inc'))
+    for source in sources:
+        match = forbidden.search(source.read_text(encoding='utf-8'))
+        assert not match, f'{source} accesses {match[0]} directly'
+
+
 def check_commands():
     for source in cli_sources(ROOT/'apps/arm'):
         assert is_program(source), source
@@ -344,18 +355,20 @@ def check_programs(compiler, rtl):
 
         flags = ['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
                  '-T', ROOT/'platform/bare/app.ld', '-e', 'ArmMain', '-o', folder/'sample.elf']
-        objects = compile_source('sample', """uses ExProgram, SysUtils;
+        objects = compile_source('sample', """uses StdIO, tskArgs, SysUtils;
 begin
-  with CurrentApi^ do Write(Context, Cwd, -1);
+  if tskArgs.Argc>0 then StdIO.WriteString(tskArgs.Arg(0));
+  StdIO.WriteNumber(High(Cardinal));
   WriteLn(GetCurrentDir)
 end.""")
         subprocess.run([*flags, *objects], check=True)
         verify(pack(folder/'sample.elf', CLI, b''))
 
         cli_objects = objects
-        objects = compile_source('sample', """uses ExProgram, ExArmShell;
+        objects = compile_source('sample', """uses StdIO, tskArgs;
 begin
-  if ParamCount>0 then CurrentApi^.Service(shWrite, -1, CurrentApi^.Argv[0])
+  if tskArgs.Argc>0 then StdIO.WriteString(tskArgs.Arg(0));
+  StdIO.WriteNumber(Low(LongInt))
 end.""", shell=True)
         assert set(objects).isdisjoint(cli_objects)
         subprocess.run([*flags, *objects], check=True)
@@ -465,6 +478,7 @@ if __name__ == '__main__':
     if bool(args.compiler) != bool(args.rtl):
         parser.error('--compiler and --rtl must be supplied together')
     check_commands()
+    check_user_modules()
     if args.compiler:
         check_programs(args.compiler, args.rtl)
         print('ARM Pascal CLI and shell startup, initializer and writable state checks OK')

@@ -2,7 +2,7 @@
   after conversion, so errors and cancellation leave the input intact. }
 function Stream(Op: LongInt; Value: LongInt=0; Buffer: Pointer=nil): LongInt;
 begin
-  Result:=Api.FileOp(Api.Context,Op,Value,Buffer)
+  Result:=BIO.FileOp(Op,Value,Buffer)
 end;
 
 procedure CheckIO(Code: LongInt; Path: PAnsiChar);
@@ -10,7 +10,7 @@ var Request: TCopyRequest;
 begin
   if Code=0 then Exit;
   Request.Source:=Path;
-  Api.CopyOp(Api.Context,cmCheck,Code,@Request)
+  BIO.CopyOp(cmCheck,Code,@Request)
 end;
 
 procedure WriteBlock(Data: Pointer; Count: LongInt; Path: PAnsiChar);
@@ -24,8 +24,8 @@ end;
 
 function HelpOnly(Usage: PAnsiChar): Boolean;
 begin
-  Result:=(Api.Argc=1) and (Api.Argv[0][0]='-') and (Api.Argv[0][1]='h') and (Api.Argv[0][2]=#0);
-  if Result then Api.Write(Api.Context,Usage,-1)
+  Result:=(tskArgs.Argc=1) and (tskArgs.Arg(0)[0]='-') and (tskArgs.Arg(0)[1]='h') and (tskArgs.Arg(0)[2]=#0);
+  if Result then StdIO.WriteString(Usage,-1)
 end;
 
 procedure Hex(Value: Cardinal; MinDigits: Integer);
@@ -40,7 +40,7 @@ begin
     Value:=Value shr 4;
     Dec(MinDigits)
   until (Value=0) and (MinDigits<=0);
-  Api.Write(Api.Context,@Buf[I],Length(Buf)-I)
+  StdIO.WriteString(@Buf[I],Length(Buf)-I)
 end;
 
 { Capped, sequential reads also serve sources that exceed the command's
@@ -50,10 +50,10 @@ function Block(Path: PAnsiChar; Offset: LongInt; Data: Pointer; Count: LongInt;
 var R: TCopyRequest;
 begin
   R.Source:=Path;
-  CheckIO(Api.CopyOp(Api.Context,cmStat,0,@R),ErrorPath);
+  CheckIO(BIO.CopyOp(cmStat,0,@R),ErrorPath);
   if Offset>=R.Size then Exit(0);
   if Count>R.Size-Offset then Count:=R.Size-Offset;
   R.Data:=Data; R.Offset:=Offset; R.Count:=Count;
-  Result:=Api.CopyOp(Api.Context,cmTryRead,0,@R);
+  Result:=BIO.CopyOp(cmTryRead,0,@R);
   if Result<0 then CheckIO(R.Mode,ErrorPath)
 end;

@@ -1,20 +1,20 @@
 program mkdir;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi;
+uses StdIO, tskArgs, osFiles, osKernel;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var I: LongInt;
 begin
-  if Api.WordCount=0 then
-    Api.Write(Api.Context,'  "mkdir"  make directories utility program     (c) KRONOS'#10+
+  if tskArgs.WordCount=0 then
+    StdIO.WriteString('  "mkdir"  make directories utility program     (c) KRONOS'#10+
       'run'#10'   mkdir {directory_name}'#10'                                    Leopold, Dec 18 89'#10,-1)
-  else for I:=0 to Api.WordCount-1 do
+  else for I:=0 to tskArgs.WordCount-1 do
   begin
-    Api.Change(Api.Context,acMkdir,Api.Words[I],nil);
-    Api.Yield(Api.Context);
+    osFiles.Mkdir(tskArgs.WordAt(I));
+    osKernel.Yield;
   end;
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

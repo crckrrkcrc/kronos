@@ -1,12 +1,12 @@
 program version;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO;
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
 begin
-  Api.Service(shWrite,-1,PAnsiChar('Excelsior iV  v1.310  (c) 1990 KRONOS'#10))
+  StdIO.WriteString('Excelsior iV  v1.310  (c) 1990 KRONOS'#10)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

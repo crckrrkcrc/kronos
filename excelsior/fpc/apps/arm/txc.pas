@@ -1,6 +1,6 @@
 program Txc;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy;
+uses ExArmCopy, StdIO, tskArgs, BIO;
 
 const
   { Non-identity portions of pc and kr in sys/util/major/txc.m.
@@ -21,7 +21,7 @@ const
     $F0,$F1,$F2,$F3,$F4,$F5,$F6,$F7,$F8,$F9,$FA,$FB,$FC,$FD,$FE,$FF);
   NL = $1E;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const Archive = False;
 var Request: TCopyRequest;
     Input,Output: PAnsiChar;
@@ -80,13 +80,13 @@ var Request: TCopyRequest;
   end;
 
 begin
-  ToDisk := Api.HasFlag(Api.Context,'-','T');
-  FromDisk := Api.HasFlag(Api.Context,'-','F');
-  if (Api.WordCount>0) and ToDisk and FromDisk then begin
+  ToDisk := tskArgs.HasFlag('-','T');
+  FromDisk := tskArgs.HasFlag('-','F');
+  if (tskArgs.WordCount>0) and ToDisk and FromDisk then begin
     Text('Illegal flags combination: -T & -F'#10);
     Exit
   end;
-  if (Api.WordCount=0) or not (ToDisk or FromDisk) or not Api.HasFlag(Api.Context,'-','p') then begin
+  if (tskArgs.WordCount=0) or not (ToDisk or FromDisk) or not tskArgs.HasFlag('-','p') then begin
     Text('    "txc"  text converter utility   (c) KRONOS'#10+
          ' usage:'#10+
          '     txc input_file_name [output_file_name] -F|-T -p'#10#10+
@@ -96,8 +96,8 @@ begin
          '                                         Leg, 02-05-90'#10);
     Exit
   end;
-  Input := Api.Words[0];
-  if Api.WordCount>1 then Output := Api.Words[1] else Output := Input;
+  Input := tskArgs.WordAt(0);
+  if tskArgs.WordCount>1 then Output := tskArgs.WordAt(1) else Output := Input;
   Prepare;
   Capacity := InputSize;
   Service(cmResize,Capacity);
@@ -119,5 +119,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

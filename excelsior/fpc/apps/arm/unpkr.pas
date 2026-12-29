@@ -1,10 +1,10 @@
 program Unpkr;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy;
+uses ExArmCopy, StdIO, tskArgs, BIO;
 
 { A PKR disk starts with a 4 KiB sector. Its final four little-endian
   words describe the payload starting at the next sector. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 const Archive = True;
 var Request: TCopyRequest;
     Input,Output: PAnsiChar;
@@ -15,23 +15,23 @@ var Request: TCopyRequest;
   {$I armconvert.inc}
 
 begin
-  if Api.WordCount<2 then begin
+  if tskArgs.WordCount<2 then begin
     Text('unpkr pkr_file destination_file'#10);
     Exit
   end;
-  Input := Api.Words[0];
-  Output := Api.Words[1];
+  Input := tskArgs.WordAt(0);
+  Output := tskArgs.WordAt(1);
   Prepare;
   if InputSize<4096 then IOFailure(Input,Output,copyNoData);
   ReadBlock(4096-SizeOf(LabelWords),SizeOf(LabelWords),@LabelWords);
   Size := LabelWords[0];
   if Size<0 then IOFailure(Output,Output,copyBadParam);
   Text('This is disk ');
-  Api.WriteNumber(Api.Context,LabelWords[1] and $FF);
+  StdIO.WriteNumber(LabelWords[1] and $FF);
   Text(' [');
-  Api.WriteNumber(Api.Context,(LabelWords[1] shr 8) and $FF);
+  StdIO.WriteNumber((LabelWords[1] shr 8) and $FF);
   Text(']. It has ');
-  Api.WriteNumber(Api.Context,Size);
+  StdIO.WriteNumber(Size);
   Text(' bytes of pkr data'#10);
   if Size>copyMaxBytes-4096 then IOFailure(Output,Output,copyTooLarge);
   if Size>InputSize-4096 then IOFailure(Input,Output,copyNoData);
@@ -48,5 +48,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.
