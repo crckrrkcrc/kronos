@@ -288,7 +288,7 @@ def build(output, compiler, rtl, cad):
                             '-T', 'platform/bare/app.ld', '-e', entry, '-o', elf,
                             *objects], check=True)
             kind = AOT if meta else CLI
-            if name == 'shell' or name in SHELL_COMMANDS:
+            if name in ('shell', 'login') or name in SHELL_COMMANDS:
                 kind = SHELL
             (work / (name+'.arm')).write_bytes(pack(elf, kind, meta))
         # Both entry names share the user implementation. The explicit

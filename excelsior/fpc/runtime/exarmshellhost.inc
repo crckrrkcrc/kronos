@@ -6,7 +6,7 @@ var Task: TExTask;
     Line: RawByteString;
 begin
   Task := Context as TExTask;
-  if Name<>'shell' then
+  if (Name<>'shell') and (Name<>'login') then
   begin
     RunShellTool(Task,Space,Entry,Name,Args,Overrides,LastError);
     Exit;
@@ -19,6 +19,13 @@ begin
     if Service<>SysShell then raise ECommandError.Create('user fault: unknown shell service');
     if ShellOutput(Task,Space) then Continue;
     Op := Space.R[0];
+    if Name='login' then
+    begin
+      if (Op<shLoginName) or (Op>shLoginStart) then
+        raise ECommandError.Create('user fault: unknown login service');
+      Space.R[0] := Cardinal(Monitor(Op,0,''));
+      Continue;
+    end;
     case Op of
       shInteractive,shPrompt,shKey,shBatch: Line := '';
       shEcho,shDispatch:

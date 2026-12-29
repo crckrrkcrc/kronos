@@ -571,6 +571,7 @@ begin
         raise ECommandError.Create('unsupported shell redirection');
     end;
     if (Redirect.Input<>'') and (ExtractFileExt(Cmd)<>'.cod') and
+       {$ifdef EX_BARE_GUI}(Cmd<>'lrk.pas') and{$endif}
        ((Cmd<>'cat') or (Length(Args)<>0)) then
       raise ECommandError.Create('usage: cat < FILE');
   end;

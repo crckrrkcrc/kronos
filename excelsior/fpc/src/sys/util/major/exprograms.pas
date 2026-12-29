@@ -10,7 +10,8 @@ procedure List(T: TExTask);
 
 {$endif}
 implementation
-uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$ifdef EX_RPI_CAD}ExRpiCAD,ExRpiArchive,ExRpiExtra,ExRpiSK,ExRpiLRK,{$endif}
+uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$ifdef EX_RPI_CAD}ExRpiCAD,ExRpiExtra,
+  {$ifndef EX_BARE_GUI}ExRpiArchive,ExRpiSK,ExRpiLRK,{$endif}{$endif}
   {$ifdef EX_AOT}ExCode,{$endif} ExProgramImports, ExStdIO
   {$ifndef EX_RPI_BARE}, ExTimeCmd, ExFileTypes, ExMxCat, ExMxDu, ExMxMkdir, ExMxLs,
   ExFileCommands, ExMxEcho, ExCopy{$endif};
@@ -166,10 +167,12 @@ begin
   {$if defined(EX_RPI_CAD)}
   Loader.RegisterModule('bcad',[],0,nil,nil,@RunCAD);
   RegisterRpiApps(Loader);
-  RegisterArchiveApps(Loader);
+  {$ifndef EX_BARE_GUI}RegisterArchiveApps(Loader);{$endif}
   RegisterExtraApps(Loader);
+  {$ifndef EX_BARE_GUI}
   Loader.RegisterModule('sk.pas',[],0,nil,nil,@ExRpiSK.Run);
   Loader.RegisterModule('lrk.pas',[],0,nil,nil,@ExRpiLRK.Run);
+  {$endif}
   {$elseif defined(EX_AOT)}
   Loader.RegisterModule('mx.pas',[],0,nil,nil,@StaticProgram);
   Loader.RegisterModule('editor.probe',[],0,nil,nil,@StaticProgram);

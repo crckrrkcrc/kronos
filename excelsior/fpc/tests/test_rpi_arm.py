@@ -144,9 +144,9 @@ def check_publish():
 def check_directory(directory):
     files = {path.stem for path in directory.glob('*.arm')}
     names = {cli_name(path) for path in (ROOT/'apps/arm').glob('*.pas')}
-    session = {'shell', 'version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
+    session = {'shell', 'login', 'version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
                'mount', 'unmount', 'load'}
-    assert session == {'shell', *SHELL_COMMANDS}
+    assert session == {'shell', 'login', *SHELL_COMMANDS}
     assert session <= names, sorted(session - names)
     cli = names - session
     required = {'cp.mx', 'mv.mx', 'ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
@@ -162,14 +162,21 @@ def check_directory(directory):
     for name in session:
         verify((directory/(name+'.arm')).read_bytes(), SHELL)
     if files != programs:
-        for alias, source in [('oldls.pas', 'ls'), ('oldmv.pas', 'mv.mx')]:
-            assert (directory/(alias+'.arm')).read_bytes() == (directory/(source+'.arm')).read_bytes()
-        from rpi_arm_gui import COMMANDS
+        from rpi_arm_gui import CLI_ALIASES, COMMANDS, OPTIONAL
+        aliases = {source: source for source in CLI_ALIASES}
+        for command, source in OPTIONAL.items():
+            first = aliases.setdefault(source, command)
+            if first != command:
+                expected = (directory/(first+'.arm')).read_bytes()
+                assert (directory/(command+'.arm')).read_bytes() == expected, command
         migrated = {
             'oldls.pas', 'oldmv.pas', 'stat.pas', 're.m86o.pas', 'rom.i41.pas',
             'roms.pas', 'vmstat.pas', 'vmstat2.pas', 'vobj.pas',
             'cremdl.pas', 'cremdl10.pas', 'genlib.pas', 'genlib6.pas',
             'genlib_iv.pas', 'genlib_cds.pas', 'genlib10.pas',
+            'nettest.pas', 'zero.pas', 'prg48.pas', 'rus.pas', 'dmp.pas', 'fnt.pas', 'senv.pas',
+            'bad.pas', 'bad10.pas', 'chp.pas', 'chp10.pas', 'sig.pas', 'sig10.pas',
+            'sk.pas', 'lrk.pas', 'excal.pas', 'abc_t.pas', 'abc_old_t.pas', 'lint.pas',
         }
         assert migrated <= files, sorted(migrated - files)
         required = directory.parent/'exrequiredoptional.inc'
@@ -192,6 +199,8 @@ def check_directory(directory):
         kernel = directory.parent/'excelsior_rpi1.elf'
         if kernel.exists():
             symbols = subprocess.check_output(['arm-none-eabi-nm', kernel], text=True)
+            for unit in ('EXRPIARCHIVE', 'EXRPISK', 'EXRPILRK'):
+                assert not re.search(r'\b'+unit+r'_\$', symbols), unit
             slots = set(map(int, re.findall(r'\bEXAOT(\d+)_', symbols)))
             assert not slots.intersection(roots), sorted(slots.intersection(roots))
             # Native services still have Init, but no generated Run body may

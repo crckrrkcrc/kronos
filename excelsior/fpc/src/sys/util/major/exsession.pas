@@ -33,6 +33,10 @@ type
     Screen: TScreen;
     Editor: TEditor;
     Interactive,Failed: Boolean;
+    {$ifdef EX_RPI_BARE}
+    LoginUser: TLoginInfo;
+    LoginState,Attempts: Integer;
+    {$endif}
     procedure PrintText(const Fmt: RawByteString; const Args: array of const);
     procedure NewLine;
     procedure DelayMs(N: Integer);
@@ -46,6 +50,7 @@ type
     procedure EditLine(const Text: RawByteString; var Cmd: RawByteString;
                        Row,Col,Width: Integer; var State: TEditor; Sep: AnsiChar);
     {$ifdef EX_RPI_BARE}
+    function LoginService(Op,Value: LongInt; const Text: RawByteString): LongInt;
     function MonitorService(Op,Value: LongInt; const Text: RawByteString): LongInt;
     {$else}
     {$ifdef ultibo}
@@ -54,6 +59,7 @@ type
     procedure HostMonitor;
     {$endif}
     procedure StartShell(Original: Boolean);
+    procedure RunLoginShell(Code: Integer; Command: RawByteString);
     procedure LoginLoop;
     {$I session_api.inc}
   protected
@@ -466,17 +472,118 @@ begin
   Task.Files.SetPrivilege(Enabled);
 end;
 
-procedure TSession.LoginLoop;
-var Old: TTerminalState;
-    Code,P,Stack: Integer;
-    Command: RawByteString;
+procedure TSession.RunLoginShell(Code: Integer; Command: RawByteString);
+var P,Stack: Integer;
     Tokens: TStringArray;
     R: TRedirect;
+begin
+  NewLine;
+  try
+    if Copy(Command,1,1) = '+' then
+    begin
+      Code := PackUser(UserId(Code),GroupId(Code),True);
+      Delete(Command,1,1);
+    end;
+    if Copy(Command,1,1) = '[' then
+    begin
+      P := Pos(']',Command);
+      if (P < 3) or not TryStrToInt(Copy(Command,2,P-2),Stack) or (Stack <= 0) then
+        raise ECommandError.Create('illegal shell syntax');
+      Delete(Command,1,P);
+    end;
+    Tokens := SplitCommand(Command,R);
+    if (Length(Tokens) = 0) or (Tokens[0] <> 'shell') or
+       (R.Input <> '') or (R.Output <> '') then
+      raise ECommandError.Create('unsupported login shell');
+    Delete(Tokens,0,1);
+    Task.RunSession(Code,Tokens);
+  except
+    on E: ECommandError do Task.IO.Error('login: ' + E.Message + #10);
+  end;
+end;
+
+{$ifdef EX_RPI_BARE}
+function TSession.LoginService(Op,Value: LongInt; const Text: RawByteString): LongInt;
+var Password: RawByteString;
+    Len: Integer;
+    Old: TTerminalState;
+    Cancelled: Boolean;
+begin
+  { The package controls the dialogue. A successful check authorizes just
+    one launch, with the identity and shell from the account database. }
+  case Op of
+    shLoginName:
+      if LoginState<>loginRetry then raise ECommandError.Create('unexpected username');
+    shLoginPassword:
+      if LoginState<>loginChallenge then raise ECommandError.Create('unexpected password');
+    shLoginStart:
+      begin
+        if LoginState<>loginReady then raise ECommandError.Create('login required');
+        LoginState := loginRetry;
+        RunLoginShell(PackUser(LoginUser.m_usr,LoginUser.m_gro,False),LoginUser.Command);
+        Exit(loginRetry);
+      end;
+    else raise ECommandError.Create('user fault: unknown login service');
+  end;
+  BeginKeyInput(Old);
+  try
+    if Op=shLoginName then
+    begin
+      LoginUser := Default(TLoginInfo);
+      Attempts := 3;
+      Cancelled := ReadField(LoginUser.m_name,True,Len);
+      if not Cancelled and (Len=0) then DelayMs(500)
+      else if not Cancelled then
+      begin
+        FindUser(LoginUser);
+        if LoginUser.m_done then GetUser(LoginUser);
+        if LoginUser.m_done and (LoginUser.m_pass='') then LoginState := loginReady
+        else LoginState := loginChallenge;
+      end;
+    end
+    else
+    begin
+      Cancelled := ReadField(Password,False,Len);
+      { Fetch the secret only while comparing it. The package can suspend
+        or exit between prompts, including after a failed attempt. }
+      if not Cancelled and LoginUser.m_done then GetUser(LoginUser);
+      if Cancelled then LoginState := loginRetry
+      else if LoginUser.m_done and (CharAt(LoginUser.m_pass,0)<>#255) and
+              (Password=LoginUser.m_pass) then LoginState := loginReady
+      else
+      begin
+        Dec(Attempts);
+        if Attempts=0 then
+        begin
+          LoginState := loginRetry;
+          DelayMs(4000);
+        end;
+      end;
+    end;
+    if Cancelled then NewLine;
+  finally
+    Wipe(Password);
+    Wipe(LoginUser.m_pass);
+    EndKeyInput(Old,LoginState<>loginChallenge);
+  end;
+  Result := LoginState;
+end;
+{$endif}
+
+procedure TSession.LoginLoop;
+{$ifndef EX_RPI_BARE}
+var Old: TTerminalState;
+    Code: Integer;
+    Command: RawByteString;
+{$endif}
 begin
   if (Task.IO.Input = nil) or not Task.IO.Input.IsTty then
     raise ECommandError.Create('login requires a terminal');
   AccountCount := Accounts.Count;
   if AccountCount = 0 then raise ECommandError.Create('empty account database');
+  {$ifdef EX_RPI_BARE}
+  TCodeGraph.RunShellArm(Task,'login',nil,nil,'',@LoginService);
+  {$else}
   repeat
     BeginKeyInput(Old);
     try
@@ -484,31 +591,9 @@ begin
     finally
       EndKeyInput(Old,True);
     end;
-    if Code < 0 then Continue;
-    NewLine;
-    try
-      if Copy(Command,1,1) = '+' then
-      begin
-        Code := PackUser(UserId(Code),GroupId(Code),True);
-        Delete(Command,1,1);
-      end;
-      if Copy(Command,1,1) = '[' then
-      begin
-        P := Pos(']',Command);
-        if (P < 3) or not TryStrToInt(Copy(Command,2,P-2),Stack) or (Stack <= 0) then
-          raise ECommandError.Create('illegal shell syntax');
-        Delete(Command,1,P);
-      end;
-      Tokens := SplitCommand(Command,R);
-      if (Length(Tokens) = 0) or (Tokens[0] <> 'shell') or
-         (R.Input <> '') or (R.Output <> '') then
-        raise ECommandError.Create('unsupported login shell');
-      Delete(Tokens,0,1);
-      Task.RunSession(Code,Tokens);
-    except
-      on E: ECommandError do Task.IO.Error('login: ' + E.Message + #10);
-    end;
+    if Code >= 0 then RunLoginShell(Code,Command);
   until False;
+  {$endif}
 end;
 
 procedure RunShell(T: TExTask; Original: Boolean);
@@ -550,6 +635,10 @@ end;
 procedure RegisterLoginPrograms(L: TExLoader);
 begin
   RegisterPrograms(L);
+  {$ifdef EX_RPI_BARE}
+  L.RegisterModule('shell',[],0,nil,nil,@Shell);
+  {$else}
   L.RegisterModule('shell',[],0,nil,nil,@MxShell);
+  {$endif}
 end;
 end.

@@ -16,6 +16,15 @@ const
   shDispatch = 8; { Submit exactly Value bytes. }
   shBatch = 9;    { Consume one line from the shared script reader. }
 
+  { Only the login monitor accepts these operations. The two reads return
+    a dialogue state. No credential, user code or command is passed by USR. }
+  shLoginName = 10;
+  shLoginPassword = 11;
+  shLoginStart = 12;
+  loginRetry = 0;
+  loginChallenge = 1;
+  loginReady = 2;
+
   ShellLineLimit = 4096;
 
 type

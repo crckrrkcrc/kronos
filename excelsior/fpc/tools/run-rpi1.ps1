@@ -55,7 +55,13 @@ if ($testing) {
         if (-not (Test-Path -LiteralPath (Join-Path $root $installer) -PathType Leaf)) {
             throw 'Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first.'
         }
-        foreach ($app in 'pwd','shell','version','delay','mem','his','ps','wait','stop','kill','mount','unmount','load') {
+        $required = @(
+            'pwd','shell','login','version','delay','mem','his','ps','wait','stop','kill','mount','unmount','load'
+            'nettest.pas','zero.pas','prg48.pas','rus.pas','dmp.pas','fnt.pas','senv.pas'
+            'bad.pas','bad10.pas','chp.pas','chp10.pas','sig.pas','sig10.pas'
+            'sk.pas','lrk.pas','excal.pas','abc_t.pas','abc_old_t.pas','lint.pas'
+        )
+        foreach ($app in $required) {
             if (-not (Test-Path -LiteralPath (Join-Path $root "$apps/$app.arm") -PathType Leaf)) {
                 throw "Missing $app.arm. Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first."
             }
