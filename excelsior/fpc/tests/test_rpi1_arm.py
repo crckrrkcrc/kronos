@@ -15,7 +15,7 @@ from test_rpi1_bare import ROOT_PROMPT, command, receive, serial
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent/'tools'))
 sys.path.insert(0, str(ROOT/'tools'))
-from mkxd import Volume
+from mkxd import D_DIR, D_FILE, Volume
 from rpi_arm import ABI, AOT, CLI, HEADER, MAGIC, SHELL, SHELL_COMMANDS, checksum
 
 REQUIRED_COMMANDS = ('ln', 'rm.mx', 'find', 'diff', 'ascii', 'txc', 'unpkr',
@@ -39,6 +39,15 @@ def deny_untrusted(volume):
     # Clear all write restrictions on this copy. Even su must refuse to
     # execute native code that every other user can overwrite.
     volume._wr(volume._inode_off(program)+52, 0)
+
+
+def add_home(volume):
+    profile = volume.store_file(b'PROFILEVAR=ok\x1e', 0, 0)
+    directory = volume.alloc_inode()
+    volume.write_dir(directory, [('profile.@', profile, D_FILE)], 0, 0)
+    entries = volume.read_dir(volume.inode(0))
+    assert not any(name == 'rpi-home' for name, _, _ in entries)
+    volume.write_dir(0, entries + [('rpi-home', directory, D_DIR)], 0, 0)
 
 
 def sealed(data):
@@ -205,7 +214,29 @@ def check_session(vm):
     issue(vm, b'load echo FATHER=9999', b'load: HALT 143')
     issue(vm, b'version >out', b'unsupported shell redirection')
     assert issue(vm, b'set V=hello ; delay 0 ; echo $V', b'hello') == [b'hello']
+    issue(vm, b'.PRIV=local', b'')
+    assert issue(vm, b'set PRI*', b'.PRIV') == [b'.PRIV              "local"']
+    issue(vm, b'env PRIV', b'unknown variable: PRIV')
+    assert issue(vm, b'unset .PRIV ; set PRIV', b'') == []
+    issue(vm, b'set USER=bad', b'reserved variable: USER')
+    issue(vm, b'unset USER', b'reserved variable: USER')
+    issue(vm, b'set =v', b'usage: set NAME=VALUE')
+    issue(vm, b'unset', b'usage: set NAME=VALUE or unset NAME')
+    issue(vm, b'set > /out', b'unsupported shell redirection')
+    issue(vm, b'su invalid', b'su: unexpected argument')
+    issue(vm, b'us invalid', b'us: unexpected argument')
+    issue(vm, b'exit 1', b'exit: unexpected argument')
+    issue(vm, b'cd a b', b'usage: cd [DIR]')
+    assert issue(vm, b'cd', b'#current directory: /') == [b'#current directory: /']
     assert issue(vm, b'cd /bin ; pwd ; cd /', b'/bin') == [b'/bin']
+    assert issue(vm, b'CD=/bin ; pwd ; CD=/', b'/bin') == [b'/bin']
+    # home runs profile.@, which starts another ARM session tool in this task.
+    vm.stdin.write(b'home /rpi-home\r')
+    assert receive(vm, b'su /rpi-home ! ') == b'home /rpi-home\nsu /rpi-home ! '
+    assert issue(vm, b'pwd ; cd /', b'/rpi-home') == [b'/rpi-home']
+    issue(vm, b'home', b'#home is "/rpi-home"')
+    assert issue(vm, b'env PROFILEVAR', b'ok') == [b'ok']
+    issue(vm, b'set HOME=/', b'')
     assert b'child' in issue(vm, b'echo child & ps ; wait $SON', b'child\n')
     assert issue(vm, b'ps', b'shell running') == [b'1 shell running']
 
@@ -240,6 +271,7 @@ def verify(kernel, source, installer, apps):
         subprocess.run([installer, source, disk, folder], check=True)
         volume = Volume.load(disk)
         deny_untrusted(volume)
+        add_home(volume)
         volume.save(disk)
         with serial(command(kernel, disk)) as vm:
             receive(vm, ROOT_PROMPT, 90)
@@ -332,6 +364,8 @@ def verify(kernel, source, installer, apps):
         (update/'ps.arm').write_bytes(sealed(invalid+bytes(4)))
         # delay's service is private to delay, even inside another shell package.
         shutil.copyfile(folder/'delay.arm', update/'version.arm')
+        # A package installed for unset cannot write the task's environment.
+        shutil.copyfile(folder/'set.arm', update/'unset.arm')
         probe(update, 'his', 'svc #3', SHELL)
         changed = Path(tmp)/'changed.dsk'
         subprocess.run([installer, disk, changed, update], check=True)
@@ -343,6 +377,8 @@ def verify(kernel, source, installer, apps):
             issue(vm, b'mem', b'invalid .arm type or ABI')
             issue(vm, b'ps', b'invalid .arm metadata size')
             issue(vm, b'version 0', b'user fault: unknown shell service')
+            issue(vm, b'unset CROSS=bad', b'user fault: unknown shell service')
+            assert issue(vm, b'set CROSS', b'') == []
             issue(vm, b'his', b'user fault: unknown shell service')
             assert issue(vm, b'echo retained', b'retained\n') == [b'retained']
         (folder/'pwd.arm').unlink()
@@ -361,7 +397,11 @@ def verify(kernel, source, installer, apps):
             issue(vm, b'mv.mx', b'missing program: /bin/mv.mx.arm')
             for name in REQUIRED_COMMANDS:
                 command_name = name.encode('ascii')
-                issue(vm, command_name+b' -h', b'missing program: /bin/'+command_name+b'.arm')
+                line = b'cd /' if name == 'chdir' else command_name+b' -h'
+                issue(vm, line, b'missing program: /bin/'+command_name+b'.arm')
+            issue(vm, b'CD=/', b'missing program: /bin/chdir.arm')
+            issue(vm, b'V=test', b'missing program: /bin/set.arm')
+            issue(vm, b'cd', b'#current directory: /')
             assert issue(vm, b'whoami', b'su\n') == [b'su']
         check_shell_boot(kernel, source, installer, folder)
     assert sha256(kernel.read_bytes()).digest() == fingerprint

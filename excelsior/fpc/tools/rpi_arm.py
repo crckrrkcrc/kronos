@@ -15,7 +15,8 @@ from pathlib import Path
 # and the generated module numbering are part of the application ABI.
 MAGIC, ABI, CLI, AOT, SHELL = 0x314D5241, 6, 1, 2, 3
 SHELL_COMMANDS = ('version', 'delay', 'mem', 'his', 'ps', 'wait', 'stop', 'kill',
-                  'mount', 'unmount', 'load')
+                  'mount', 'unmount', 'load', 'set', 'unset', 'su', 'us', 'exit', 'chdir',
+                  'home', 'bye')
 HEADER = struct.Struct('<9I')
 META = struct.Struct('<7I')
 
@@ -253,7 +254,9 @@ def compile_unit(source, work, compiler, flags):
 
 
 def cli_name(source):
-    # Pascal units use identifiers. The shell selects the dotted MX names.
+    # Keep session units clear of Pascal keywords and RTL identifiers.
+    if source.stem.startswith('usr') and source.stem[3:] in SHELL_COMMANDS:
+        return source.stem[3:]
     return {'cpmx': 'cp.mx', 'mvmx': 'mv.mx', 'rmmx': 'rm.mx'}.get(source.stem, source.stem)
 
 
@@ -294,6 +297,8 @@ def build(output, compiler, rtl, cad):
         # Both entry names share the user implementation. The explicit
         # ls.mx command always uses the guest tree walker, even without flags.
         (work/'ls.mx.arm').write_bytes((work/'ls.arm').read_bytes())
+        # The monitor consumes bye's tail before passing control to the package.
+        (work/'bye.arm').write_bytes((work/'exit.arm').read_bytes())
         if cad:
             from rpi_arm_gui import COMMANDS, build_gui
             if len(set(COMMANDS)) != len(COMMANDS) or any((work/(name+'.arm')).exists() for name in COMMANDS):

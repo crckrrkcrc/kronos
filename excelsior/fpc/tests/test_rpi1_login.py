@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 from test_rpi1_arm import Volume, probe, SHELL
 from test_rpi1_bare import command, receive, serial
+from mkxd import D_FILE
 
 NAME = b'username: '
 PASSWORD = b'password: '
@@ -24,6 +25,10 @@ def accounts(disk):
              b'U 003 other 2 "" unknown\n')
     account = volume.store_file(table.replace(b'\n', b'\x1e'), 0, 0)
     volume._wr(volume._inode_off(account)+52, 0x770)
+    # Check privilege changes without printing the account table on the UART.
+    private = volume.store_file(b'root only\n', 0, 0)
+    volume._wr(volume._inode_off(private)+52, 0x770)
+    entries.append(('login-test', private, D_FILE))
     volume.write_dir(etc, [(name, account if name == 'PASS.WD' else i, kind)
                            for name, i, kind in entries], 0, 0)
     volume.save(disk)
@@ -33,7 +38,7 @@ def sessions(vm):
     def send(line, prompt):
         vm.stdin.write(line+b'\r')
         output = receive(vm, prompt)
-        assert b'aBc7' not in output and b'wrong' not in output, output
+        assert b'aBc7' not in output and b'wrong' not in output and b'testSU' not in output, output
         return output
 
     receive(vm, NAME, 90)
@@ -56,15 +61,23 @@ def sessions(vm):
     assert b'\ntwo\n' in send(b'whoami', second)
     assert b'unknown variable' in send(b'env SAVED', second)
     assert b'137' in send(b'cat /etc/PASS.WD', second)
+    send(b'su', PASSWORD)
+    assert b'illegal password' in send(b'wrong', second)
+    assert b'137' in send(b'cat /etc/login-test', second)
+    send(b'su', PASSWORD)
+    send(b'testSU', second)
+    assert b'\nroot only\n' in send(b'cat /etc/login-test', second)
+    send(b'us', second)
+    assert b'137' in send(b'cat /etc/login-test', second)
     assert b'unknown command: login' in send(b'login', second)
-    send(b'bye', NAME)
+    send(b'exit', NAME)
 
 
 def verify(kernel, source, installer, apps):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)/'apps'
         folder.mkdir()
-        for name in ('shell', 'whoami', 'env', 'cat'):
+        for name in ('shell', 'whoami', 'env', 'cat', 'set', 'bye', 'su', 'us', 'exit'):
             shutil.copyfile(apps/(name+'.arm'), folder/(name+'.arm'))
         login = folder/'login.arm'
         for variant, error in (

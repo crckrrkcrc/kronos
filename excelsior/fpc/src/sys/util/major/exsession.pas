@@ -9,7 +9,7 @@ procedure Login(T: TExTask);
 procedure RegisterLoginPrograms(L: TExLoader);
 
 implementation
-uses {$ifdef EX_RPI_BARE}ExCode, ExArmShell,{$endif}
+uses {$ifdef EX_RPI_BARE}ExCode, ExArmShell, ExArmShellTools, ExTskEnv,{$endif}
      SysUtils, ExTerminal, ExKernel, ExKronos, ExCommand, ExPrograms, ExUsers, ExFiles,
      ExStdIO, ExMxRuntime, ExShellLib, ExDefErrors, ExXD;
 
@@ -34,6 +34,7 @@ type
     Editor: TEditor;
     Interactive,Failed: Boolean;
     {$ifdef EX_RPI_BARE}
+    HomeRequested: Boolean;
     LoginUser: TLoginInfo;
     LoginState,Attempts: Integer;
     {$endif}
@@ -50,6 +51,7 @@ type
     procedure EditLine(const Text: RawByteString; var Cmd: RawByteString;
                        Row,Col,Width: Integer; var State: TEditor; Sep: AnsiChar);
     {$ifdef EX_RPI_BARE}
+    function HomeService(Op,Value: LongInt; const Text: RawByteString): LongInt;
     function LoginService(Op,Value: LongInt; const Text: RawByteString): LongInt;
     function MonitorService(Op,Value: LongInt; const Text: RawByteString): LongInt;
     {$else}
@@ -204,12 +206,52 @@ begin
   Value := S;
 end;
 
+{$ifdef EX_RPI_BARE}
+function TSession.HomeService(Op,Value: LongInt; const Text: RawByteString): LongInt;
+begin
+  Result := 0;
+  case Op of
+    shHomeText: PrintText('%s',[Text]);
+    shUseHome: HomeRequested := True;
+  else raise ECommandError.Create('user fault: unknown home service') end;
+end;
+{$endif}
+
 procedure TSession.DispatchLine(Line: RawByteString);
 var Echo: string;
+    {$ifdef EX_RPI_BARE}
+    I,J: TExInteger;
+    Args: TStringArray;
+    {$endif}
 begin
   if Pos(#0,Line) <> 0 then raise ECommandError.Create('invalid command');
   Task.Env.Get('ECHO',Echo);
+  {$ifdef EX_RPI_BARE}
+  { Like session.m, recognise these two words before expansion and use
+    only the first space-delimited parameter, even in a command file. }
+  I := 0;
+  local_skip(Line,I);
+  if CharAt(Line,I)=#0 then Exit;
+  J := I;
+  local_skipn(Line,J);
+  if local_comp('bye',Line,I,J-1) then
+    TCodeGraph.RunShellArm(Task,'bye',nil,nil,'',@SessionService)
+  else if local_comp('home',Line,I,J-1) then begin
+    I := J;
+    local_skip(Line,I);
+    J := I;
+    local_skipn(Line,J);
+    if J>I then Args := TStringArray.Create(Copy(Line,I+1,J-I));
+    HomeRequested := False;
+    TCodeGraph.RunShellArm(Task,'home',Args,nil,'',@HomeService);
+    { Release the image before profile.@ can submit another home command.
+      Use only the original argument, never a path supplied by the package. }
+    if HomeRequested then local_home(Args[0])
+  end
+  else SystemCommand(Line,Echo);
+  {$else}
   local_execute(Line,Echo);
+  {$endif}
 end;
 
 procedure TSession.EditLine(const Text: RawByteString; var Cmd: RawByteString;
@@ -404,6 +446,9 @@ begin
         else local_usage;
         Exit;
       end;
+      {$ifdef EX_RPI_BARE}
+      TCodeGraph.RunShellArm(Task,'shell',nil,nil,'',@MonitorService);
+      {$else}
       if Original and Interactive then
       begin
         Screen.m_lines := 24;
@@ -418,12 +463,8 @@ begin
           end;
         until False;
       end
-      else
-        {$ifdef EX_RPI_BARE}
-        TCodeGraph.RunShellArm(Task,'shell',nil,nil,'',@MonitorService);
-        {$else}
-        HostMonitor;
-        {$endif}
+      else HostMonitor;
+      {$endif}
     except
       on EMxStop do ;
     end;

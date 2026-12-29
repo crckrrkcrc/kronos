@@ -171,6 +171,14 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             wait_for(lambda frame: shell(frame, 4), 'symbol path')
             type_line('sk.pas far > /sdtest')
             wait_for(lambda frame: shell(frame, 5), 'symbol listing across a page boundary', 45)
+            type_line('examples')
+            wait_for(lambda frame: shell(frame, 7), 'install examples', 60)
+            type_line('echo edited > /graph/sr71.objg1')
+            wait_for(lambda frame: shell(frame, 8), 'edit example', 30)
+            type_line('rm /graph/paper.raw')
+            wait_for(lambda frame: shell(frame, 9), 'remove example', 30)
+            type_line('examples > /examplelog')
+            wait_for(lambda frame: shell(frame, 10), 'restore missing example', 60)
         elif mode == 'create':
             type_line('echo original > /sdtest')
             wait_for(lambda frame: shell(frame, 2), 'XD1 file creation', 45)
@@ -363,8 +371,13 @@ def check_write(command, card, bare=False):
             outside = hashlib.sha256(image.read(first))
             volume = mkxd.Volume(image.read(end - first))
             outside.update(image.read())
-        files = {name: inode for name, inode, _ in volume.read_dir(volume.inode(0))}
-        data = volume.read_file(volume.inode(files[name])) if name in files else None
+        number = 0
+        for part in name.split('/'):
+            files = {key: inode for key, inode, _ in volume.read_dir(volume.inode(number))}
+            if part not in files:
+                return outside.digest(), None
+            number = files[part]
+        data = volume.read_file(volume.inode(number))
         return outside.digest(), data
 
     baseline, existing = inspect()
@@ -381,6 +394,8 @@ def check_write(command, card, bare=False):
         # The launcher gives this test a disposable copy of the SD card.
         if inspect('strip.mdl')[1] is not None:
             raise AssertionError('/strip.mdl already exists on the template')
+        if inspect('examplelog')[1] is not None:
+            raise AssertionError('/examplelog already exists on the template')
         # The module header starts four bytes beyond the first 64 KiB read.
         with card.open('r+b') as image:
             image.seek(first)
@@ -395,6 +410,11 @@ def check_write(command, card, bare=False):
             image.seek(first)
             image.write(volume.data)
         run(command, 'model', False)
+        assert inspect('examplelog')[1] == b'Examples ready. Use cd /graph\n'
+        assert inspect('graph/sr71.objg1')[1] == b'edited\n'
+        assert inspect('graph/paper.raw')[1] == bytes(3 * 360 * 60) + (
+            bytes([1]) * 60 + bytes(3 * 60) + bytes([16]) * 60 + bytes(3 * 60)) * 45
+        print('RPi 1 examples: missing resource restored and user changes preserved')
         listing = inspect('sdtest')[1]
         if not listing or b'DEFINITION MODULE Sample;' not in listing:
             raise AssertionError(f'Unexpected sk.pas listing: {listing!r}')

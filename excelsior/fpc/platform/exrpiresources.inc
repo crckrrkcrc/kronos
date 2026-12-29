@@ -1,7 +1,8 @@
-procedure InstallResources(Files: TExFiles; const Folder: string; Number: Integer);
+function InstallResourceRange(Files: TExFiles; const Folder: string; Number,First,Limit: Integer): Integer;
 var Code: Cardinal;
     Entries: TDirectory;
     Dir: TExHandle;
+    Count: Integer;
   procedure EnsureDirectory(const Name: string);
   begin
     Code:=Files.MakeDir(Name,False,$FA0);
@@ -45,6 +46,9 @@ var Code: Cardinal;
                        (ExtractFileExt(Name)='.bmf')) or (Name='PM.fnt') then Exit
     end;
     if (Folder='') and not Needed(Name) then Exit;
+    if First>0 then begin Dec(First); Exit end;
+    if Count=Limit then Exit;
+    Inc(Count);
     for I:=0 to High(Entries) do
       if (Entries[I].Kind=nkFile) and (Entries[I].Name=Name) and
          CanRead(Files.User,Entries[I].Protection) then Exit;
@@ -70,14 +74,24 @@ var Code: Cardinal;
   {$I rpiassets.inc}
 
 begin
-  EnsureDirectory('/graph');
-  if Folder<>'' then EnsureDirectory('/graph/'+Folder);
-  { Plain ped checks the whole disk. Resolve /graph once on an existing card.
-    Keep the usual path checks for missing names and conflicting directories. }
+  if First=0 then begin
+    EnsureDirectory('/graph');
+    if Folder<>'' then EnsureDirectory('/graph/'+Folder)
+  end;
+  { Read the directory once per batch. Missing names and directories
+    conflicting with a file still go through the ordinary path checks. }
   if (Folder='') and (Number=0) and (Files.OpenDir('/graph',Dir)=K_ok) then
     try
       Code:=Files.ReadDir(Dir,Entries);
       if Code<>K_ok then raise ECommandError.CreateFmt('/graph: %d',[Code]);
     finally Files.Close(Dir) end;
-  Seed
+  Count:=0;
+  Seed;
+  if First>0 then Exit(-1);
+  Result:=Count
+end;
+
+procedure InstallResources(Files: TExFiles; const Folder: string; Number: Integer);
+begin
+  InstallResourceRange(Files,Folder,Number,0,High(Integer))
 end;
