@@ -178,7 +178,9 @@ def check_writes(kernel, card, size):
         receive(vm, ROOT_PROMPT, 60)
         # The SD card is a private writable copy. Exercise the user
         # filesystem clients with both explicit paths and redirected input.
-        for line, expected in ((b'mkdir /armcli', []), (b'echo sample > /armcli/in', []),
+        for line, expected in ((b'mkdir /armcli', []),
+                               (b'cd /armcli ; pwd > /armcli.cwd ; cd >> /armcli.cwd ; cd /', []),
+                               (b'echo sample > /armcli/in', []),
                                (b'cp /armcli/in /armcli/tmp', []),
                                (b'cp.mx -qvd /armcli/in /armcli/new/', [b'/armcli/new/in']),
                                (b'cat /armcli/new/in', [b'sample']),
@@ -283,6 +285,7 @@ def check_writes(kernel, card, size):
         volume = Volume(image.read(size))
     # Compare persisted bytes. Terminal output normalizes line endings.
     files = {name: i for name, i, _ in volume.read_dir(volume.inode(0))}
+    assert volume.read_file(volume.inode(files['armcli.cwd'])) == b'/armcli\n#current directory: /armcli\n'
     # tmspo stores the clock in one little-endian Kronos word.
     clock = files['armcli.clock']
     assert any(i == clock and mode & D_HIDDEN for _, i, mode in volume.read_dir(volume.inode(0)))
