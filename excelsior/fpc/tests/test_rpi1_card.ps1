@@ -123,7 +123,7 @@ try {
     $raw = [IO.File]::ReadAllBytes($sourceDisk)
     Set-CardBytes $card 474 ([BitConverter]::GetBytes([uint32]($raw.Length / 512)))
     Set-CardBytes $card $xd $raw
-    Set-CardBytes $card ($xd + 48MB - 1) 0x55
+    Set-CardBytes $card ($xd + 63MB - 1) 0x55
     $occupiedHash = (Get-FileHash $card).Hash
     try {
         & $prepare $template $folder -GrowXD -InstallApps $apply | Out-Null
@@ -132,14 +132,13 @@ try {
         if ($_.Exception.Message -notmatch 'Cannot grow XD1') { throw }
     }
     if ((Get-FileHash $card).Hash -ne $occupiedHash) { throw 'Changed occupied card' }
-    Set-CardBytes $card ($xd + 48MB - 1) 0
-    Set-CardBytes $card ($xd + 48MB) 0x56
+    Set-CardBytes $card ($xd + 63MB - 1) 0
     $oldHash = (Get-FileHash $card).Hash
     $install = {
         param($Source, $Target)
-        if ([IO.FileInfo]::new($Source).Length -ne 48MB) { throw 'Incorrect grown XD1 size' }
+        if ([IO.FileInfo]::new($Source).Length -ne 63MB) { throw 'Incorrect grown XD1 size' }
         [IO.File]::Copy($Source, $Target)
-        Set-CardBytes $Target (48MB - 1) 0x33
+        Set-CardBytes $Target (63MB - 1) 0x33
     }
     & $prepare $template $folder -GrowXD -InstallApps $install | Out-Null
     $saved = @(Get-ChildItem -LiteralPath $folder -Filter 'sd-partitions.img.*.bak')
@@ -150,13 +149,13 @@ try {
     try {
         $reader = [IO.BinaryReader]::new($stream)
         $stream.Position = 474
-        if ($reader.ReadUInt32() -ne 48MB / 512) { throw 'Incorrect MBR after growth' }
+        if ($reader.ReadUInt32() -ne 63MB / 512) { throw 'Incorrect MBR after growth' }
         $stream.Position = $xd + 4096 + 20
-        if ($reader.ReadUInt32() -ne 48MB / 4096) { throw 'Incorrect XD1 block count' }
+        if ($reader.ReadUInt32() -ne 63MB / 4096) { throw 'Incorrect XD1 block count' }
     } finally { $stream.Dispose() }
     Check-Byte $card ($start + 8192) 0x99
-    Check-Byte $card ($xd + 48MB - 1) 0x33
-    Check-Byte $card ($xd + 48MB) 0x56
+    Check-Byte $card ($xd + 63MB - 1) 0x33
+    if ([IO.FileInfo]::new($card).Length -ne 128MB) { throw 'Incorrect SD size after growth' }
     Write-Output 'RPi 1 SD: fresh copy, locked card, invalid MBR/BPB, FAT16 migration, reuse and XD1 growth OK'
 } finally {
     [IO.Directory]::Delete($folder, $true)

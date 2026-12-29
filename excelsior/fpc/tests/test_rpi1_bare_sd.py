@@ -88,17 +88,19 @@ bx lr
 filename:
 .asciz "/armcli.word"
 .align 2""")
-        program = (folder/'pasteof.arm').read_bytes()
+        program = (folder/'pasteof.cod').read_bytes()
     with card.open('r+b') as image:
         image.seek(XD_LBA * SECTOR)
         volume = Volume(image.read(size))
         entries = list(volume.read_dir(volume.inode(0)))
         bindir = next(i for name, i, _ in entries if name == 'bin')
-        apps = list(volume.read_dir(volume.inode(bindir)))
+        armdir = next(i for name, i, _ in volume.read_dir(volume.inode(bindir)) if name == 'arm')
+        apps = list(volume.read_dir(volume.inode(armdir)))
         number = volume.store_file(program, 0, 0)
         volume._wr(volume._inode_off(number)+52, 0x222)
-        apps.append(('pasteof.arm', number, D_FILE))
-        volume.write_dir(bindir, apps, 0, 0)
+        apps.append(('pasteof.cod', number, D_FILE))
+        volume.write_dir(armdir, apps, 0, 0)
+        volume._wr(volume._inode_off(armdir)+52, 0x222)
         for name, data in [('armcli.pkr', bytes(4080)+label+payload),
                            ('armcli.cut', bytes(4080)+label+payload[:-1])]:
             entries.append((name, volume.store_file(data, 0, 0), D_FILE))

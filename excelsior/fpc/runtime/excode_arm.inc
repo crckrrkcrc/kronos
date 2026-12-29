@@ -1,5 +1,5 @@
 { Commands moved out of the registry must fail visibly on a stale boot disk.
-  An explicit .cod path or an alias still selects the original module loader. }
+  Aliases and original .cod programs outside /bin/arm keep their own loader. }
 function RequiredArmCommand(const Name: string): Boolean;
 begin
   Result := (Name='pwd') or (Name='whoami') or (Name='env') or
@@ -44,8 +44,15 @@ begin
   if (Name='') or (Length(Name)>255) then Exit;
   for I := 1 to Length(Name) do
     if not (Name[I] in ['a'..'z','A'..'Z','0'..'9','_','-','.']) then Exit;
+  { The shared library is loaded only during GUI startup. Leave an
+    unqualified name available to the original module search. }
+  if Name='exuserlib' then
+  begin
+    if Required then raise ECommandError.Create('not a command: /bin/arm/exuserlib.cod');
+    Exit;
+  end;
   if ArmImage<>nil then raise ECommandError.Create('duplicate ARM root');
-  Status := TFileLookup.open_program(Files,['/bin'],Name+'.arm',Path,H);
+  Status := TFileLookup.open_program(Files,['/bin/arm'],Name+'.cod',Path,H);
   if Status=K_no_entry then
   begin
     if Required then raise ECommandError.Create('missing program: '+Path);
@@ -60,7 +67,7 @@ begin
        (Node.Protection and $0333<>$0222) then Check(K_sec_vio,Path);
     Check(Files.Size(H,N),Path);
     if (N<SizeOf(TArmHeader)) or (N>MaxGraphBytes-FBytes) then
-      raise ECommandError.Create('invalid .arm size: '+Path);
+      raise ECommandError.Create('invalid .cod size: '+Path);
     SetLength(Image,N);
     Check(Files.Read(H,0,Image,0,N),Path);
     if N<>Length(Image) then raise ECommandError.Create('short read: '+Path);
@@ -69,9 +76,9 @@ begin
   end;
   { AOT images are launched only by their registered slot. A command with
     the same stem may still name an independent .cod program. }
-  System.Move(Image[0],Header,SizeOf(Header));
-  if not Required and (Kind=ArmCLI) and (Header.Magic=ArmMagic) and
-     (Header.ABI=ArmABI) and (Header.Kind=ArmAOT) then Exit;
+  System.Move(Image[N-SizeOf(Header)],Header,SizeOf(Header));
+  if not Required and (Kind=ArmCLI) and (WordAt(Image,0)=ArmVersion) and
+     (Header.Magic=ArmMagic) and (Header.ABI=ArmABI) and (Header.Kind=ArmAOT) then Exit;
   try
     ArmImage := osLoader.TLoader.load_arm(Image,Kind);
   except

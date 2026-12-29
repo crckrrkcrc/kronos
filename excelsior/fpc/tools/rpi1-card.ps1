@@ -100,14 +100,14 @@ function Update-Programs {
         }
         [IO.File]::WriteAllBytes($before, $disk)
         $inputDisk = $before
-        if ($GrowXD -and $size -lt 48MB) {
+        if ($GrowXD -and $size -lt 63MB) {
             # XD1 is the last partition. Refuse to overwrite any other data.
-            Confirm-FreeSpace $original (48MB - $size)
+            Confirm-FreeSpace $original (63MB - $size)
             & python (Join-Path $PSScriptRoot 'rpi_grow.py') $before $grown
-            if ($LASTEXITCODE -ne 0 -or [IO.FileInfo]::new($grown).Length -ne 48MB) {
-                throw 'Failed to grow XD1 to 48 MiB.'
+            if ($LASTEXITCODE -ne 0 -or [IO.FileInfo]::new($grown).Length -ne 63MB) {
+                throw 'Failed to grow XD1 to 63 MiB.'
             }
-            $size = 48MB
+            $size = 63MB
             $inputDisk = $grown
         }
         & $InstallApps $inputDisk $after | Out-Host

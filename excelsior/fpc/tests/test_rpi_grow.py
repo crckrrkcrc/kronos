@@ -47,6 +47,19 @@ def check():
         else:
             raise AssertionError('Overwrote previous image')
 
+        # Cards produced before the .cod migration used a 48 MiB partition.
+        previous = Path(work)/'previous.dsk'
+        earlier = mkxd.Volume.load(target)
+        inode_map = earlier.data[earlier.iset_off:earlier.iset_off + 4*earlier.iset_words]
+        del earlier.data[48*1024*1024:]
+        earlier._wr(mkxd.BLOCK+20, len(earlier.data)//mkxd.BLOCK)
+        earlier._parse_super()
+        earlier.data[earlier.iset_off:earlier.iset_off + len(inode_map)] = inode_map
+        earlier.save(previous)
+        upgraded = Path(work)/'upgraded.dsk'
+        grow(previous, upgraded)
+        assert upgraded.read_bytes() == new.data
+
         invalid = Path(work)/'invalid.dsk'
         source.write_bytes(data[:-mkxd.BLOCK])
         rejected(source, invalid)
@@ -61,6 +74,22 @@ def check():
         rejected(source, invalid)
 
 
+def check_installed(directory):
+    volume = mkxd.Volume.load(directory/'xd1-arm.dsk')
+
+    def child(parent, name):
+        return next(i for n,i,_ in volume.read_dir(volume.inode(parent)) if n == name)
+
+    arm = child(child(0, 'bin'), 'arm')
+    image = volume.inode(child(arm, 'exuserlib.cod'))
+    # The Pascal installer uses multiple index pages for this file. Reading
+    # only ref[0] used to return the wrong bytes after the first 4 MiB.
+    assert image.eof > mkxd.WORDS * mkxd.BLOCK
+    assert volume.read_file(image) == (directory/'bin-arm/exuserlib.cod').read_bytes()
+
+
 if __name__ == '__main__':
     check()
-    print('XD1: 48 MiB, bitmaps, preserved contents, damaged superblock and geometry OK')
+    if len(sys.argv) > 1:
+        check_installed(Path(sys.argv[1]))
+    print('XD1: 63 MiB, bitmaps, preserved contents, damaged superblock and geometry OK')

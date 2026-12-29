@@ -267,8 +267,11 @@ begin
   if choice.native then Exit(False);
   if choice.name='' then raise ECommandError.Create('empty module name');
   {$ifdef EX_RPI_BARE}
-  if not CodeOnly and not Aliased and (Command=choice.name) and
-     OpenArm(Command,ArmCLI,RequiredArmCommand(Command)) then
+  { An explicit /bin/arm path opts into the same restricted directory lookup.
+    A bare name with a .cod suffix continues to select the original code. }
+  if not CodeOnly and not Aliased and
+     ((Command=choice.name) or (Command='/bin/arm/'+choice.name+'.cod')) and
+     OpenArm(choice.name,ArmCLI,(Command<>choice.name) or RequiredArmCommand(choice.name)) then
   begin
     Files := nil;
     Parent := nil;

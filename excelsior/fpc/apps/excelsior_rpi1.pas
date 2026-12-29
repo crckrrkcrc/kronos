@@ -11,6 +11,9 @@ uses {$ifdef EX_RPI_BARE}BootRPi, ExRpiBoot, ExBareTLS, ExRpiDrivers,{$endif}
      {$ifndef EX_RPI_BARE}
      {$ifdef EX_QEMU}ExQemuSD,{$endif} RaspberryPi, Ultibo, GlobalConst, Platform, Threads,
      {$endif}
+     {$if defined(EX_RPI_BARE) and defined(EX_RPI_CAD)}
+     ExUserArm, ExFiles, ExFileTypes, ExCodeFormat, ExArmFormat, ExStdIO, ExDefErrors,
+     {$endif}
      SysUtils, Classes,
      {$ifdef EX_RPI_TEST_CONTEXT}TestRpiContext,{$endif}
      osKernel, osLoader, osBoot, osFileSystem, osBlockDevice, {$ifdef EX_BOOT_RAM}ExRpiRam,{$else}ExRpiSD,{$endif}
@@ -49,12 +52,52 @@ begin
 end;
 {$endif}
 
+{$if defined(EX_RPI_BARE) and defined(EX_RPI_CAD)}
+procedure ReadLibrary(const Volume: IExVolume);
+const Path = '/bin/arm/exuserlib.cod';
+var Files: TExFiles;
+    H: TExHandle;
+    Node: TFileNode;
+    N: Integer;
+    Data: TBytes;
+begin
+  Files := TExFiles.Create(Volume);
+  try
+    Check(Files.Open(Path,H),Path);
+    try
+      Check(Files.Describe(H,Node),Path);
+      if (Node.Kind<>nkFile) or (Node.Protection shr 16<>0) or
+         (Node.Protection and $0333<>$0222) then Check(K_sec_vio,Path);
+      Check(Files.Size(H,N),Path);
+      if (N<64) or (N>MaxGraphBytes) then raise EArmFormat.Create('invalid size: '+Path);
+      SetLength(Data,N);
+      Check(Files.Read(H,0,Data,0,N),Path);
+      if N<>Length(Data) then raise EArmFormat.Create('short read: '+Path);
+    finally
+      Files.Close(H);
+    end;
+  finally
+    Files.Free;
+  end;
+  LoadArmLibrary(Data);
+end;
+{$endif}
+
 procedure startShell(const volume: IExVolume; user: Word; kernel: TKernel; loader: TLoader);
 begin
+  {$if defined(EX_RPI_BARE) and defined(EX_RPI_CAD)}
+  ReadLibrary(volume);
+  try
+  {$endif}
   {$if defined(EX_RPI_BARE) and defined(EX_RPI_LOGIN)}
   RunMounted(volume,'login',@Login,nil,@RegisterLoginPrograms,user,'',kernel,loader);
   {$else}
   RunMounted(volume,'shell',@Shell,nil,@RegisterPrograms,user,'',kernel,loader);
+  {$endif}
+  {$if defined(EX_RPI_BARE) and defined(EX_RPI_CAD)}
+  finally
+    UnloadArmLibrary;
+  end;
   {$endif}
 end;
 
