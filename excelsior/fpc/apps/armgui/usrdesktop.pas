@@ -1,8 +1,6 @@
-unit UsrDesktop;
+program UsrDesktop;
 {$mode objfpc}{$H+}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmGui;
+uses ExProgram, ExArmApi, ExArmGui;
 
 const
   Window: TGuiWindow = (
@@ -23,7 +21,7 @@ begin
   for I:=0 to 5 do Api.Gui(guiEllipse,26+I*10,51-I*7,nil);
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var State: Integer;
 begin
   Api.Gui(guiWindow,0,0,@Window);
@@ -38,4 +36,7 @@ begin
     end
   until False
 end;
+
+begin
+  Run(CurrentApi^)
 end.

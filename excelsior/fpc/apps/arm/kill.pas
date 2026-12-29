@@ -1,13 +1,14 @@
-unit kill;
+program kill;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
 const
   Action = shKill;
   Usage = 'usage: kill TASK ...';
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
   {$I jobs.inc}
+
+begin
+  Run(CurrentApi^)
 end.

@@ -1,10 +1,8 @@
-unit mkdir;
+program mkdir;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var I: LongInt;
 begin
   if Api.WordCount=0 then
@@ -16,4 +14,7 @@ begin
     Api.Yield(Api.Context);
   end;
 end;
+
+begin
+  Run(CurrentApi^)
 end.

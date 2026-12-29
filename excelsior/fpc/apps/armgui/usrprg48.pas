@@ -1,10 +1,8 @@
-unit UsrPrg48;
+program UsrPrg48;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Samples=8;
       ImageSize=2048;
       RecordBytes=32;
@@ -151,4 +149,7 @@ begin
   if Reading then WriteBlock(@Rom,SizeOf(Rom),Output) else WriteAbs;
   CheckIO(Stream(lgPublish,0,@Output),Output)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

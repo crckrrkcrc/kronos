@@ -1,13 +1,11 @@
-unit UsrExCal;
+program UsrExCal;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmArchive, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmArchive, ExArmCopy;
 
 { ExExCal grammar. The current character is already consumed, except at EOF.
   Values are 32-bit words. A format directive changes how subsequent numbers
   and operators interpret them. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var
   Buf: TArmNumber;
   Input: TCopyRequest;
@@ -152,4 +150,7 @@ begin
   Buf.A:=Value; Buf.B:=N;
   if Api.FileOp(Api.Context,arFormat,Ord(Fmt),@Buf)=0 then Invalid
 end;
+
+begin
+  Run(CurrentApi^)
 end.

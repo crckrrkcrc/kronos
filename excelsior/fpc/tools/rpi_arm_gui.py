@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from rpi_arm import CLI, compiler_flags, pack
+from rpi_arm import CLI, compile_program, pack
 
 
 GUI = ('desktop', 'ped', 'xonix')
@@ -56,24 +56,25 @@ def resources(work):
 
 def build_gui(work, compiler, rtl):
     resources(work)
-    flags = compiler_flags(rtl, work) + ['-dEX_BARE_GUI', '-Fusrc/users/leo/game', '-Fuapps/armgui', f'-Fi{work}']
+    flags = ['-dEX_BARE_GUI', '-Fusrc/users/leo/game', '-Fuapps/armgui', f'-Fi{work}']
     for command, name in OPTIONAL.items():
         if name in CLI_ALIASES:
             (work / (command+'.cod')).write_bytes((work / (name+'.cod')).read_bytes())
     for name in (*GUI, *sorted(set(OPTIONAL.values()) - CLI_ALIASES)):
         source = Path('apps/armgui') / ('usr'+name.removesuffix('_leo')+'.pas')
         defines = ['-dLEO_PLOT'] if name == 'plotter_leo' else []
-        subprocess.run([compiler, *flags, *defines, source], check=True)
+        # Both plotters share a source file but use different defines.
+        objects = compile_program(source, work, compiler, rtl, extra_flags=flags+defines)
+        private = objects[0].parent
         elf = work / (name+'.elf')
-        objects = [work / (source.stem+'.o')]
         if name in FILE_UNITS:
-            objects.append(work / 'usrfileio.o')
+            objects.append(private / 'usrfileio.o')
         if name in ('cremdl', 'genlib'):
-            objects.append(work / 'usrfootprint.o')
+            objects.append(private / 'usrfootprint.o')
         if name in GUI:
-            objects.append(work / 'exarmgui.o')
+            objects.append(private / 'exarmgui.o')
         if name == 'xonix':
-            objects += [work / 'xonix.o', work / 'exusermath.o']
+            objects += [private / 'xonix.o', private / 'exusermath.o']
         subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
                         '-T', 'platform/bare/app.ld', '-e', 'ArmMain', '-o', elf, *objects],
                        check=True)

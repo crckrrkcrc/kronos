@@ -1,11 +1,9 @@
-unit UsrHeapTst;
+program UsrHeapTst;
 {$mode objfpc}{$H+}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
 { The original entry has test_heap commented out. It exercises tskArgs. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Number,I,Count: LongInt;
     Value: PAnsiChar;
 begin
@@ -27,4 +25,7 @@ begin
     Api.Write(Api.Context,#10,1)
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

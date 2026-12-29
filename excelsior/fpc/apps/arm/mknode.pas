@@ -1,10 +1,8 @@
-unit MkNode;
+program MkNode;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmAdmin;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmAdmin;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const InvalidMode = 1;
 var Mode,Index,Size,Code: Integer;
     Spec: PAnsiChar;
@@ -39,4 +37,7 @@ begin
     Report(Code,True)
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

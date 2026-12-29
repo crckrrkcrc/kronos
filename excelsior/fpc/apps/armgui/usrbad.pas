@@ -1,12 +1,10 @@
-unit UsrBad;
+program UsrBad;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmModel;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmModel;
 
 { Repair in the order used by bad.m. A later owner in the All list
   wins a duplicated reverse link. A second walk drops the stale links. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var RootIndex,FreeSignal: Integer;
     Item: TModelNode;
   {$I usrmodel.inc}
@@ -92,4 +90,7 @@ begin
     if Item.Tag=mtPin then RepairPin(Item);
   Api.FileOp(Api.Context,moSave,Board,nil)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

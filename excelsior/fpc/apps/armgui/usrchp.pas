@@ -1,10 +1,8 @@
-unit UsrChp;
+program UsrChp;
 {$mode objfpc}{$H+}{$B-}{$J-}{$codepage utf8}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmModel;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmModel;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Chip: TModelNode;
     Action: Integer;
   {$define ModelEditor}
@@ -130,4 +128,7 @@ begin
     until False;
   Api.FileOp(Api.Context,moSave,Board,nil)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

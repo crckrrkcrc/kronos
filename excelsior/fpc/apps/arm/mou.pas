@@ -1,10 +1,8 @@
-unit Mou;
+program Mou;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmAdmin;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmAdmin;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Busy = $82;
 var Dir,Dev,FS: PAnsiChar;
     Size,Code,How: Integer;
@@ -75,4 +73,7 @@ begin
   Code := Mount;
   if Code<>0 then DeviceError('Can''t mount ',False)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

@@ -1,10 +1,8 @@
-unit Find;
+program Find;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmMove;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmMove;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var
   R: TCopyRequest;
   AfterTime,BeforeTime,CAfter,CBefore,Index,Count: Integer;
@@ -199,4 +197,7 @@ begin
   end;
   for Index:=0 to Api.WordCount-1 do Walk(Api.Words[Index])
 end;
+
+begin
+  Run(CurrentApi^)
 end.

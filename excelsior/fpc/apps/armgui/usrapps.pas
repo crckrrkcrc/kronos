@@ -1,8 +1,6 @@
-unit UsrApps;
+program UsrApps;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
 {$I usrapps.inc}
 
@@ -24,7 +22,7 @@ begin
   Result:=False
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var I: Integer;
     Filter: PAnsiChar;
 begin
@@ -40,4 +38,7 @@ begin
       Api.Write(Api.Context,#10,1)
     end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

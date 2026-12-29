@@ -1,10 +1,8 @@
-unit UsrStat;
+program UsrStat;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi, ExArmFile, UsrFileIO;
+uses ExProgram, ExArmApi, ExArmFile, UsrFileIO;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Usage: TArmVolume;
     Req: TArmFileRequest;
 
@@ -30,4 +28,7 @@ begin
   Show('Max # of blocks: ',Usage.Blocks,Usage.FreeBlocks);
   Show('Max # of files:  ',Usage.Files,Usage.FreeFiles)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

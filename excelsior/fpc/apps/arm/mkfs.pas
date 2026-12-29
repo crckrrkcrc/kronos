@@ -1,10 +1,8 @@
-unit Mkfs;
+program Mkfs;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmAdmin;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmAdmin;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const ReadOnlyCode = LongInt($80000401);
 var Device: PAnsiChar;
     LabelText: array[0..7] of AnsiChar;
@@ -74,4 +72,7 @@ begin
   Code := Service(amFormat,Kind);
   if Code<>0 then Failed('mkfs at ')
 end;
+
+begin
+  Run(CurrentApi^)
 end.

@@ -1,8 +1,6 @@
-unit CpMx;
+program CpMx;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmCopy;
 
 type
   TPath = array[0..8191] of AnsiChar;
@@ -13,7 +11,7 @@ begin
   while P[Result]<>#0 do Inc(Result)
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var R: TCopyRequest;
     Model,Source,Target,Detail: TPath;
     Base,Owner,AfterTime,BeforeTime,CAfter,CBefore,Failures: Integer;
@@ -270,4 +268,7 @@ begin
     Text(#10)
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

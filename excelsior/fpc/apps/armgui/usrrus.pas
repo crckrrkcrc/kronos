@@ -1,10 +1,8 @@
-unit UsrRus;
+program UsrRus;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Name: PAnsiChar;
     InBuf: array[0..copyReadChunk-1] of Byte;
     OutBuf: array[0..4095] of Byte;
@@ -49,4 +47,7 @@ begin
   WriteBlock(@OutBuf,Used,Name);
   CheckIO(Stream(lgPublish,0,Name),Name)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

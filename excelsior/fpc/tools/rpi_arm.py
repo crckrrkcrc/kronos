@@ -357,7 +357,7 @@ def compile_unit(source, work, compiler, flags):
 def cli_name(source):
     if source.parent.name == 'programs':
         return source.stem
-    # Keep session units clear of Pascal keywords and RTL identifiers.
+    # Keep session sources clear of Pascal keywords and RTL identifiers.
     if source.stem.startswith('usr') and source.stem[3:] in SHELL_COMMANDS:
         return source.stem[3:]
     return {'cpmx': 'cp.mx', 'mvmx': 'mv.mx', 'rmmx': 'rm.mx'}.get(source.stem, source.stem)
@@ -371,14 +371,42 @@ def cli_sources(folder):
     return sources
 
 
-def compile_program(source, work, compiler, rtl):
+def is_program(source):
+    """Keep support for older command units with an exported ArmMain."""
+    data = source.read_bytes().removeprefix(b'\xef\xbb\xbf')
+    pos = 0
+    comments = []
+    for token in re.finditer(rb'//|\(\*|\*\)|[{}]|[^\s/()*{}]+|\S', data):
+        if token.start() < pos:
+            continue
+        if comments:
+            if token[0] == comments[-1]:
+                comments.pop()
+        elif token[0] == b'//':
+            pos = data.find(b'\n', token.end()) + 1
+            if not pos:
+                return False
+        elif token[0] not in (b'{', b'(*'):
+            return re.match(rb'program\b', data[token.start():], re.I) is not None
+        if token[0] in (b'{', b'(*'):
+            comments.append(b'}' if token[0] == b'{' else b'*)')
+    return False
+
+
+def compile_program(source, work, compiler, rtl, shell=False, *, extra_flags=()):
     # Keep the application SysUtils ahead of the embedded RTL and outside
-    # the PPU paths used by session units, graphics and translated modules.
-    private = work/'programs'/source.stem
-    private.mkdir(parents=True)
+    # the PPU paths used by other programs and translated modules.
+    private = Path(tempfile.mkdtemp(dir=work, prefix='program-'))
     profile = Path('platform/bare/userrtl')
-    flags = [compiler, f'-Fu{private}', *compiler_flags(rtl, private)]
-    subprocess.run([*flags, f'-Fu{profile}', profile/'sysutils.pas'], check=True)
+    flags = [compiler, f'-Fu{private}', *compiler_flags(rtl, private), *extra_flags]
+    if shell:
+        flags.append('-dEX_ARM_SHELL')
+        startup = profile/'exprogram.pas'
+        objects = [private/'exarmshell.o']
+    else:
+        startup = profile/'sysutils.pas'
+        objects = [private/'sysutils.o', private/'exarmapi.o']
+    subprocess.run([*flags, f'-Fu{profile}', startup], check=True)
     subprocess.run([*flags, '-Cn', source], check=True)
     obj = private/(source.stem+'.o')
     # --gc-sections drops INITFINAL along with the stock startup. The
@@ -388,7 +416,7 @@ def compile_program(source, work, compiler, rtl):
     hooks = re.findall(r'^[0-9A-Fa-f]+\s+\S+\s+(\S+)', table, re.M)
     if hooks not in (['INIT$_$SYSTEM'], ['INIT$_$SYSTEM', 'FINALIZE$_$OBJPAS']):
         raise ValueError(f'Unsupported ARM program initialization in {source}: {hooks}')
-    return [obj, private/'sysutils.o', private/'exprogram.o', private/'exarmapi.o']
+    return [obj, private/'exprogram.o', *objects]
 
 
 def build(output, compiler, rtl, cad, generated_dir=None):
@@ -408,6 +436,9 @@ def build(output, compiler, rtl, cad, generated_dir=None):
         work = Path(temp)
         flags = compiler_flags(rtl, work)
         for source, name, entry, meta in programs:
+            kind = AOT if meta else CLI
+            if name in ('shell', 'login') or name in SHELL_COMMANDS:
+                kind = SHELL
             if meta:
                 objects = [compile_unit(source, work, compiler, flags)]
                 parent = dependency(source)
@@ -416,8 +447,8 @@ def build(output, compiler, rtl, cad, generated_dir=None):
                 # Dead-section elimination keeps the multiplication helpers
                 # from system.o. app.ld rejects dependencies on RTL state.
                 objects.extend([work / 'exuserdirect.o', work / 'exusermath.o', rtl / 'system.o'])
-            elif source.parent.name == 'programs':
-                objects = compile_program(source, work, compiler, rtl)
+            elif source.parent.name == 'programs' or is_program(source):
+                objects = compile_program(source, work, compiler, rtl, shell=kind == SHELL)
             else:
                 subprocess.run([compiler, *flags, source], check=True)
                 objects = [work / (source.stem+'.o')]
@@ -425,9 +456,6 @@ def build(output, compiler, rtl, cad, generated_dir=None):
             subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
                             '-T', 'platform/bare/app.ld', '-e', entry, '-o', elf,
                             *objects], check=True)
-            kind = AOT if meta else CLI
-            if name in ('shell', 'login') or name in SHELL_COMMANDS:
-                kind = SHELL
             if kind == AOT:
                 root = roots_by_name[name]
                 imports = [identities[target] for target in root.imports]

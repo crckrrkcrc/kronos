@@ -1,10 +1,8 @@
-unit mem;
+program mem;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 var Heap: TToolHeap;
   {$I shelltool.inc}
 
@@ -15,4 +13,7 @@ begin
   Text('  free '); Number(Heap.Free);
   Text('  busy '); Number(Heap.Busy); Text(#10)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

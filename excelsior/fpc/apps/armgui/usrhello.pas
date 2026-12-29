@@ -1,12 +1,13 @@
-unit UsrHello;
+program UsrHello;
 {$mode objfpc}{$H+}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 begin
   Api.Write(Api.Context,'Hello ',-1);
   Api.Write(Api.Context,'World'#10,-1)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

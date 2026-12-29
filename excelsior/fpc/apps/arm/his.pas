@@ -1,10 +1,8 @@
-unit his;
+program his;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 var Id: LongInt;
     Line: PAnsiChar;
   {$I shelltool.inc}
@@ -20,4 +18,7 @@ begin
   end;
   Text(Line); Text(#10)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

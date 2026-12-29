@@ -1,10 +1,8 @@
-unit UsrSet;
+program UsrSet;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 const
   Keys: array[0..21] of PAnsiChar = (
     'USER','HOME','NAME','SHELL','TASK','FATHER','BASE','SON','STK','CEMETRY','ALIAS',
@@ -68,4 +66,7 @@ begin
     end
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

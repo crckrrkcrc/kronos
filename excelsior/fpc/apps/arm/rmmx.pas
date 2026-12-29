@@ -1,10 +1,8 @@
-unit RmMx;
+program RmMx;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmCopy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const
   BadArgument = copyBadParam;
   EmptyDirectorySize = 64; { Two 32-byte XD entries, . and .. }
@@ -102,4 +100,7 @@ begin
   end;
   for I:=0 to Api.WordCount-1 do Walk(Api.Words[I])
 end;
+
+begin
+  Run(CurrentApi^)
 end.

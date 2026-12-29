@@ -1,14 +1,12 @@
-unit UsrVmStat;
+program UsrVmStat;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmFile, UsrFileIO;
+uses ExProgram, ExArmApi, ExArmFile, UsrFileIO;
 
 const
   {$I rpimcode.inc}
 
 { Both vmcpu versions count instructions in the same Code.d layout. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Node: TArmNode;
     Counts: array[Byte] of Cardinal;
     I,N: Integer;
@@ -63,4 +61,7 @@ begin
     Api.Write(Api.Context,#10,1)
   end
 end;
+
+begin
+  Run(CurrentApi^)
 end.

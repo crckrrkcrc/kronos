@@ -1,8 +1,6 @@
-unit Txc;
+program Txc;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmCopy;
 
 const
   { Non-identity portions of pc and kr in sys/util/major/txc.m.
@@ -23,7 +21,7 @@ const
     $F0,$F1,$F2,$F3,$F4,$F5,$F6,$F7,$F8,$F9,$FA,$FB,$FC,$FD,$FE,$FF);
   NL = $1E;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Archive = False;
 var Request: TCopyRequest;
     Input,Output: PAnsiChar;
@@ -119,4 +117,7 @@ begin
   if Written<>Capacity then Service(cmResize,Written);
   Service(cmCreate)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

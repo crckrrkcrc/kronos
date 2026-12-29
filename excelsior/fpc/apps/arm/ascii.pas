@@ -1,10 +1,8 @@
-unit Ascii;
+program Ascii;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmCopy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const Hex: array[0..15] of AnsiChar = '0123456789ABCDEF';
 var Line: array[0..63] of AnsiChar;
     Used,Key: Integer;
@@ -87,4 +85,7 @@ begin
     Show(Key)
   until Key=3
 end;
+
+begin
+  Run(CurrentApi^)
 end.

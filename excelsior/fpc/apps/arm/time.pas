@@ -1,10 +1,8 @@
-unit time;
+program time;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Start,Elapsed: Cardinal;
 begin
   if Api.Argc=0 then Exit;
@@ -20,4 +18,7 @@ begin
   Api.WriteNumber(Api.Context,Elapsed);
   Api.Write(Api.Context,' secs'#10,-1);
 end;
+
+begin
+  Run(CurrentApi^)
 end.

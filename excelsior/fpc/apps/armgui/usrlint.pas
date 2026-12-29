@@ -1,12 +1,10 @@
-unit UsrLint;
+program UsrLint;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmArchive, ExArmCopy, UsrFileIO;
+uses ExProgram, ExArmApi, ExArmArchive, ExArmCopy, UsrFileIO;
 
 { src/users/misc/pcc/m2/lint.m. Keep one track in each order. The first
   pass validates the complete directory and trailer before creating files. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const
   Step: array[0..3] of LongInt=(13,8,13,21);
   Header='###HDR###';
@@ -267,4 +265,7 @@ begin
   end;
   Print('BYE'#10)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

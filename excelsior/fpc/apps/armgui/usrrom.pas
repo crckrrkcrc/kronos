@@ -1,12 +1,10 @@
-unit UsrRom;
+program UsrRom;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi, UsrFileIO;
+uses ExProgram, ExArmApi, UsrFileIO;
 
 { i41/rom.m. Little-endian words are complemented and written backwards
   with all-ones fill between them. }
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const JFL=$19; LGW=$21; NOP=$CB; LIW=$12; ADD=$88; SGW=$31; JBL=$1D;
 var Data: array[0..2047] of Cardinal;
     Image: array[0..4095] of Cardinal;
@@ -48,4 +46,7 @@ begin
   WithSuffix(Api,Stem,'.rom',Path);
   CreateFile(Api,Path,@Image,SizeOf(Image))
 end;
+
+begin
+  Run(CurrentApi^)
 end.

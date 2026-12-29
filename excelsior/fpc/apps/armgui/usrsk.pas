@@ -1,8 +1,6 @@
-unit UsrSK;
+program UsrSK;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmFile, ExArmGrammar, ExArmCopy, ExArmClock, UsrFileIO;
+uses ExProgram, ExArmApi, ExArmFile, ExArmGrammar, ExArmCopy, ExArmClock, UsrFileIO;
 
 { src/users/misc/mc/kr/sk.m. Decode little-endian coSym.d records and
   krSym.d access descriptors in user mode. Only the current page is resident. }
@@ -17,7 +15,7 @@ const
 type
   TIdentifier = array[0..3*255] of AnsiChar;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Path: TFilePath;
     Request: TArmFileRequest;
     Page: array[0..MaxTransfer div 4-1] of Cardinal;
@@ -374,4 +372,7 @@ begin
   Dump;
   Api.FileOp(Api.Context,agClose,0,nil)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

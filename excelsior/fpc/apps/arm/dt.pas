@@ -1,10 +1,8 @@
-unit Dt;
+program Dt;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmClock, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmClock, ExArmCopy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const
   SyntaxText = 'syntax of string TIME:'#10+
     '   TIME ::=   [DD/MN/[19]YY,][HH:MM[.SS]]'#10+
@@ -263,4 +261,7 @@ begin
   end;
   Text(#10)
 end;
+
+begin
+  Run(CurrentApi^)
 end.

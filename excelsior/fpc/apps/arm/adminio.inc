@@ -1,4 +1,4 @@
-{ Included inside ArmMain. Diagnostics carry their own text because a
+{ Included inside Run. Diagnostics carry their own text because a
   translated command may continue, stop normally or halt after an error. }
 var
   Request: TAdminRequest;

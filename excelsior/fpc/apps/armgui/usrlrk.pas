@@ -1,8 +1,6 @@
-unit UsrLRK;
+program UsrLRK;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmFile, ExArmGrammar;
+uses ExProgram, ExArmApi, ExArmFile, ExArmGrammar;
 
 { src/users/eugene/ada/lrk.m, algorithm 5.8. Symbol 0 is char_null,
   which terminates each production and denotes end of input. }
@@ -53,7 +51,7 @@ begin
   Result:=A^=B^
 end;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var Names: array[0..SymbolLimit-1] of TName;
     Heads: array[0..SymbolLimit-1] of Integer;
     First: array[0..SymbolLimit-1] of TSymbols;
@@ -394,4 +392,7 @@ begin
   ReadGrammar;
   Build
 end;
+
+begin
+  Run(CurrentApi^)
 end.

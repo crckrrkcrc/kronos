@@ -1,13 +1,14 @@
-unit wait;
+program wait;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
 const
   Action = shWait;
   Usage = 'usage: wait TASK ...';
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
   {$I jobs.inc}
+
+begin
+  Run(CurrentApi^)
 end.

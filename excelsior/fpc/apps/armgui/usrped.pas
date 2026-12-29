@@ -1,10 +1,8 @@
-unit UsrPed;
+program UsrPed;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi, ExArmGui;
+uses ExProgram, ExArmApi, ExArmGui;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var
   Event: TGuiInput;
   Buttons: Integer;
@@ -89,4 +87,7 @@ begin
     if Changed then Api.Gui(guiRender,0,0,nil)
   until False
 end;
+
+begin
+  Run(CurrentApi^)
 end.

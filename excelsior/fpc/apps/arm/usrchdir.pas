@@ -1,14 +1,15 @@
-unit UsrChdir;
+program UsrChdir;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
   {$I shelltool.inc}
 
 begin
   if Api.Argc<>1 then Fail('usage: cd [DIR]');
   Api.Service(shChDir,0,Api.Argv[0])
 end;
+
+begin
+  Run(CurrentApi^)
 end.

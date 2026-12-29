@@ -1,10 +1,8 @@
-unit Tmspo;
+program Tmspo;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmApi, ExArmClock, ExArmPatch, ExArmCopy;
+uses ExProgram, ExArmApi, ExArmClock, ExArmPatch, ExArmCopy;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 const
   SaveInterval = 180; { seconds, matching tmspo.m despite its help text }
 var
@@ -70,4 +68,7 @@ begin
     end
   until False
 end;
+
+begin
+  Run(CurrentApi^)
 end.

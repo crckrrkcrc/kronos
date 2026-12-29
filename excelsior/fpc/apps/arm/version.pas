@@ -1,11 +1,12 @@
-unit version;
+program version;
 {$mode objfpc}{$H+}{$B-}{$J-}
-interface
-implementation
-uses ExArmShell, ExArmShellTools;
+uses ExProgram, ExArmShell, ExArmShellTools;
 
-procedure ArmMain(const Api: TArmShellApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmShellApi);
 begin
   Api.Service(shWrite,-1,PAnsiChar('Excelsior iV  v1.310  (c) 1990 KRONOS'#10))
 end;
+
+begin
+  Run(CurrentApi^)
 end.

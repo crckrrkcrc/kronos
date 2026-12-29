@@ -1,10 +1,8 @@
-unit UsrStrTest;
+program UsrStrTest;
 {$mode objfpc}{$H+}{$B-}
-interface
-implementation
-uses ExArmApi;
+uses ExProgram, ExArmApi;
 
-procedure ArmMain(const Api: TArmApi); cdecl; public name 'ArmMain';
+procedure Run(const Api: TArmApi);
 var First,Second: array[0..10] of AnsiChar;
     I: Integer;
 begin
@@ -14,4 +12,7 @@ begin
   while (I<High(First)) and (First[I]<>#0) and (First[I]=Second[I]) do Inc(I);
   if First[I]>Second[I] then Api.Write(Api.Context,'"ABC" > "DEF"?!'#10,-1)
 end;
+
+begin
+  Run(CurrentApi^)
 end.
