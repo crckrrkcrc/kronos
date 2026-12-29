@@ -8,8 +8,8 @@ from rpi_arm import CLI, compiler_flags, pack
 
 
 GUI = ('desktop', 'ped', 'xonix')
-# Commands that used to enter through ExOptionalApps. Build the two
-# translations of the same original program from a single Pascal unit.
+# Preserve the original commands. Aliases of the same translated program
+# are installed as identical images under their own names.
 OPTIONAL = {
     'hello.pas': 'hello', 'hel.pas': 'hel', 'strtest.pas': 'strtest',
     'pc_t9p5d7.pas': 't9p5d7', 'm2_t9p5d7.pas': 't9p5d7',
@@ -22,9 +22,17 @@ OPTIONAL = {
     'cremdl.pas': 'cremdl', 'cremdl10.pas': 'cremdl',
     'genlib.pas': 'genlib', 'genlib6.pas': 'genlib', 'genlib_iv.pas': 'genlib',
     'genlib_cds.pas': 'genlib', 'genlib10.pas': 'genlib',
+    'nettest.pas': 'nettest', 'zero.pas': 'zero', 'prg48.pas': 'prg48',
+    'rus.pas': 'rus', 'dmp.pas': 'dmp', 'fnt.pas': 'fnt', 'senv.pas': 'senv',
+    'bad.pas': 'bad', 'bad10.pas': 'bad',
+    'chp.pas': 'chp', 'chp10.pas': 'chp',
+    'sig.pas': 'sig', 'sig10.pas': 'sig',
+    'sk.pas': 'sk', 'lrk.pas': 'lrk', 'excal.pas': 'excal',
+    'abc_t.pas': 'abc', 'abc_old_t.pas': 'abc', 'lint.pas': 'lint',
 }
 CLI_ALIASES = {'ls', 'mv.mx'}
-ARCHIVE_UNITS = {'stat', 're', 'rom', 'roms', 'vmstat', 'vobj'}
+FILE_UNITS = {'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
+              'fnt', 'zero', 'sk', 'abc', 'lint'}
 COMMANDS = (*GUI, *OPTIONAL)
 
 
@@ -57,7 +65,7 @@ def build_gui(work, compiler, rtl):
         subprocess.run([compiler, *flags, *defines, source], check=True)
         elf = work / (name+'.elf')
         objects = [work / (source.stem+'.o')]
-        if name in ARCHIVE_UNITS:
+        if name in FILE_UNITS:
             objects.append(work / 'usrfileio.o')
         if name in ('cremdl', 'genlib'):
             objects.append(work / 'usrfootprint.o')

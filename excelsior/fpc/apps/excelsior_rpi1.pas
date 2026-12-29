@@ -51,7 +51,11 @@ end;
 
 procedure startShell(const volume: IExVolume; user: Word; kernel: TKernel; loader: TLoader);
 begin
+  {$if defined(EX_RPI_BARE) and defined(EX_RPI_LOGIN)}
+  RunMounted(volume,'login',@Login,nil,@RegisterLoginPrograms,user,'',kernel,loader);
+  {$else}
   RunMounted(volume,'shell',@Shell,nil,@RegisterPrograms,user,'',kernel,loader);
+  {$endif}
 end;
 
 {$ifdef EX_RPI_BARE}

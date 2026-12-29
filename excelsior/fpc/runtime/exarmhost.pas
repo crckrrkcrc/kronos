@@ -16,6 +16,7 @@ uses Classes, ExArmApi, ExLoader, ExFiles, ExFileTypes, ExFsWalk,
      ExArmAdmin, ExArmClock, ExArmPatch, ExTT2Keys, osBlockDevice,
      ExArmShell, ExArmShellTools, ExKernel, ExTskArgs
      {$ifdef EX_BARE_GUI}, ExArmFile, ExArmGui, ExRpiCAD, ExRpiGraph, ExPed, ExValues,
+     ExArmModel, ExFootprints, ExArmLegacy, ExArmGrammar, ExArmArchive, ExFormats,
      ExScreen, ExBMG, ExFonts, ExPmWM{$endif};
 
 type
@@ -58,7 +59,10 @@ type
     AdminVolumeGeneration: Cardinal;
     AdminValid: Boolean;
     Detailed: Boolean;
-    {$ifdef EX_BARE_GUI}Gui: TGuiSession;{$endif}
+    {$ifdef EX_BARE_GUI}
+    Gui: TGuiSession;
+    ModelState,LegacyState,GrammarState,ArchiveState: TObject;
+    {$endif}
   end;
 
 { The first half of the user data section holds argument strings and two
@@ -446,7 +450,13 @@ end;
 {$I exarmadminhost.inc}
 {$I exarmclockhost.inc}
 {$I exarmpatchhost.inc}
-{$ifdef EX_BARE_GUI}{$I exarmfilehost.inc}{$endif}
+{$ifdef EX_BARE_GUI}
+{$I exarmmodelhost.inc}
+{$I exarmlegacyhost.inc}
+{$I exarmgrammarhost.inc}
+{$I exarmarchivehost.inc}
+{$I exarmfilehost.inc}
+{$endif}
 
 procedure ServiceCall(var Call: TInvocation; Service: Cardinal);
 var Msg: string;
@@ -566,7 +576,13 @@ begin
   Call.ClockStyle := 0;
   Call.CopyState := nil;
   Call.AdminValid := False;
-  {$ifdef EX_BARE_GUI}Call.Gui := nil;{$endif}
+  {$ifdef EX_BARE_GUI}
+  Call.Gui := nil;
+  Call.ModelState := nil;
+  Call.LegacyState := nil;
+  Call.GrammarState := nil;
+  Call.ArchiveState := nil;
+  {$endif}
   try
     InitListing(Call);
     Space.Start(Entry,InitApi(Call.Task,Space),0);
@@ -580,7 +596,13 @@ begin
     until False;
     if Call.Pending <> '' then Call.Task.IO.Write(Call.Pending);
   finally
-    {$ifdef EX_BARE_GUI}Call.Gui.Free;{$endif}
+    {$ifdef EX_BARE_GUI}
+    Call.ArchiveState.Free;
+    Call.GrammarState.Free;
+    Call.LegacyState.Free;
+    Call.ModelState.Free;
+    Call.Gui.Free;
+    {$endif}
     Call.Reader.Free;
     Call.PatchFile.Free;
     Call.CopyState.Free;

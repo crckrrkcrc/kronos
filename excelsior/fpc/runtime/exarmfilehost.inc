@@ -11,6 +11,14 @@ var Request: TArmFileRequest;
     Item: PNode;
 begin
   Op:=Call.Space.R[1];
+  { Extension services have their own request layouts. Only the original
+    operations use TArmFileRequest. }
+  case Op of
+    100..149: begin ModelService(Call); Exit end;
+    150..199: begin LegacyService(Call); Exit end;
+    200..249: begin GrammarService(Call); Exit end;
+    250..299: begin ArchiveService(Call); Exit end
+  end;
   Index:=Call.Space.R[2];
   CheckWords(Call.Space,Call.Space.R[3],SizeOf(Request));
   Request:=PArmFileRequest(Call.Space.R[3])^;

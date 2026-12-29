@@ -167,6 +167,10 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         if mode == 'model':
             type_line('cremdl.pas -q strip p=4 s=2')
             wait_for(lambda frame: shell(frame, 3), 'cremdl.pas model creation', 45)
+            type_line('set SYM=.')
+            wait_for(lambda frame: shell(frame, 4), 'symbol path')
+            type_line('sk.pas far > /sdtest')
+            wait_for(lambda frame: shell(frame, 5), 'symbol listing across a page boundary', 45)
         elif mode == 'create':
             type_line('echo original > /sdtest')
             wait_for(lambda frame: shell(frame, 2), 'XD1 file creation', 45)
@@ -265,6 +269,13 @@ def check_gui(vm, filename, mode='gui', reopen=False):
                          row(frame, 22, 4).tobytes() == row(frame, 21, 11).crop(
                              (7*8, 0, 11*8, 16)).tobytes(),
                          'vobj.pas usage', 25)
+                # Compare the computed expression with the text after the
+                # program name. The calculator replaces an old answer at '='.
+                type_line('excal.pas 7*8 = 56')
+                wait_for(lambda frame: shell(frame, 25) and
+                         row(frame, 24, 8).tobytes() == row(frame, 23, 25).crop(
+                             (17*8, 0, 25*8, 16)).tobytes(),
+                         'excal.pas multiplication', 25)
         request('quit')
         return
     if mode in ('cad', 'bare-cad'):
@@ -370,7 +381,23 @@ def check_write(command, card, bare=False):
         # The launcher gives this test a disposable copy of the SD card.
         if inspect('strip.mdl')[1] is not None:
             raise AssertionError('/strip.mdl already exists on the template')
+        # The module header starts four bytes beyond the first 64 KiB read.
+        with card.open('r+b') as image:
+            image.seek(first)
+            volume = mkxd.Volume(image.read(end - first))
+            entries = volume.read_dir(volume.inode(0))
+            if any(name == 'far.sym' for name, _, _ in entries):
+                raise AssertionError('/far.sym already exists on the template')
+            data = (struct.pack('<6I', 0x4d5953ff, 5, 65540, 0, 0, 99) + bytes(65540-24)
+                    + b'\x50Sample\0MX\0\x80\x00\x88' + struct.pack('<ii', 0, 42) + b'\xfd')
+            inode = volume.store_file(data, 0, 0)
+            volume.write_dir(0, entries + [('far.sym', inode, mkxd.D_FILE)], 0, 0)
+            image.seek(first)
+            image.write(volume.data)
         run(command, 'model', False)
+        listing = inspect('sdtest')[1]
+        if not listing or b'DEFINITION MODULE Sample;' not in listing:
+            raise AssertionError(f'Unexpected sk.pas listing: {listing!r}')
         outside, model = inspect('strip.mdl')
         if outside != baseline or not model or len(model) % 4:
             raise AssertionError('Invalid cremdl.pas write or partition bounds')
