@@ -1,10 +1,10 @@
 program UsrT9P5D7;
 {$mode objfpc}{$H+}
-uses ExProgram, ExArmApi;
+uses StdIO;
 
 { Both tests exercise a CASE with a label outside the control variable's
   subrange. The Kronos compiler accepts the label, so keep its arm here. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 type TDay = (mon,tue,wed);
 var Day: mon..tue;
     A: Integer;
@@ -15,10 +15,10 @@ begin
       tue: A:=2;
       wed: A:=3
     end;
-  if A<>2 then Api.Fail(Api.Context,'CASE range',nil);
-  Api.Write(Api.Context,'PERMITS IMPOSSIBLE CASE LABEL...9.5-7 ',38)
+  if A<>2 then StdIO.Fail('CASE range',nil);
+  StdIO.WriteString('PERMITS IMPOSSIBLE CASE LABEL...9.5-7 ',38)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

@@ -1,15 +1,14 @@
 program UsrSu;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
-  {$I shelltool.inc}
+procedure Run;
 
 begin
-  if Api.Argc<>0 then Fail('su: unexpected argument');
-  Api.Service(shPrivilege,0,nil)
+  if tskArgs.Argc<>0 then StdIO.Fail('su: unexpected argument');
+  Tasks.ChangePrivilege
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

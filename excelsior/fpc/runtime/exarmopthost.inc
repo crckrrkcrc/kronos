@@ -1,7 +1,7 @@
 procedure InitOptional(var Api: TArmApi; Space: TUserSpace);
 begin
-  Pointer(Api.ArgumentNumber) := Space.Stub(31);
-  Pointer(Api.ArgumentValue) := Space.Stub(32)
+  Pointer(Api.ArgumentNumber) := Space.Stub(SysArgumentNumber);
+  Pointer(Api.ArgumentValue) := Space.Stub(SysArgumentValue)
 end;
 
 procedure OptionalCall(var Call: TInvocation; Service: Cardinal);
@@ -13,7 +13,7 @@ begin
   with Call.Space do begin
     Key := ReadText(Call.Space,R[1]);
     CheckWords(Call.Space,R[2],SizeOf(LongInt));
-    if Service=31 then begin
+    if Service=SysArgumentNumber then begin
       Found := Call.Task.Args.Number(Key,Count);
       if Found then PLongInt(R[2])^ := Count
     end else begin

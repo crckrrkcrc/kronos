@@ -1,19 +1,18 @@
 program mem;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, Tasks;
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
 var Heap: TToolHeap;
-  {$I shelltool.inc}
 
 begin
-  Text('Free Pascal heap (bytes)'#10);
-  Api.Service(shHeap,0,@Heap);
-  Text('total '); Number(Heap.Total);
-  Text('  free '); Number(Heap.Free);
-  Text('  busy '); Number(Heap.Busy); Text(#10)
+  StdIO.WriteString('Free Pascal heap (bytes)'#10);
+  Tasks.HeapInfo(Heap);
+  StdIO.WriteString('total '); StdIO.WriteNumber(Heap.Total);
+  StdIO.WriteString('  free '); StdIO.WriteNumber(Heap.Free);
+  StdIO.WriteString('  busy '); StdIO.WriteNumber(Heap.Busy); StdIO.WriteString(#10)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

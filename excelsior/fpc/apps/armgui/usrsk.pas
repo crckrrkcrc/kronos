@@ -1,6 +1,6 @@
 program UsrSK;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmFile, ExArmGrammar, ExArmCopy, ExArmClock, UsrFileIO;
+uses ExArmFile, ExArmGrammar, ExArmCopy, ExArmClock, UsrFileIO, StdIO, tskArgs, BIO, osKernel;
 
 { src/users/misc/mc/kr/sk.m. Decode little-endian coSym.d records and
   krSym.d access descriptors in user mode. Only the current page is resident. }
@@ -15,7 +15,7 @@ const
 type
   TIdentifier = array[0..3*255] of AnsiChar;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Path: TFilePath;
     Request: TArmFileRequest;
     Page: array[0..MaxTransfer div 4-1] of Cardinal;
@@ -32,7 +32,7 @@ var Path: TFilePath;
       Put(' '); Put('0123456789ABCDEF'[1+(Code shr 4)]); Put('0123456789ABCDEF'[1+(Code and 15)])
     end;
     Put(#0);
-    Api.Fail(Api.Context,Path,@Output)
+    StdIO.Fail(Path,@Output)
   end;
 
   function ReadByte: Integer;
@@ -44,8 +44,8 @@ var Path: TFilePath;
       if Stop-Start>MaxTransfer then Stop:=Start+MaxTransfer;
       Request.Buffer:=@Page;
       Request.Count:=Stop-Start;
-      if Api.FileOp(Api.Context,agRead,0,@Request)<>Request.Count then
-        Api.Fail(Api.Context,'Short read: ',Path)
+      if BIO.FileOp(agRead,0,@Request)<>Request.Count then
+        StdIO.Fail('Short read: ',Path)
     end;
     Result:=PByte(@Page)[Pos-Start];
     Inc(Pos)
@@ -91,7 +91,7 @@ var Path: TFilePath;
       Inc(J)
     until False;
     R.Source:=@Raw;
-    Api.CopyOp(Api.Context,cmDecode,0,@R);
+    BIO.CopyOp(cmDecode,0,@R);
     J:=0;
     while R.Target[J]<>#0 do begin
       if J=High(Dest) then Invalid('identifier too long');
@@ -260,7 +260,7 @@ var Path: TFilePath;
       ReadInt;
       Text('[ '); Decimal(ReadInt); Text(' ] ')
     end else UnexpectedSize(Count);
-    Api.ClockOp(Api.Context,clkUnpack,Stamp,@Date);
+    osKernel.ClockOp(clkUnpack,Stamp,@Date);
     Text('(* '); Text(Language); Text('. ');
     Decimal(Date.Day,2,'0'); Put('-'); Decimal(Date.Month,2,'0'); Put('-');
     Decimal(Date.Year-(Cardinal(Date.Year) div 100)*100,2,'0'); Put(' '); Decimal(Date.Hour,2,'0');
@@ -353,26 +353,26 @@ var Path: TFilePath;
   end;
 
 begin
-  if (Api.WordCount=0) or Api.HasFlag(Api.Context,'-','h') then begin
-    Api.Write(Api.Context,'usage: sk.pas MODULE [-r] [-x]'#10,-1);
+  if (tskArgs.WordCount=0) or tskArgs.HasFlag('-','h') then begin
+    StdIO.WriteString('usage: sk.pas MODULE [-r] [-x]'#10,-1);
     Exit
   end;
-  if Api.HasFlag(Api.Context,'-','r') then begin
-    WithSuffix(Api,Api.Words[0],'.ref',Path);
+  if tskArgs.HasFlag('-','r') then begin
+    WithSuffix(tskArgs.WordAt(0),'.ref',Path);
     Request.Buffer:=PAnsiChar('REF')
   end else begin
-    WithSuffix(Api,Api.Words[0],'.sym',Path);
+    WithSuffix(tskArgs.WordAt(0),'.sym',Path);
     Request.Buffer:=PAnsiChar('SYM')
   end;
   Request.Path:=@Path; Request.Count:=0;
-  Size:=Api.FileOp(Api.Context,agFind,0,@Request);
-  if (Size<20) or (Size>MaxSymbols) then Api.Fail(Api.Context,'Invalid symbol file size: ',Path);
+  Size:=BIO.FileOp(agFind,0,@Request);
+  if (Size<20) or (Size>MaxSymbols) then StdIO.Fail('Invalid symbol file size: ',Path);
   Used:=0;
-  HidePositions:=Api.HasFlag(Api.Context,'-','x');
+  HidePositions:=tskArgs.HasFlag('-','x');
   Dump;
-  Api.FileOp(Api.Context,agClose,0,nil)
+  BIO.FileOp(agClose,0,nil)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

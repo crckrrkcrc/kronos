@@ -1,22 +1,22 @@
 program UsrPlotter;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi;
+uses StdIO, tskArgs;
 
 { Both p.m examples draw on an SVG plotter with the origin at (0,0).
   Bound the drawing before emitting its viewBox, as in ExSVGPlotter. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 const X1=0; Y1=0; X2=200; Y2=200; CX=100; CY=100; Radius=80;
       Name={$ifdef LEO_PLOT}'plotter_leo.pas'{$else}'plotter.pas'{$endif};
   procedure Write(Text: PAnsiChar);
-  begin Api.Write(Api.Context,Text,-1) end;
+  begin StdIO.WriteString(Text,-1) end;
   procedure Number(N: LongInt);
   begin
     if N<0 then begin Write('-'); N:=-N end;
-    Api.WriteNumber(Api.Context,N)
+    StdIO.WriteNumber(N)
   end;
 begin
-  if (Api.Argc=1) and (Api.Argv[0][0]='-') and (Api.Argv[0][1]='h') and
-     (Api.Argv[0][2]=#0) then begin
+  if (tskArgs.Argc=1) and (tskArgs.Arg(0)[0]='-') and (tskArgs.Arg(0)[1]='h') and
+     (tskArgs.Arg(0)[2]=#0) then begin
     Write('usage: '+Name+' Redirect SVG plot to a file with >drawing.svg.'#10);
     Exit
   end;
@@ -31,5 +31,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

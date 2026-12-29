@@ -10,7 +10,7 @@ procedure RunShellPackage(Context: TObject; Space: TUserSpace; Entry: Pointer; c
 procedure RunArmCommand(Context: TObject; Space: TUserSpace; Entry: Pointer);
 
 implementation
-uses Classes, ExArmApi, ExLoader, ExFiles, ExFileTypes, ExFsWalk,
+uses Classes, ExArmServices, ExArmApi, ExLoader, ExFiles, ExFileTypes, ExFsWalk,
      ExUsers, ExCommand, ExStdIO, ExBIO, ExDefErrors, ExKronos, ExArmLs,
      ExMxListing, ExMxRuntime, ExTime, ExShellLib, ExTerminal, ExAccounts, ExArmCopy, ExArmMove, ExProgramImports,
      ExArmAdmin, ExArmClock, ExArmPatch, ExTT2Keys, osBlockDevice,
@@ -71,30 +71,6 @@ const
   ArgLimit = UserSectionSize div 4;
   ValueLimit = ArgLimit + UserSectionSize div 8;
   NodeLimit = UserSectionSize div 2;
-  SysGetEnv = 1;
-  SysEnvAt = 2;
-  SysWrite = 3;
-  SysWriteNumber = 4;
-  SysFail = 5;
-  SysOpenDir = 6;
-  SysReadDir = 7;
-  SysYield = 8;
-  SysListMx = 9;
-  {$ifdef EX_BARE_GUI}SysGui = 10;{$endif}
-  SysChange = 11;
-  SysOpenInput = 12;
-  SysReadInput = 13;
-  SysCloseInput = 14;
-  SysDiskUsage = 15;
-  SysHasFlag = 16;
-  SysClock = 17;
-  SysExecArgs = 18;
-  SysCopy = 19;
-  {$ifdef EX_BARE_GUI}SysFile = 20;{$endif}
-  SysMove = 21;
-  SysAdmin = 22;
-  SysClockOp = 23;
-  SysPatch = 24;
 
 procedure InvalidBuffer;
 begin
@@ -205,13 +181,22 @@ begin
   end;
   with Call do
   begin
-    if Order = nil then Order := TList.Create else Order.Clear;
+    FreeAndNil(Order);
+    Directory := nil;
     Check(Task.Files.OpenDir(Path,Handle),Path);
     try
       Check(Task.Files.ReadDir(Handle,Directory),Path);
     finally
       Task.Files.Close(Handle);
     end;
+    { osFiles selects entries in the application. Older ABI 7 clients
+      can request a filtered index over this snapshot. }
+    if All and not Dirs and not FilesOnly then
+    begin
+      Space.R[0] := Length(Directory);
+      Exit
+    end;
+    Order := TList.Create;
     for I := 0 to High(Directory) do
     begin
       if Directory[I].Hidden and not All then Continue;
@@ -223,6 +208,21 @@ begin
   end;
 end;
 
+function DirectoryItem(const Call: TInvocation; Index: Cardinal): PNode;
+begin
+  { Before the first successful OpenDir the snapshot has length zero. }
+  if Call.Order=nil then
+  begin
+    if Index>=Cardinal(Length(Call.Directory)) then InvalidBuffer;
+    Result := @Call.Directory[Index]
+  end
+  else
+  begin
+    if Index>=Cardinal(Call.Order.Count) then InvalidBuffer;
+    Result := Call.Order[Index]
+  end
+end;
+
 procedure ReadDir(var Call: TInvocation);
 var Item: PNode;
     Owner: TUserCode;
@@ -231,9 +231,8 @@ var Item: PNode;
 begin
   with Call do
   begin
-    if (Order=nil) or (Space.R[1]>=Cardinal(Order.Count)) then InvalidBuffer;
+    Item := DirectoryItem(Call,Space.R[1]);
     CheckWords(Space,Space.R[3],SizeOf(Node));
-    Item := Order[Space.R[1]];
     Cursor := Space.DataBase+ValueLimit;
     Limit := Space.DataBase+NodeLimit;
     Node := Default(TArmNode);
@@ -421,7 +420,7 @@ begin
   for I := 0 to Api.Argc-1 do Api.Argv[I] := PutText(Cursor,Limit,Args[I]);
   Pointer(Api.Service) := Space.Stub(SysShell);
   System.Move(Api,Pointer(Space.DataBase)^,SizeOf(Api));
-  Space.Start(Entry,Space.DataBase,0);
+  Space.StartProgram(profileShell,Entry,Space.DataBase,0);
 end;
 
 function ShellOutput(Task: TExTask; Space: TUserSpace): Boolean;
@@ -492,7 +491,7 @@ begin
       SysAdmin: AdminService(Call);
       SysClockOp: ClockService(Call);
       SysPatch: PatchService(Call);
-      31,32: OptionalCall(Call,Service);
+      SysArgumentNumber,SysArgumentValue: OptionalCall(Call,Service);
       {$ifdef EX_BARE_GUI}SysGui: GuiCall(Call);{$endif}
     else
       raise ECommandError.Create('user fault: unknown CLI service');
@@ -585,10 +584,12 @@ begin
   {$endif}
   try
     InitListing(Call);
-    Space.Start(Entry,InitApi(Call.Task,Space),0);
+    Space.StartProgram(profileCLI,Entry,InitApi(Call.Task,Space),0);
     repeat
-      Service := Space.Next;
-      if Service=0 then Break;
+      case Space.NextService(Service) of
+        svcReturn: Break;
+        svcInvalid: raise ECommandError.Create('user fault: unknown CLI service');
+      end;
       { HALT without an error status is a normal return, including the
         pending output flush below. }
       if (Service=SysCopy) and (Space.R[1]=cmStop) and (Space.R[2]=0) then Break;

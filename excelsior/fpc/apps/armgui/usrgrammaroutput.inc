@@ -5,7 +5,7 @@ var Output: array[0..4095] of AnsiChar;
 
   procedure Flush;
   begin
-    if Used<>0 then Api.Write(Api.Context,@Output,Used);
+    if Used<>0 then StdIO.WriteString(@Output,Used);
     Used:=0
   end;
 

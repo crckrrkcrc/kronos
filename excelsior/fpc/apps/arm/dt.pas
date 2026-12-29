@@ -1,8 +1,8 @@
 program Dt;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmClock, ExArmCopy;
+uses ExArmClock, ExArmCopy, StdIO, tskArgs, BIO, osKernel;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const
   SyntaxText = 'syntax of string TIME:'#10+
     '   TIME ::=   [DD/MN/[19]YY,][HH:MM[.SS]]'#10+
@@ -23,23 +23,23 @@ var
 
   function Op(Code: LongInt; Value: LongInt=0; Data: Pointer=nil): LongInt;
   begin
-    Result := Api.ClockOp(Api.Context,Code,Value,Data)
+    Result := osKernel.ClockOp(Code,Value,Data)
   end;
 
   procedure Text(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   procedure Flush;
   begin
-    Api.CopyOp(Api.Context,cmFlush,0,nil)
+    BIO.CopyOp(cmFlush,0,nil)
   end;
 
   procedure Number(N: Cardinal; MinDigits: LongInt=1);
   begin
     if (N<10) and (MinDigits=2) then Text('0');
-    Api.WriteNumber(Api.Context,N)
+    StdIO.WriteNumber(N)
   end;
 
   procedure Show;
@@ -57,10 +57,10 @@ var
     end else if not Edit then Text('                    ');
     Text(' ');
     Name := DayNames;
-    Api.Write(Api.Context,@Name[Weekday*3],3);
+    StdIO.WriteString(@Name[Weekday*3],3);
     Text('  ');
     Name := MonthNames;
-    Api.Write(Api.Context,@Name[(Fields.Month-1)*3],3);
+    StdIO.WriteString(@Name[(Fields.Month-1)*3],3);
     Text(' '); Number(Fields.Day,2);
     Text('  '); Number(Fields.Hour,2);
     Text(':'); Number(Fields.Minute,2);
@@ -78,7 +78,7 @@ var
   var Status: Integer;
   begin
     Status := Op(clkSetTime,Stamp);
-    if Status<>0 then Api.CopyOp(Api.Context,cmStop,Status,nil)
+    if Status<>0 then BIO.CopyOp(cmStop,Status,nil)
   end;
 
   function EditClock: Boolean;
@@ -154,7 +154,7 @@ var
               if Digits[Pos]>=10 then Dec(Digits[Pos],10)
             until Digits[0]*10+Digits[1]<=Max;
             Ch := Chr(48+Digits[Pos]);
-            Api.Write(Api.Context,@Ch,1);
+            StdIO.WriteString(@Ch,1);
             if Tty then Text(#27'[1D')
           end;
           Enter,Escape,-1: Break
@@ -196,9 +196,9 @@ var
       original diagnostic prints the first 32 bytes of that string. }
     Length := 0;
     for W:=0 to 1 do begin
-      if W=Api.WordCount then Break;
+      if W=tskArgs.WordCount then Break;
       if (W=1) and (Length<System.Length(Spec)) then begin Spec[Length] := ' '; Inc(Length) end;
-      Argument := Api.Words[W];
+      Argument := tskArgs.WordAt(W);
       while (Argument^<>#0) and (Length<System.Length(Spec)) do begin
         Spec[Length] := Argument^;
         Inc(Length); Inc(Argument)
@@ -211,14 +211,14 @@ var
     end;
     if Stamp<0 then begin
       Text('*** illegal time/date specification "');
-      Api.Write(Api.Context,@Spec,Length);
+      StdIO.WriteString(@Spec,Length);
       Text('" ***'#10#10+SyntaxText);
-      Api.CopyOp(Api.Context,cmStop,0,nil)
+      BIO.CopyOp(cmStop,0,nil)
     end
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','h') then begin
+  if tskArgs.HasFlag('-','h') then begin
     Text('  "dt"  dATE & tIME service utility program v1.4.1. (c) KRONOS'#10+
          'usage:'#10+
          '   dt      -- show current time'#10+
@@ -236,13 +236,13 @@ begin
          '                                   Hady, Nov 23 90.'#10);
     Exit
   end;
-  if Api.HasFlag(Api.Context,'-','#') then begin
+  if tskArgs.HasFlag('-','#') then begin
     Text('  dt v1.6.0 /25-Apr-91/ (c) KRONOS'#10);
     Exit
   end;
   Stamp := Op(clkTime);
-  Edit := Api.HasFlag(Api.Context,'-','e');
-  Timer := not Edit and Api.HasFlag(Api.Context,'-','c');
+  Edit := tskArgs.HasFlag('-','e');
+  Timer := not Edit and tskArgs.HasFlag('-','c');
   Tty := Op(clkIsTty)<>0;
   if Edit then begin
     if EditClock then SetClock
@@ -256,12 +256,12 @@ begin
     Op(clkReadKey);
     if Tty then begin Text(#27'[?25h'); Op(clkStyle,1) end
   end else begin
-    if Api.WordCount>0 then begin Parse; SetClock end;
+    if tskArgs.WordCount>0 then begin Parse; SetClock end;
     Show
   end;
   Text(#10)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

@@ -1,14 +1,14 @@
 program wait;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
 const
-  Action = shWait;
+  Action = jobWait;
   Usage = 'usage: wait TASK ...';
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
   {$I jobs.inc}
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

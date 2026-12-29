@@ -1,8 +1,8 @@
 program Mou;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmAdmin;
+uses ExArmCopy, ExArmAdmin, StdIO, tskArgs, BIO, osKernel;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const Busy = $82;
 var Dir,Dev,FS: PAnsiChar;
     Size,Code,How: Integer;
@@ -24,7 +24,7 @@ var Dir,Dev,FS: PAnsiChar;
   begin
     if Args or not Same(FS,'EXC') then Exit(copyBadFS);
     Request.Name := Dev;
-    Result := Service(amMount,Ord(Api.HasFlag(Api.Context,'-','w')));
+    Result := Service(amMount,Ord(tskArgs.HasFlag('-','w')));
     if Result<>0 then Exit;
     Text('"'); Text(Dev); Text('"');
     if (Request.Name[0]<>#0) and not Same(Request.Name,'UL') then begin
@@ -40,13 +40,13 @@ var Dir,Dev,FS: PAnsiChar;
   end;
 
 begin
-  if (Api.WordCount=0) or Api.HasFlag(Api.Context,'-','h') then begin Usage; Exit end;
-  Dir := Api.Words[0];
+  if (tskArgs.WordCount=0) or tskArgs.HasFlag('-','h') then begin Usage; Exit end;
+  Dir := tskArgs.WordAt(0);
   Request.Path := Dir;
-  if Api.HasFlag(Api.Context,'-','r') then begin
+  if tskArgs.HasFlag('-','r') then begin
     How := 0;
-    if Api.HasFlag(Api.Context,'-','1') then How := 1;
-    if Api.HasFlag(Api.Context,'-','2') then How := 2;
+    if tskArgs.HasFlag('-','1') then How := 1;
+    if tskArgs.HasFlag('-','2') then How := 2;
     Code := Service(amUnmount);
     if (Code=0) or ((How=1) and (Code=Busy)) then begin
       Text('"'); Text(Dir); Text('" is released');
@@ -58,16 +58,16 @@ begin
     end;
     Exit
   end;
-  if Api.WordCount<2 then begin Usage; Exit end;
-  Dev := Api.Words[1];
-  Args := (Api.WordCount>2) and (Api.Words[2][0]<>#0);
-  if not Api.ArgumentValue(Api.Context,'fs',FS,Size) then FS := 'EXC'
+  if tskArgs.WordCount<2 then begin Usage; Exit end;
+  Dev := tskArgs.WordAt(1);
+  Args := (tskArgs.WordCount>2) and (tskArgs.WordAt(2)[0]<>#0);
+  if not tskArgs.ArgumentValue('fs',FS,Size) then FS := 'EXC'
   else if Size>8 then begin
     BeginMessage('File System name '); Report(copyTooLarge,True)
   end;
   Code := Mount;
   if Code=0 then Exit;
-  if (Code<>Busy) or not Api.HasFlag(Api.Context,'-','a') then DeviceError('Can''t mount ',True);
+  if (Code<>Busy) or not tskArgs.HasFlag('-','a') then DeviceError('Can''t mount ',True);
   Code := Service(amUnmount);
   if Code<>0 then DeviceError('Can''t unmount ',True);
   Code := Mount;
@@ -75,5 +75,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

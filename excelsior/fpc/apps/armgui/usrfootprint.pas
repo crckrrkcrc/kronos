@@ -1,7 +1,6 @@
 unit UsrFootprint;
 {$mode objfpc}{$H+}{$B-}{$J-}
 interface
-uses ExArmApi;
 
 type
   TLayout = (SingleRow,DoubleRow,Matrix,Planar,GridConnector,Plan18);
@@ -15,10 +14,10 @@ type
     Tool: TPad;
   end;
 
-procedure SavePackage(const Api: TArmApi; Name: PAnsiChar; const Spec: TPackage);
+procedure SavePackage(Name: PAnsiChar; const Spec: TPackage);
 
 implementation
-uses ExArmCopy;
+uses ExArmCopy, StdIO, BIO;
 
 { The two early libraries tie their pins in drawing order. ExternalPins
   always indexes by pin number, All by the order of object creation. }
@@ -69,7 +68,7 @@ end;
 { Format 22, as in TFootprints.WriteModel. A generated model is a tree of
   pins with a back reference to the root and optionally one round pad per
   pin. Its offsets can be calculated before writing the first block. }
-procedure SavePackage(const Api: TArmApi; Name: PAnsiChar; const Spec: TPackage);
+procedure SavePackage(Name: PAnsiChar; const Spec: TPackage);
 const
   ChipType=4;
   ExternalPin=2;
@@ -88,7 +87,7 @@ var
   begin
     Request.Data:=@Block;
     Request.Count:=SizeOf(Block);
-    Api.CopyOp(Api.Context,cmWrite,0,@Request);
+    BIO.CopyOp(cmWrite,0,@Request);
     Inc(Request.Offset,SizeOf(Block));
     Used:=0
   end;
@@ -150,15 +149,15 @@ var
 
 begin
   if (Spec.Pins<0) or (Spec.Pins>65535) or (Spec.WithPad and (Spec.Pins>32767)) then
-    Api.Fail(Api.Context,'model graph too large',nil);
+    StdIO.Fail('model graph too large',nil);
   if Spec.WithPad and ((Cardinal(Spec.Tool.Size)>$FFF) or (Cardinal(Spec.Tool.Drill)>255)) then
-    Api.Fail(Api.Context,'invalid pad dimensions',nil);
+    StdIO.Fail('invalid pad dimensions',nil);
   N:=0;
   while (N<15) and (Name[N]<>#0) do begin
-    if Name[N]='/' then Api.Fail(Api.Context,'invalid model name',nil);
+    if Name[N]='/' then StdIO.Fail('invalid model name',nil);
     Path[N]:=Name[N]; Inc(N)
   end;
-  if N=0 then Api.Fail(Api.Context,'invalid model name',nil);
+  if N=0 then StdIO.Fail('invalid model name',nil);
   Path[N]:='.'; Path[N+1]:='m'; Path[N+2]:='d'; Path[N+3]:='l'; Path[N+4]:=#0;
   LengthPins:=(Spec.Pins+15) and not 15;
   if Spec.WithPad then LengthAll:=0 else LengthAll:=LengthPins;
@@ -167,9 +166,9 @@ begin
   Root:=2+Objects+1+LengthAll+1+LengthPins;
   FileBytes:=((Root+NamedWords+Spec.Pins*Stride+1023) shr 10)*4096;
   Request.Source:=@Path;
-  Api.CopyOp(Api.Context,cmDecode,0,@Request);
+  BIO.CopyOp(cmDecode,0,@Request);
   Request.Source:=Request.Target;
-  Api.CopyOp(Api.Context,cmBeginReplace,FileBytes,@Request);
+  BIO.CopyOp(cmBeginReplace,FileBytes,@Request);
   Request.Offset:=0;
   Used:=0;
   Word32(22); Word32(Objects);
@@ -202,6 +201,6 @@ begin
     if Spec.WithPad then begin PinLabel; Pad end else Zeros(4)
   end;
   if Used>0 then Zeros(Length(Block)-Used);
-  Api.CopyOp(Api.Context,cmCommitReplace,0,@Request)
+  BIO.CopyOp(cmCommitReplace,0,@Request)
 end;
 end.

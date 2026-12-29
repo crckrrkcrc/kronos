@@ -1,8 +1,8 @@
 program Patch;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmPatch, ExArmClock, ExArmCopy;
+uses ExArmPatch, ExArmClock, ExArmCopy, StdIO, tskArgs, BIO, osKernel;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const
   Digits: array[0..15] of AnsiChar = '0123456789ABCDEF';
   Up = 128;
@@ -17,7 +17,7 @@ var
 
   procedure Text(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   procedure Help;
@@ -56,14 +56,14 @@ var
     Prefix[Used] := #0;
     Error.Source := @Prefix;
     Error.Target := '';
-    Api.CopyOp(Api.Context,cmFileError,Code,@Error);
-    Api.CopyOp(Api.Context,cmStop,Code,nil)
+    BIO.CopyOp(cmFileError,Code,@Error);
+    BIO.CopyOp(cmStop,Code,nil)
   end;
 
   function Key: Integer;
   begin
-    Api.CopyOp(Api.Context,cmFlush,0,nil);
-    Result := Api.ClockOp(Api.Context,clkReadKey,1,nil);
+    BIO.CopyOp(cmFlush,0,nil);
+    Result := osKernel.ClockOp(clkReadKey,1,nil);
     if Result<0 then Exit(27);
     if Result in [97..122] then Dec(Result,32)
   end;
@@ -74,12 +74,12 @@ var
   begin
     Text('You don''t use flag -w ; Are you realy sure?');
     repeat
-      Api.CopyOp(Api.Context,cmFlush,0,nil);
-      C := Api.ClockOp(Api.Context,clkReadKey,1,nil);
+      BIO.CopyOp(cmFlush,0,nil);
+      C := osKernel.ClockOp(clkReadKey,1,nil);
       if C<0 then Exit(False)
     until C in [Ord('y'),Ord('Y'),Ord('n'),Ord('N')];
     Reply := AnsiChar(C);
-    Api.Write(Api.Context,@Reply,1);
+    StdIO.WriteString(@Reply,1);
     Text(#10);
     Result := C in [Ord('y'),Ord('Y')]
   end;
@@ -88,7 +88,7 @@ var
     Q and cancellation leave the original inode intact. }
   procedure Flush;
   begin
-    if Dirty then Check(Api.PatchOp(Api.Context,pmWrite,PageStart,@Request),'write');
+    if Dirty then Check(BIO.PatchOp(pmWrite,PageStart,@Request),'write');
     Dirty := False
   end;
 
@@ -105,7 +105,7 @@ var
     { Show a zero-padded tail, but write only the original bytes. }
     Page[High(Page)] := 0;
     Page[(Request.Count-1) shr 2] := 0;
-    if Request.Count>0 then Check(Api.PatchOp(Api.Context,pmRead,Offset,@Request),'read')
+    if Request.Count>0 then Check(BIO.PatchOp(pmRead,Offset,@Request),'read')
   end;
 
   procedure Show(Prefix: AnsiChar; Old,New: Cardinal; Width: Integer);
@@ -130,7 +130,7 @@ var
     Hex(Old,8);
     Line[Used] := ' '; Inc(Used);
     Hex(New,Width);
-    Api.Write(Api.Context,@Line,Used);
+    StdIO.WriteString(@Line,Used);
     if (Prefix=#13) and Terminal then Text(#27'[0K')
   end;
 
@@ -164,7 +164,7 @@ var
               else Display[I] := '?';
               Current := Current shr 8
             end;
-            Api.Write(Api.Context,@Display,5);
+            StdIO.WriteString(@Display,5);
             Inc(Address); Direction := ' '; Break
           end;
           8: if Position>0 then begin Dec(Position); Next := Next shr 4 end;
@@ -190,29 +190,29 @@ var
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','m') and Api.HasFlag(Api.Context,'-','e') then
-    Api.Fail(Api.Context,'patch: only XD files are supported',nil);
-  if Api.HasFlag(Api.Context,'-','h') or (Api.WordCount=0) or (Api.Words[0]^=#0) then begin
+  if tskArgs.HasFlag('-','m') and tskArgs.HasFlag('-','e') then
+    StdIO.Fail('patch: only XD files are supported',nil);
+  if tskArgs.HasFlag('-','h') or (tskArgs.WordCount=0) or (tskArgs.WordAt(0)^=#0) then begin
     Help;
     Exit
   end;
-  Path := Api.Words[0];
-  Check(Api.PatchOp(Api.Context,pmOpen,pmModify,Path),'lookup');
-  Bytes := Api.PatchOp(Api.Context,pmSize,0,nil);
+  Path := tskArgs.WordAt(0);
+  Check(BIO.PatchOp(pmOpen,pmModify,Path),'lookup');
+  Bytes := BIO.PatchOp(pmSize,0,nil);
   if Bytes=0 then begin
     Text('no memory'#10);
-    Api.CopyOp(Api.Context,cmStop,1,nil)
+    BIO.CopyOp(cmStop,1,nil)
   end;
   Words := (Bytes+3) shr 2;
   PageStart := -1;
   Dirty := False;
-  Terminal := Api.ClockOp(Api.Context,clkIsTty,0,nil)<>0;
-  if Edit and (Api.HasFlag(Api.Context,'-','w') or Confirm) then begin
+  Terminal := osKernel.ClockOp(clkIsTty,0,nil)<>0;
+  if Edit and (tskArgs.HasFlag('-','w') or Confirm) then begin
     Flush;
-    Check(Api.PatchOp(Api.Context,pmClose,0,nil),'close')
+    Check(BIO.PatchOp(pmClose,0,nil),'close')
   end
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

@@ -1,8 +1,8 @@
 program Ascii;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy;
+uses ExArmCopy, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const Hex: array[0..15] of AnsiChar = '0123456789ABCDEF';
 var Line: array[0..63] of AnsiChar;
     Used,Key: Integer;
@@ -25,14 +25,14 @@ var Line: array[0..63] of AnsiChar;
   procedure PrintLine;
   begin
     Put(#10);
-    Api.Write(Api.Context,@Line,Used);
+    StdIO.WriteString(@Line,Used);
     Used := 0
   end;
 
   procedure Table;
   var Row,Column,N: Integer;
   begin
-    Api.Write(Api.Context,#10'       ',-1);
+    StdIO.WriteString(#10'       ',-1);
     for Column:=0 to 15 do begin Put(' '); Octal(Column,2) end;
     PrintLine;
     for Row:=0 to 15 do begin
@@ -73,19 +73,19 @@ var Line: array[0..63] of AnsiChar;
 
 begin
   Used := 0;
-  if Api.HasFlag(Api.Context,'-','h') then begin
-    Api.Write(Api.Context,'usage:'#10'  ascii [-tre]'#10,-1);
+  if tskArgs.HasFlag('-','h') then begin
+    StdIO.WriteString('usage:'#10'  ascii [-tre]'#10,-1);
     Exit
   end;
-  if Api.HasFlag(Api.Context,'-','t') then begin Table; Exit end;
-  Raw := Api.HasFlag(Api.Context,'-','r');
+  if tskArgs.HasFlag('-','t') then begin Table; Exit end;
+  Raw := tskArgs.HasFlag('-','r');
   repeat
-    Key := Api.CopyOp(Api.Context,cmReadKey,1,nil);
+    Key := BIO.CopyOp(cmReadKey,1,nil);
     if (Key<0) or ((Key=3) and not Raw) then Exit;
     Show(Key)
   until Key=3
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

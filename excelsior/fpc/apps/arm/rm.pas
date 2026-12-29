@@ -1,13 +1,13 @@
 program rm;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi;
+uses StdIO, tskArgs, osFiles;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 begin
-  if Api.Argc<>1 then Api.Fail(Api.Context,'usage: rm PATH',nil);
-  Api.Change(Api.Context,acRemove,Api.Argv[0],nil);
+  if tskArgs.Argc<>1 then StdIO.Fail('usage: rm PATH',nil);
+  osFiles.Remove(tskArgs.Arg(0));
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

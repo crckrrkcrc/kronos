@@ -1,6 +1,6 @@
 program UsrVObj;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmLs, ExArmFile, UsrFileIO;
+uses ExArmLs, ExArmFile, UsrFileIO, StdIO, tskArgs, osFiles;
 
 const
   {$I rpimcode.inc}
@@ -8,7 +8,7 @@ const
 
 { vObj.m lists records and instructions as data. The file may be 16 MiB,
   so keep only bounded input and output buffers on the private user stack. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Data: array[0..MaxTransfer-1] of Byte;
     Pos,Limit,Size,WindowEnd,LengthValue,Tag,Index: Integer;
     Path: TFilePath;
@@ -19,14 +19,14 @@ var Data: array[0..MaxTransfer-1] of Byte;
 
   procedure FlushOutput;
   begin
-    if Pending>0 then Api.Write(Api.Context,@Output,Pending);
+    if Pending>0 then StdIO.WriteString(@Output,Pending);
     Pending:=0
   end;
 
   procedure Fail(Message,Detail: PAnsiChar);
   begin
     FlushOutput;
-    Api.Fail(Api.Context,Message,Detail)
+    StdIO.Fail(Message,Detail)
   end;
 
   procedure CharOut(C: AnsiChar);
@@ -73,7 +73,7 @@ var Data: array[0..MaxTransfer-1] of Byte;
       Count:=Size-Pos;
       if Count>Length(Data) then Count:=Length(Data);
       FlushOutput;
-      ReadAt(Api,Path,Pos,@Data,Count);
+      ReadAt(Path,Pos,@Data,Count);
       Inc(WindowEnd,Count)
     end;
     Result:=Data[Pos and High(Data)]; Inc(Pos)
@@ -169,18 +169,18 @@ var Data: array[0..MaxTransfer-1] of Byte;
   end;
 
 begin
-  if (Api.WordCount=0) or Api.HasFlag(Api.Context,'-','h') then begin
-    Api.Write(Api.Context,'vobj NAME    List Fortran object records and instructions in NAME.o.'#10,-1);
+  if (tskArgs.WordCount=0) or tskArgs.HasFlag('-','h') then begin
+    StdIO.WriteString('vobj NAME    List Fortran object records and instructions in NAME.o.'#10,-1);
     Exit
   end;
-  Pending:=0; Terminal:=Api.ListMx(Api.Context,lmIsTty,0,nil)<>0;
-  WithSuffix(Api,Api.Words[0],'',Path);
+  Pending:=0; Terminal:=osFiles.ListMx(lmIsTty,0,nil)<>0;
+  WithSuffix(tskArgs.WordAt(0),'',Path);
   Index:=0;
   while Path[Index]<>#0 do Inc(Index);
   while (Index>0) and not (Path[Index-1] in ['.','/']) do Dec(Index);
   if (Index>0) and (Path[Index-1]='.') then Path[Index-1]:=#0;
-  WithSuffix(Api,Path,'.o',Path);
-  Size:=FileSize(Api,Path);
+  WithSuffix(Path,'.o',Path);
+  Size:=FileSize(Path);
   if Size>16*1024*1024 then Fail('Too long: ',Path);
   Pos:=0; WindowEnd:=0; Limit:=Size; Used:=0;
   repeat
@@ -237,5 +237,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

@@ -1,6 +1,6 @@
 program MvMx;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmMove;
+uses ExArmCopy, ExArmMove, StdIO, tskArgs, tskEnv, BIO;
 
 type
   TPath = array[0..8191] of AnsiChar;
@@ -20,7 +20,7 @@ begin
   Result := A^=B^
 end;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var
   R: TCopyRequest;
   Home,Pattern,Directory,Source,Target,Name,NewName,Message: TPath;
@@ -31,12 +31,12 @@ var
 
   function CopyOp(Op: Integer; Value: Integer=0): Integer;
   begin
-    Result := Api.CopyOp(Api.Context,Op,Value,@R)
+    Result := BIO.CopyOp(Op,Value,@R)
   end;
 
   procedure Text(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   {$I confirmkey.inc}
@@ -110,7 +110,7 @@ var
   var Value: PAnsiChar;
       Size: LongInt;
   begin
-    if not Api.ArgumentValue(Api.Context,Key,Value,Size) then begin
+    if not tskArgs.ArgumentValue(Key,Value,Size) then begin
       if Night then Exit(High(Integer));
       Exit(0)
     end;
@@ -129,7 +129,7 @@ var
           for a non-indexable bit before testing the digit set. }
         if (S[J+1]<>#0) and not (S[J+1] in ['@','.']) and
            ((S[J+1]<'0') or (S[J+1]>'O')) then
-          Api.Fail(Api.Context,'Bit number outside 0..31',nil);
+          StdIO.Fail('Bit number outside 0..31',nil);
         if not (S[J+1] in ['0'..'9','@','.']) then begin
           Text('illegal use of $ sign'#10);
           Stop(copyBadParam)
@@ -198,7 +198,7 @@ var
       Exit(True)
     end;
     Answer := AnsiChar(C);
-    Api.Write(Api.Context,@Answer,1);
+    StdIO.WriteString(@Answer,1);
     Text(#10);
     if Upper=Ord('Q') then Stop(0);
     if Upper=Ord('I') then Skip := True;
@@ -211,19 +211,19 @@ var
   var Code: Integer;
   begin
     R.Source := Target;
-    Api.MoveOp(Api.Context,mmInfo,0,@R);
+    BIO.MoveOp(mmInfo,0,@R);
     R.Source := Source;
     R.Target := Target;
     if IsDir then
-      Check(Api.MoveOp(Api.Context,mmRename,Ord(Hide),@R),'move_dir',Name)
+      Check(BIO.MoveOp(mmRename,Ord(Hide),@R),'move_dir',Name)
     else if Old then begin
       { major/#/mv.m links first. On a collision the source still exists. }
-      Check(Api.MoveOp(Api.Context,mmLink,Ord(Hide),@R),'unlink',Name);
+      Check(BIO.MoveOp(mmLink,Ord(Hide),@R),'unlink',Name);
       Check(CopyOp(cmUnlink),'link',NewName)
     end else begin
       { major/mv.m explicitly restores a failed link. The XD rename
         primitive leaves both paths intact on failure. Continue the walk. }
-      Code := Api.MoveOp(Api.Context,mmRename,Ord(Hide),@R);
+      Code := BIO.MoveOp(mmRename,Ord(Hide),@R);
       if Code<>0 then Error(Code,'link',NewName)
     end
   end;
@@ -301,7 +301,7 @@ var
   end;
 
 begin
-  if Api.WordCount=0 then begin
+  if tskArgs.WordCount=0 then begin
     Text('   "mv"   files move utility program    (c) KRONOS'#10'usage:'#10+
          '    mv [-qoxdy] [+H|-H] { source_tree } dest_tree [times]'#10+
          '    mv [-qoxdy] [+H|-H]   source_tree [times]'#10'times:'#10);
@@ -311,12 +311,12 @@ begin
          '                                         Ned, Jan 17 90'#10);
     Exit
   end;
-  Existing := Api.HasFlag(Api.Context,'-','o');
-  Exclusive := Api.HasFlag(Api.Context,'-','x');
-  Hidden := Api.HasFlag(Api.Context,'+','H');
-  Visible := Api.HasFlag(Api.Context,'-','H');
-  Dirs := Api.HasFlag(Api.Context,'-','d');
-  Sys := Api.HasFlag(Api.Context,'-','y');
+  Existing := tskArgs.HasFlag('-','o');
+  Exclusive := tskArgs.HasFlag('-','x');
+  Hidden := tskArgs.HasFlag('+','H');
+  Visible := tskArgs.HasFlag('-','H');
+  Dirs := tskArgs.HasFlag('-','d');
+  Sys := tskArgs.HasFlag('-','y');
   if Existing and Exclusive then begin
     Text('invalid flag''s combination -o -x'#10); Stop(copyBadParam)
   end;
@@ -330,15 +330,15 @@ begin
   if (LastWrite<FirstWrite) or (LastCreate<FirstCreate) then begin
     Text('invalid time range'); Stop(copyBadParam)
   end;
-  Old := Api.GetEnv(Api.Context,'NAME',Command,N) and (N=9) and Equal(Command,'oldmv.pas');
+  Old := tskEnv.GetEnv('NAME',Command,N) and (N=9) and Equal(Command,'oldmv.pas');
   Terminal := CopyOp(cmInteractive)<>0;
-  Prompt := Terminal and not Api.HasFlag(Api.Context,'-','q');
-  Last := Api.WordCount-1;
+  Prompt := Terminal and not tskArgs.HasFlag('-','q');
+  Last := tskArgs.WordCount-1;
   if Last=0 then SetHome('.')
-  else begin SetHome(Api.Words[Last]); Dec(Last) end;
-  for I:=0 to Last do Walk(Api.Words[I])
+  else begin SetHome(tskArgs.WordAt(Last)); Dec(Last) end;
+  for I:=0 to Last do Walk(tskArgs.WordAt(I))
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

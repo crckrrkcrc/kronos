@@ -17,12 +17,12 @@ var
 
   function CopyOp(Op: Integer; Value: Integer=0): Integer;
   begin
-    Result := Api.CopyOp(Api.Context,Op,Value,@R)
+    Result := BIO.CopyOp(Op,Value,@R)
   end;
 
   procedure Text(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   procedure Stop(Code: Integer);
@@ -70,7 +70,7 @@ var
   procedure CheckName(S: PAnsiChar);
   begin
     { The translated programs use STR32. Reject overflow before any change. }
-    if EncodedLength(S)>32 then Api.Fail(Api.Context,'String too long',nil)
+    if EncodedLength(S)>32 then StdIO.Fail('String too long',nil)
   end;
 
   procedure Error(Code: Integer; Operation,Path: PAnsiChar; Position: Integer=-1);
@@ -115,7 +115,7 @@ var
   var Value: PAnsiChar;
       Size: LongInt;
   begin
-    if not Api.ArgumentValue(Api.Context,Key,Value,Size) then begin
+    if not tskArgs.ArgumentValue(Key,Value,Size) then begin
       if Night then Exit(High(Integer));
       Exit(0)
     end;
@@ -156,7 +156,7 @@ var
     until False;
     if Result=#24 then Text('^X'#10)
     else begin
-      Api.Write(Api.Context,@Result,1);
+      StdIO.WriteString(@Result,1);
       Text(#10)
     end
   end;

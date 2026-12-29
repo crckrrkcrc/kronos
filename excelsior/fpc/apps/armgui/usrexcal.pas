@@ -1,11 +1,11 @@
 program UsrExCal;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmArchive, ExArmCopy;
+uses ExArmArchive, ExArmCopy, StdIO, tskArgs, BIO;
 
 { ExExCal grammar. The current character is already consumed, except at EOF.
   Values are 32-bit words. A format directive changes how subsequent numbers
   and operators interpret them. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 var
   Buf: TArmNumber;
   Input: TCopyRequest;
@@ -15,7 +15,7 @@ var
 
   procedure Invalid;
   begin
-    Api.Fail(Api.Context,'invalid expression',nil)
+    StdIO.Fail('invalid expression',nil)
   end;
 
   procedure Next;
@@ -49,7 +49,7 @@ var
       else begin Invalid; Exit(0) end
     end;
     Buf.A:=A; Buf.B:=B;
-    if Api.FileOp(Api.Context,Service,Ord(Op),@Buf)=0 then Invalid;
+    if BIO.FileOp(Service,Ord(Op),@Buf)=0 then Invalid;
     Result:=Buf.A
   end;
 
@@ -63,7 +63,7 @@ var
     case Ch of
       '0'..'9': begin
         Buf.B:=Ord(Floating);
-        P:=Api.FileOp(Api.Context,arScan,P-1,@Buf);
+        P:=BIO.FileOp(arScan,P-1,@Buf);
         if P=0 then Invalid;
         Result:=Buf.A
       end;
@@ -120,22 +120,22 @@ var
 
   procedure Add(C: AnsiChar);
   begin
-    if N>=255 then Api.Fail(Api.Context,'expression longer than 255 bytes',nil);
+    if N>=255 then StdIO.Fail('expression longer than 255 bytes',nil);
     Buf.Text[N]:=C;
     Inc(N)
   end;
 
 begin
-  if (Api.Argc=0) or ((Api.Argc=1) and (Api.Argv[0][0]='-') and
-     (Api.Argv[0][1]='h') and (Api.Argv[0][2]=#0)) then begin
-    Api.Write(Api.Context,'usage: excal.pas EXPRESSION'#10,-1);
+  if (tskArgs.Argc=0) or ((tskArgs.Argc=1) and (tskArgs.Arg(0)[0]='-') and
+     (tskArgs.Arg(0)[1]='h') and (tskArgs.Arg(0)[2]=#0)) then begin
+    StdIO.WriteString('usage: excal.pas EXPRESSION'#10,-1);
     Exit
   end;
   N:=0;
-  for I:=0 to Api.Argc-1 do begin
+  for I:=0 to tskArgs.Argc-1 do begin
     if N<>0 then Add(' ');
-    Input.Source:=Api.Argv[I];
-    Api.CopyOp(Api.Context,cmEncode,0,@Input);
+    Input.Source:=tskArgs.Arg(I);
+    BIO.CopyOp(cmEncode,0,@Input);
     while Input.Target^<>#0 do begin Add(Input.Target^); Inc(Input.Target) end
   end;
   Buf.Text[N]:=#0;
@@ -148,9 +148,9 @@ begin
     while (N>0) and (Buf.Text[N-1]<=' ') do Dec(N)
   end else if Ch<>#0 then Invalid;
   Buf.A:=Value; Buf.B:=N;
-  if Api.FileOp(Api.Context,arFormat,Ord(Fmt),@Buf)=0 then Invalid
+  if BIO.FileOp(arFormat,Ord(Fmt),@Buf)=0 then Invalid
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

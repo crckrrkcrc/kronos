@@ -1,14 +1,14 @@
 program UsrHel;
 {$mode objfpc}{$H+}{$J-}
-uses ExProgram, ExArmApi;
+uses StdIO;
 
 {$I usrhel.inc}
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 begin
-  Api.Write(Api.Context,@Font[0],SizeOf(Font))
+  StdIO.WriteString(@Font[0],SizeOf(Font))
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

@@ -1,8 +1,8 @@
 program UsrChp;
 {$mode objfpc}{$H+}{$B-}{$J-}{$codepage utf8}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmModel;
+uses ExArmCopy, ExArmModel, StdIO, tskArgs, tskEnv, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Chip: TModelNode;
     Action: Integer;
   {$define ModelEditor}
@@ -12,8 +12,8 @@ var Chip: TModelNode;
   begin
     if Value<0 then begin
       Text('-');
-      Api.WriteNumber(Api.Context,Cardinal(0)-Cardinal(Value))
-    end else Api.WriteNumber(Api.Context,Value)
+      StdIO.WriteNumber(Cardinal(0)-Cardinal(Value))
+    end else StdIO.WriteNumber(Value)
   end;
 
   function Coordinate(Prompt: PAnsiChar): LongInt;
@@ -44,14 +44,14 @@ var Chip: TModelNode;
       if (Digit>=Base) or ((Base=10) and (N>214748364)) or
          ((Base=16) and (N>134217728)) or ((Base=8) and (N>268435456)) or
          ((Base=2) and (N>1073741824)) then
-        Api.Fail(Api.Context,'invalid coordinate',nil);
+        StdIO.Fail('invalid coordinate',nil);
       N:=N*Cardinal(Base);
-      if (N>Limit) or (Cardinal(Digit)>Limit-N) then Api.Fail(Api.Context,'invalid coordinate',nil);
+      if (N>Limit) or (Cardinal(Digit)>Limit-N) then StdIO.Fail('invalid coordinate',nil);
       Inc(N,Digit);
       Inc(I)
     until Line[I] in [#0,#9,' '];
     while Line[I] in [#9,' '] do Inc(I);
-    if Line[I]<>#0 then Api.Fail(Api.Context,'invalid coordinate',nil);
+    if Line[I]<>#0 then StdIO.Fail('invalid coordinate',nil);
     if Negative then Result:=LongInt(Cardinal(0)-N) else Result:=LongInt(N)
   end;
 
@@ -63,19 +63,19 @@ var Chip: TModelNode;
   begin
     I:=0;
     while Next(Chip.Id,I,Pin) do begin
-      Api.FileOp(Api.Context,moLocation,Pin.Id,@Place);
+      BIO.FileOp(moLocation,Pin.Id,@Place);
       if Pin.Signal=0 then Continue;
-      More:=Api.FileOp(Api.Context,moStart,Pin.Signal,@Track)<>0;
+      More:=BIO.FileOp(moStart,Pin.Signal,@Track)<>0;
       if Insert then begin
         Track.X1:=Place.X; Track.X2:=Place.X;
         Track.Y1:=Place.Y; Track.Y2:=Place.Y;
         Track.Size:=26; Track.ViasSize:=1; Track.Fixed:=1; Track.Layer:=3;
-        Api.FileOp(Api.Context,moAppend,0,@Track)
+        BIO.FileOp(moAppend,0,@Track)
       end else while More do begin
         if (Track.X1=Place.X) and (Track.X2=Place.X) and
            (Track.Y1=Place.Y) and (Track.Y2=Place.Y) then
-          Api.FileOp(Api.Context,moRemove,0,nil);
-        More:=Api.FileOp(Api.Context,moAdvance,0,@Track)<>0
+          BIO.FileOp(moRemove,0,nil);
+        More:=BIO.FileOp(moAdvance,0,@Track)<>0
       end
     end
   end;
@@ -90,7 +90,7 @@ var Chip: TModelNode;
     if Key='y' then begin
       if MovePads then Pads(False);
       Chip.X:=X; Chip.Y:=Y; Chip.R:=R;
-      Api.FileOp(Api.Context,moPosition,Chip.Id,@Chip);
+      BIO.FileOp(moPosition,Chip.Id,@Chip);
       if MovePads then Pads(True)
     end;
     Text(#10)
@@ -103,10 +103,10 @@ var Chip: TModelNode;
     Pads(False);
     I:=0;
     while Next(Chip.Id,I,Pin) do begin
-      if Pin.Signal<>0 then Api.FileOp(Api.Context,moUnlink,Pin.Signal,@Pin);
-      Api.FileOp(Api.Context,moUnlink,Board,@Pin)
+      if Pin.Signal<>0 then BIO.FileOp(moUnlink,Pin.Signal,@Pin);
+      BIO.FileOp(moUnlink,Board,@Pin)
     end;
-    Api.FileOp(Api.Context,moUnlink,Board,@Chip)
+    BIO.FileOp(moUnlink,Board,@Chip)
   end;
 
 begin
@@ -126,9 +126,9 @@ begin
         5: begin Kill; Break end;
       else Text('Непонятная команда.'#10) end
     until False;
-  Api.FileOp(Api.Context,moSave,Board,nil)
+  BIO.FileOp(moSave,Board,nil)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

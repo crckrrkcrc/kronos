@@ -1,8 +1,8 @@
 program RmMx;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy;
+uses ExArmCopy, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const
   BadArgument = copyBadParam;
   EmptyDirectorySize = 64; { Two 32-byte XD entries, . and .. }
@@ -73,7 +73,7 @@ var
   end;
 
 begin
-  if (Api.WordCount=0) or Api.HasFlag(Api.Context,'-','h') then begin
+  if (tskArgs.WordCount=0) or tskArgs.HasFlag('-','h') then begin
     Text('  "rm"  remove files tree utility program (c) KRONOS'#10+
          'usage:'#10+
          '   rm [-qTdyzl] {file_tree} [times]'#10+
@@ -81,12 +81,12 @@ begin
          '                                    Leopold, Dec 18 89'#10);
     Exit
   end;
-  Dirs := Api.HasFlag(Api.Context,'-','d');
-  Prompt := not Api.HasFlag(Api.Context,'-','q');
-  Verbose := not Api.HasFlag(Api.Context,'-','l');
-  SystemFiles := Api.HasFlag(Api.Context,'-','y');
-  Devices := Api.HasFlag(Api.Context,'-','z');
-  Tree := Api.HasFlag(Api.Context,'-','T');
+  Dirs := tskArgs.HasFlag('-','d');
+  Prompt := not tskArgs.HasFlag('-','q');
+  Verbose := not tskArgs.HasFlag('-','l');
+  SystemFiles := tskArgs.HasFlag('-','y');
+  Devices := tskArgs.HasFlag('-','z');
+  Tree := tskArgs.HasFlag('-','T');
   Times;
   CheckTime := (FirstWrite<>0) or (FirstCreate<>0) or
                (LastWrite<>High(Integer)) or (LastCreate<>High(Integer));
@@ -98,9 +98,9 @@ begin
     end;
     Verbose := False
   end;
-  for I:=0 to Api.WordCount-1 do Walk(Api.Words[I])
+  for I:=0 to tskArgs.WordCount-1 do Walk(tskArgs.WordAt(I))
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

@@ -1,8 +1,8 @@
 program UsrPrg48;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExArmCopy, ExArmLegacy, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const Samples=8;
       ImageSize=2048;
       RecordBytes=32;
@@ -17,11 +17,11 @@ var Rom: array[0..ImageSize-1,0..Samples-1] of Byte;
   procedure Prompt(LabelText: PAnsiChar);
   var K,Count: Integer;
   begin
-    Api.Write(Api.Context,LabelText,-1);
-    Api.CopyOp(Api.Context,cmFlush,0,nil);
+    StdIO.WriteString(LabelText,-1);
+    BIO.CopyOp(cmFlush,0,nil);
     Count:=0;
     repeat
-      K:=Api.CopyOp(Api.Context,cmReadKey,1,nil);
+      K:=BIO.CopyOp(cmReadKey,1,nil);
       if K<0 then CheckIO(copyNoData,'Edit.ReadString');
       if K in [10,13,30] then Break;
       if K in [8,127] then begin
@@ -32,7 +32,7 @@ var Rom: array[0..ImageSize-1,0..Samples-1] of Byte;
       end
     until False;
     Output[Count]:=#0;
-    Api.Write(Api.Context,#10,1)
+    StdIO.WriteString(#10,1)
   end;
 
   function GetByte: LongInt;
@@ -64,20 +64,20 @@ var Rom: array[0..ImageSize-1,0..Samples-1] of Byte;
       Sum:=0;
       if GetByte<>1 then Continue;
       if GetByte<>0 then begin
-        Api.Write(Api.Context,'Illegal record format.'#10,-1);
+        StdIO.WriteString('Illegal record format.'#10,-1);
         Exit(False)
       end;
       Count:=GetWord-6;
       Location:=GetWord;
       if (Count>0) and (Location>ImageSize-Count) then
-        Api.Fail(Api.Context,'ROM address out of range',nil);
+        StdIO.Fail('ROM address out of range',nil);
       while Count>0 do begin
         Rom[Location,0]:=GetByte;
         Inc(Location); Dec(Count)
       end;
       GetByte;
       if Sum and 255<>0 then begin
-        Api.Write(Api.Context,'Check summ error.'#10,-1);
+        StdIO.WriteString('Check summ error.'#10,-1);
         Exit(False)
       end
     end;
@@ -96,11 +96,11 @@ var Rom: array[0..ImageSize-1,0..Samples-1] of Byte;
         for Sample:=0 to Samples-1 do if Rom[I,Sample] and Mask<>0 then Inc(Count);
         if Count>=7 then Value:=Value or Mask
         else if Count>=2 then begin
-          Api.Write(Api.Context,'Bad ',4);
+          StdIO.WriteString('Bad ',4);
           Hex(I,3);
-          Api.Write(Api.Context,': ',2);
-          Api.WriteNumber(Api.Context,Count);
-          Api.Write(Api.Context,#10,1)
+          StdIO.WriteString(': ',2);
+          StdIO.WriteNumber(Count);
+          StdIO.WriteString(#10,1)
         end
       end;
       Rom[I,0]:=Value
@@ -132,10 +132,10 @@ var Rom: array[0..ImageSize-1,0..Samples-1] of Byte;
 
 begin
   if HelpOnly('usage: prg48.pas [-r|-w] FILE  Convert ABS and ROM files. Enter the output name at the prompt.'#10) then Exit;
-  Reading:=not Api.HasFlag(Api.Context,'-','w');
-  if Reading and not Api.HasFlag(Api.Context,'-','r') then Exit;
-  if Api.WordCount=0 then CheckIO(copyBadName,'');
-  Input:=Api.Words[0];
+  Reading:=not tskArgs.HasFlag('-','w');
+  if Reading and not tskArgs.HasFlag('-','r') then Exit;
+  if tskArgs.WordCount=0 then CheckIO(copyBadName,'');
+  Input:=tskArgs.WordAt(0);
   for I:=0 to High(Rom) do for J:=0 to Samples-1 do Rom[I,J]:=0;
   if Reading then begin
     if not ReadAbs then Exit;
@@ -151,5 +151,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

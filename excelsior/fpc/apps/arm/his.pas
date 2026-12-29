@@ -1,24 +1,23 @@
 program his;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
 var Id: LongInt;
     Line: PAnsiChar;
-  {$I shelltool.inc}
 
 begin
-  if Api.Argc>1 then Fail('usage: his [TASK]');
-  if Api.Argc=1 then begin
-    Id := Api.Service(shInteger,0,nil);
-    Api.Service(shHistory,Id,@Line)
+  if tskArgs.Argc>1 then StdIO.Fail('usage: his [TASK]');
+  if tskArgs.Argc=1 then begin
+    Id := Tasks.IntegerArg(0);
+    Line := Tasks.History(Id)
   end else begin
-    Api.Service(shLastError,0,@Line);
+    Line := Tasks.LastError;
     if Line^=#0 then Exit
   end;
-  Text(Line); Text(#10)
+  StdIO.WriteString(Line); StdIO.WriteString(#10)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

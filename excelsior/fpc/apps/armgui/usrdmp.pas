@@ -1,8 +1,8 @@
 program UsrDmp;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExArmCopy, ExArmLegacy, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Memory: array[0..65535] of Cardinal;
     Offset,N,I,K: LongInt;
     Address,Value: Cardinal;
@@ -22,15 +22,15 @@ begin
   repeat
     Address:=Address and $FFFFFF;
     if Address>High(Memory) then Address:=High(Memory);
-    Hex(Address,8); Api.Write(Api.Context,'=',1);
-    Hex(Memory[Address],8); Api.Write(Api.Context,' ',1);
-    Api.CopyOp(Api.Context,cmFlush,0,nil);
+    Hex(Address,8); StdIO.WriteString('=',1);
+    Hex(Memory[Address],8); StdIO.WriteString(' ',1);
+    BIO.CopyOp(cmFlush,0,nil);
     Entered:=False;
     Value:=0;
     repeat
-      K:=Api.CopyOp(Api.Context,cmReadKey,1,nil);
+      K:=BIO.CopyOp(cmReadKey,1,nil);
       case K of
-        -1,Ord('q'): begin Api.Write(Api.Context,#10,1); Exit end;
+        -1,Ord('q'): begin StdIO.WriteString(#10,1); Exit end;
         10,13: begin
           if Entered then Memory[Address]:=Value;
           if K=10 then Inc(Address) else if Address>0 then Dec(Address);
@@ -38,22 +38,22 @@ begin
         end;
         Ord('/'): begin
           if Entered then Address:=Value else Address:=Memory[Address];
-          Api.Write(Api.Context,'/',1);
+          StdIO.WriteString('/',1);
           Break
         end;
         Ord('0')..Ord('9'),Ord('a')..Ord('f'): begin
           if K>=Ord('a') then I:=K-Ord('a')+10 else I:=K-Ord('0');
           Value:=(Value shl 4) or Cardinal(I);
           Entered:=True;
-          Api.Write(Api.Context,PAnsiChar(@K),1);
-          Api.CopyOp(Api.Context,cmFlush,0,nil)
+          StdIO.WriteString(PAnsiChar(@K),1);
+          BIO.CopyOp(cmFlush,0,nil)
         end
       end
     until False;
-    Api.Write(Api.Context,#10,1)
+    StdIO.WriteString(#10,1)
   until False
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

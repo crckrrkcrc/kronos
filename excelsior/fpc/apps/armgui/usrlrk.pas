@@ -1,6 +1,6 @@
 program UsrLRK;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmFile, ExArmGrammar;
+uses ExArmFile, ExArmGrammar, StdIO, tskArgs, BIO, osKernel;
 
 { src/users/eugene/ada/lrk.m, algorithm 5.8. Symbol 0 is char_null,
   which terminates each production and denotes end of input. }
@@ -51,7 +51,7 @@ begin
   Result:=A^=B^
 end;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Names: array[0..SymbolLimit-1] of TName;
     Heads: array[0..SymbolLimit-1] of Integer;
     First: array[0..SymbolLimit-1] of TSymbols;
@@ -66,7 +66,7 @@ var Names: array[0..SymbolLimit-1] of TName;
 
   procedure Require(Valid: Boolean; Reason: PAnsiChar; Detail: PAnsiChar=nil);
   begin
-    if not Valid then Api.Fail(Api.Context,Reason,Detail)
+    if not Valid then StdIO.Fail(Reason,Detail)
   end;
 
   function ReadLine: PAnsiChar;
@@ -75,7 +75,7 @@ var Names: array[0..SymbolLimit-1] of TName;
     N:=0;
     repeat
       if NextByte=Available then begin
-        Available:=Api.ReadInput(Api.Context,@Input,Chunk);
+        Available:=BIO.ReadInput(@Input,Chunk);
         NextByte:=0
       end;
       if Available=0 then C:=-1 else begin
@@ -135,7 +135,7 @@ var Names: array[0..SymbolLimit-1] of TName;
       I,Id,N: Integer;
   begin
     Chunk:=SizeOf(Input);
-    if Api.OpenInput(Api.Context,nil)>0 then Chunk:=1;
+    if BIO.OpenInput(nil)>0 then Chunk:=1;
     NextByte:=0; Available:=0;
     Symbols:=1;
     Terminals:=0;
@@ -184,8 +184,8 @@ var Names: array[0..SymbolLimit-1] of TName;
       end;
       Inc(RuleCount)
     until False;
-    if Api.WordCount=1 then Token:=Api.Words[0] else Token:=ReadLine;
-    Api.CloseInput(Api.Context);
+    if tskArgs.WordCount=1 then Token:=tskArgs.WordAt(0) else Token:=ReadLine;
+    BIO.CloseInput;
     Axiom:=Lookup(Token);
     Require(Axiom>=Terminals,'unknown start symbol ',Token);
     for I:=Terminals to Symbols-1 do
@@ -289,7 +289,7 @@ var Names: array[0..SymbolLimit-1] of TName;
       N: Integer;
   begin
     R.Path:=nil; R.Buffer:=@State; R.Count:=SizeOf(State);
-    N:=Api.FileOp(Api.Context,agFetch,Id,@R);
+    N:=BIO.FileOp(agFetch,Id,@R);
     Require((State.Count>0) and (State.Count<=ItemLimit) and
       (N=SizeOfState(State.Count)),'invalid situation set')
   end;
@@ -336,7 +336,7 @@ var Names: array[0..SymbolLimit-1] of TName;
     CheckConflicts;
     Current.Link:=Buckets[Slot];
     R.Path:=nil; R.Buffer:=@Current; R.Count:=SizeOfState(Current.Count);
-    Require(Api.FileOp(Api.Context,agSave,0,@R)=StateCount,'invalid situation set');
+    Require(BIO.FileOp(agSave,0,@R)=StateCount,'invalid situation set');
     Buckets[Slot]:=StateCount+1;
     Text('situation set '); Decimal(StateCount,4); Text(' ('); Decimal(Current.Count,4); Put(')');
     if Parent>=0 then begin Text(', mark '); Decimal(Parent) end;
@@ -357,7 +357,7 @@ var Names: array[0..SymbolLimit-1] of TName;
     Save(-1);
     I:=0;
     while I<StateCount do begin
-      Api.Yield(Api.Context);
+      osKernel.Yield;
       Fetch(I,Source);
       for X:=1 to Symbols-1 do begin
         Current.Count:=0;
@@ -379,8 +379,8 @@ var Names: array[0..SymbolLimit-1] of TName;
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','h') or (Api.WordCount>1) then begin
-    Api.Write(Api.Context,'usage: lrk.pas [START] < GRAMMAR'#10+
+  if tskArgs.HasFlag('-','h') or (tskArgs.WordCount>1) then begin
+    StdIO.WriteString('usage: lrk.pas [START] < GRAMMAR'#10+
       'terminals, *, nonterminals, $, rules (LEFT RIGHT ...), $, START'#10,-1);
     Exit
   end;
@@ -394,5 +394,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

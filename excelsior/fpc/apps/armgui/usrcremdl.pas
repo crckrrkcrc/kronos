@@ -1,8 +1,8 @@
 program UsrCreMdl;
 {$mode objfpc}{$H+}{$B-}{$J-}{$codepage utf8}
-uses ExProgram, ExArmApi, ExArmCopy, UsrFootprint;
+uses ExArmCopy, UsrFootprint, StdIO, tskArgs, BIO, Terminal;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var
   Spec: TPackage;
   Request: TCopyRequest;
@@ -14,17 +14,17 @@ var
   begin
     { Terminal.print used the guest character set. }
     Request.Source:=S;
-    Api.CopyOp(Api.Context,cmEncode,0,@Request);
-    Api.Write(Api.Context,Request.Target,-1)
+    BIO.CopyOp(cmEncode,0,@Request);
+    StdIO.WriteString(Request.Target,-1)
   end;
 
   function Parameter(Key: PAnsiChar): LongInt;
   begin
-    if not Api.ArgumentNumber(Api.Context,Key,Result) or (Result<0) then Result:=0
+    if not tskArgs.ArgumentNumber(Key,Result) or (Result<0) then Result:=0
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','h') then begin
+  if tskArgs.HasFlag('-','h') then begin
     Message('Ключи:'#10+
       'p=n  количество выводов;'#10+
       'd=n  двурядный корпус, расстояние между рядами n*2.5mm;'#10+
@@ -34,43 +34,43 @@ begin
       '-q   отмена запроса подтверждения.'#10);
     Exit
   end;
-  if not Api.ArgumentNumber(Api.Context,'p',Spec.Pins) then begin
+  if not tskArgs.ArgumentNumber('p',Spec.Pins) then begin
     Message('Укажите количество выводов: p=...'#10);
     Exit
   end;
-  if (Api.WordCount=0) or (Api.Words[0][0]=#0) then begin
+  if (tskArgs.WordCount=0) or (tskArgs.WordAt(0)[0]=#0) then begin
     Message('Укажите имя модели.'#10);
     Exit
   end;
   { Model.String has 16 bytes including the trailing zero, in KOI8-R. }
-  Request.Source:=Api.Words[0];
-  Api.CopyOp(Api.Context,cmEncode,0,@Request);
+  Request.Source:=tskArgs.WordAt(0);
+  BIO.CopyOp(cmEncode,0,@Request);
   I:=0;
   while (I<High(Name)) and (Request.Target[I]<>#0) do begin
     Name[I]:=Request.Target[I];
     Inc(I)
   end;
   Name[I]:=#0;
-  if Api.HasFlag(Api.Context,'-','q') then begin
-    Api.Write(Api.Context,@Name,I);
-    Api.Write(Api.Context,#10,1)
+  if tskArgs.HasFlag('-','q') then begin
+    StdIO.WriteString(@Name,I);
+    StdIO.WriteString(#10,1)
   end else begin
     Message('Создать модель ');
-    Api.Write(Api.Context,@Name,I);
-    Api.Write(Api.Context,'? ',2);
-    Api.CopyOp(Api.Context,cmFlush,0,@Request);
+    StdIO.WriteString(@Name,I);
+    StdIO.WriteString('? ',2);
+    BIO.CopyOp(cmFlush,0,@Request);
     repeat
-      Ch:=AnsiChar(Api.CopyOp(Api.Context,cmReadKey,0,@Request));
+      Ch:=AnsiChar(BIO.CopyOp(cmReadKey,0,@Request));
       case Ch of
         #0,'n','N': Exit;
         'y','Y': Break;
       else
-        Api.Write(Api.Context,#7,1);
-        Api.CopyOp(Api.Context,cmFlush,0,@Request)
+        StdIO.WriteString(#7,1);
+        BIO.CopyOp(cmFlush,0,@Request)
       end
     until False;
-    Api.Write(Api.Context,@Ch,1);
-    Api.Write(Api.Context,#10,1)
+    StdIO.WriteString(@Ch,1);
+    StdIO.WriteString(#10,1)
   end;
   if Spec.Pins<0 then Spec.Pins:=0;
   Spec.WithPad:=False;
@@ -83,9 +83,9 @@ begin
   end else begin
     Spec.Layout:=SingleRow; Spec.Pitch:=Spacing*48
   end;
-  SavePackage(Api,@Name,Spec)
+  SavePackage(@Name,Spec)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

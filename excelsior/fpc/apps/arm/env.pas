@@ -1,31 +1,31 @@
 program env;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi;
+uses StdIO, tskArgs, tskEnv;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Value: PAnsiChar;
     Count,I: LongInt;
 begin
-  case Api.Argc of
+  case tskArgs.Argc of
     0: begin
          I := 0;
-         while Api.EnvAt(Api.Context,I,Value,Count) do
+         while tskEnv.EnvAt(I,Value,Count) do
          begin
-           Api.Write(Api.Context,Value,Count);
-           Api.Write(Api.Context,#10,1);
+           StdIO.WriteString(Value,Count);
+           StdIO.WriteString(#10,1);
            Inc(I);
          end;
        end;
     1: begin
-         if not Api.GetEnv(Api.Context,Api.Argv[0],Value,Count) then
-           Api.Fail(Api.Context,'unknown variable: ',Api.Argv[0]);
-         Api.Write(Api.Context,Value,Count);
-         Api.Write(Api.Context,#10,1);
+         if not tskEnv.GetEnv(tskArgs.Arg(0),Value,Count) then
+           StdIO.Fail('unknown variable: ',tskArgs.Arg(0));
+         StdIO.WriteString(Value,Count);
+         StdIO.WriteString(#10,1);
        end;
-  else Api.Fail(Api.Context,'usage: env [NAME]',nil);
+  else StdIO.Fail('usage: env [NAME]',nil);
   end;
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

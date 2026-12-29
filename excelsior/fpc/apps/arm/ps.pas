@@ -1,8 +1,8 @@
 program ps;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
 var Users,Memory,Terminal,All: Boolean;
     Item: TToolTask;
     I,J,Count,Id: LongInt;
@@ -11,63 +11,63 @@ var Users,Memory,Terminal,All: Boolean;
 
   procedure Show;
   begin
-    Number(Item.Id); Text(' '); Text(Item.Name); Text(' '); Text(Item.State);
+    StdIO.WriteNumber(Item.Id); StdIO.WriteString(' '); StdIO.WriteString(Item.Name); StdIO.WriteString(' '); StdIO.WriteString(Item.State);
     if Users then begin
-      Text(' user='); Text(Item.UserName); Text(' group='); Text(Item.GroupName);
-      if Item.Privileged then Text(' +')
+      StdIO.WriteString(' user='); StdIO.WriteString(Item.UserName); StdIO.WriteString(' group='); StdIO.WriteString(Item.GroupName);
+      if Item.Privileged then StdIO.WriteString(' +')
     end;
     if Memory then begin
-      Text(' stack='); Number(Item.StackBytes);
-      Text(' code='); Number(Item.CodeBytes);
-      Text(' files='); Number(Item.OpenFiles)
+      StdIO.WriteString(' stack='); StdIO.WriteNumber(Item.StackBytes);
+      StdIO.WriteString(' code='); StdIO.WriteNumber(Item.CodeBytes);
+      StdIO.WriteString(' files='); StdIO.WriteNumber(Item.OpenFiles)
     end;
     if Terminal then begin
-      if Item.Tty then Text(' tty=terminal') else Text(' tty=-')
+      if Item.Tty then StdIO.WriteString(' tty=terminal') else StdIO.WriteString(' tty=-')
     end;
     if Users or Memory or Terminal then begin
-      Text(' parent='); Number(Item.Parent);
-      Text(' elapsed='); Text(Item.Elapsed); Text('ms');
-      if Item.Info^<>#0 then begin Text(' info='); Text(Item.Info) end
+      StdIO.WriteString(' parent='); StdIO.WriteNumber(Item.Parent);
+      StdIO.WriteString(' elapsed='); StdIO.WriteString(Item.Elapsed); StdIO.WriteString('ms');
+      if Item.Info^<>#0 then begin StdIO.WriteString(' info='); StdIO.WriteString(Item.Info) end
     end;
-    Text(#10)
+    StdIO.WriteString(#10)
   end;
 
 begin
-  if Api.Argc=0 then begin
-    Number(Api.Service(shTaskId,0,nil));
-    Text(' shell running'#10);
+  if tskArgs.Argc=0 then begin
+    StdIO.WriteNumber(Tasks.SelfId);
+    StdIO.WriteString(' shell running'#10);
     J := 0;
-    while Api.Service(shJob,J,@Line)<>0 do begin
-      Text(Line); Text(#10); Inc(J)
+    while Tasks.Job(J,Line) do begin
+      StdIO.WriteString(Line); StdIO.WriteString(#10); Inc(J)
     end;
     Exit
   end;
   Users := False; Memory := False; Terminal := False; All := False;
   I := 0;
-  while (I<Api.Argc) and (Api.Argv[I][0]='-') do begin
-    Arg := Api.Argv[I];
+  while (I<tskArgs.Argc) and (tskArgs.Arg(I)[0]='-') do begin
+    Arg := tskArgs.Arg(I);
     if Same(Arg,'-usr') then Users := True
     else if Same(Arg,'-mem') then Memory := True
     else if Same(Arg,'-tty') then Terminal := True
     else if Same(Arg,'-l') then begin Users := True; Memory := True; Terminal := True end
     else if Same(Arg,'-all') then All := True
-    else Fail('unknown ps option: ',Arg);
+    else StdIO.Fail('unknown ps option: ',Arg);
     Inc(I)
   end;
-  Count := Api.Service(shTasks,Ord(Users),nil);
-  if I=Api.Argc then begin
+  Count := Tasks.ListTasks(Users);
+  if I=tskArgs.Argc then begin
     for J:=0 to Count-1 do begin
-      Api.Service(shTask,J,@Item);
+      Tasks.TaskAt(J,Item);
       if All or Item.Mine then Show
     end
-  end else while I<Api.Argc do begin
-    Id := Api.Service(shInteger,I,nil);
-    if Api.Service(shTaskById,Id,@Item)=0 then Fail('unknown task: ',Api.Argv[I]);
+  end else while I<tskArgs.Argc do begin
+    Id := Tasks.IntegerArg(I);
+    if not Tasks.TaskById(Id,Item) then StdIO.Fail('unknown task: ',tskArgs.Arg(I));
     Show;
     Inc(I)
   end
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

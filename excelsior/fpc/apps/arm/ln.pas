@@ -1,8 +1,8 @@
 program Ln;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmMove;
+uses ExArmCopy, ExArmMove, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const
   BadArgument = 1;
   IsDirectory = $A0;
@@ -38,7 +38,7 @@ var
         C := S[J+1];
         if not (C in ['@','.','0'..'9']) then begin
           { The translated BITSET membership test first checks its bit index. }
-          if (C<'0') or (C>'O') then Api.Fail(Api.Context,'Bit number outside 0..31',nil);
+          if (C<'0') or (C>'O') then StdIO.Fail('Bit number outside 0..31',nil);
           Text('illegal use of $ sign'#10);
           Stop(BadArgument)
         end;
@@ -144,7 +144,7 @@ var
     R.Created := Created;
     if not InRange or not Accept then Exit;
     R.Source := Target;
-    Api.MoveOp(Api.Context,mmInfo,0,@R);
+    BIO.MoveOp(mmInfo,0,@R);
     if not (Existing or Exclusive) then CheckDirectory(Directory);
     { BIO.flink accepts one directory entry, never another path. }
     for Code:=0 to LengthOf(NewName)-1 do
@@ -152,7 +152,7 @@ var
     if Same(NewName,'.') or Same(NewName,'..') then Check(copyBadName,'link',Name);
     R.Source := Source;
     R.Target := Target;
-    Check(Api.MoveOp(Api.Context,mmLink,Ord(Hide),@R),'link',Name)
+    Check(BIO.MoveOp(mmLink,Ord(Hide),@R),'link',Name)
   end;
 
   procedure Walk(Path: PAnsiChar);
@@ -170,7 +170,7 @@ var
   end;
 
 begin
-  if Api.WordCount=0 then begin
+  if tskArgs.WordCount=0 then begin
     Text('   "ln"   files link utility program    (c) KRONOS'#10+
          'usage:'#10+
          '    ln [-qoxy] [+H|-H] { source_tree } dest_tree [times]'#10+
@@ -179,11 +179,11 @@ begin
          '                                         Ned, Jan 17 90'#10);
     Exit
   end;
-  Existing := Api.HasFlag(Api.Context,'-','o');
-  Exclusive := Api.HasFlag(Api.Context,'-','x');
-  Hidden := Api.HasFlag(Api.Context,'+','H');
-  Visible := Api.HasFlag(Api.Context,'-','H');
-  SystemFiles := Api.HasFlag(Api.Context,'-','y');
+  Existing := tskArgs.HasFlag('-','o');
+  Exclusive := tskArgs.HasFlag('-','x');
+  Hidden := tskArgs.HasFlag('+','H');
+  Visible := tskArgs.HasFlag('-','H');
+  SystemFiles := tskArgs.HasFlag('-','y');
   if Existing and Exclusive then begin
     Text('invalid flag''s combination -o -x'#10); Stop(BadArgument)
   end;
@@ -192,13 +192,13 @@ begin
   end;
   Times;
   Verbose := (CopyOp(cmInteractive)<>0) and (CopyOp(cmIpr)=0);
-  Prompt := Verbose and not Api.HasFlag(Api.Context,'-','q');
-  Last := Api.WordCount-1;
+  Prompt := Verbose and not tskArgs.HasFlag('-','q');
+  Last := tskArgs.WordCount-1;
   if Last=0 then SetHome('.')
-  else begin SetHome(Api.Words[Last]); Dec(Last) end;
-  for I:=0 to Last do Walk(Api.Words[I])
+  else begin SetHome(tskArgs.WordAt(Last)); Dec(Last) end;
+  for I:=0 to Last do Walk(tskArgs.WordAt(I))
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

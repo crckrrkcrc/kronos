@@ -1,8 +1,8 @@
 program UsrSet;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses StdIO, tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
 const
   Keys: array[0..21] of PAnsiChar = (
     'USER','HOME','NAME','SHELL','TASK','FATHER','BASE','SON','STK','CEMETRY','ALIAS',
@@ -15,9 +15,10 @@ var Item: TToolVar;
 
   procedure Show;
   var Line: array[0..80] of AnsiChar;
-      I,Len,Kind: Integer;
+      I,Len: Integer;
+      Kind: TVarKind;
   begin
-    Kind:=Api.Service(shReadVar,0,@Item);
+    Kind:=Tasks.ReadVar(Item);
     if Kind=varMissing then begin
       if Same(Item.Key,'STK') then Item.Data:='4'
       else if Same(Item.Key,'CEMETRY') or Same(Item.Key,'INSERT') or Same(Item.Key,'BELL') then Item.Data:='1'
@@ -35,7 +36,7 @@ var Item: TToolVar;
       Inc(Len)
     end;
     Line[20+Len]:='"'; Line[21+Len]:=#10;
-    Api.Service(shWrite,22+Len,@Line)
+    StdIO.WriteString(@Line,22+Len)
   end;
 
   procedure Defaults;
@@ -48,18 +49,18 @@ var Item: TToolVar;
   end;
 
 begin
-  if Api.Argc=0 then Defaults
-  else if Api.Argc<>1 then Change(True)
+  if tskArgs.Argc=0 then Defaults
+  else if tskArgs.Argc<>1 then Change(True)
   else begin
-    P:=Api.Argv[0];
+    P:=tskArgs.Arg(0);
     while not (P^ in [#0,'=']) do Inc(P);
     if P^='=' then begin
-      if P=Api.Argv[0] then Fail('usage: set NAME=VALUE');
+      if P=tskArgs.Arg(0) then StdIO.Fail('usage: set NAME=VALUE');
       Change(True)
-    end else if P=Api.Argv[0] then Defaults
+    end else if P=tskArgs.Arg(0) then Defaults
     else begin
       N:=0;
-      while Api.Service(shMatchVar,N,@Item)<>0 do begin
+      while Tasks.MatchVar(N,Item.Key) do begin
         if Item.Key<>nil then Show;
         Inc(N)
       end
@@ -68,5 +69,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

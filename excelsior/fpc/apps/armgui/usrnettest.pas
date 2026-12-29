@@ -1,8 +1,8 @@
 program UsrNetTest;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExArmCopy, ExArmLegacy, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const Bytes=6*1024*1024;
       Tail: array[0..1] of Byte=(1,0);
 var I: LongInt;
@@ -10,14 +10,14 @@ var I: LongInt;
 
   procedure Done(Status: LongInt);
   begin
-    if Status<>0 then Api.CopyOp(Api.Context,cmStop,Status,nil)
+    if Status<>0 then BIO.CopyOp(cmStop,Status,nil)
   end;
 
   procedure ShowSize;
   begin
-    Api.Write(Api.Context,' eof = ',-1);
-    Api.WriteNumber(Api.Context,Stream(lgSize));
-    Api.Write(Api.Context,#10,1)
+    StdIO.WriteString(' eof = ',-1);
+    StdIO.WriteNumber(Stream(lgSize));
+    StdIO.WriteString(#10,1)
   end;
 
 begin
@@ -36,5 +36,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

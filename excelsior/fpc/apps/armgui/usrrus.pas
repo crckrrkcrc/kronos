@@ -1,8 +1,8 @@
 program UsrRus;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExArmCopy, ExArmLegacy, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var Name: PAnsiChar;
     InBuf: array[0..copyReadChunk-1] of Byte;
     OutBuf: array[0..4095] of Byte;
@@ -23,9 +23,9 @@ var Name: PAnsiChar;
 
 begin
   if HelpOnly('usage: rus.pas [-w] FILE  Rewrite tabs/CR or convert Kronos newlines to CRLF (-w).'#10) then Exit;
-  if Api.WordCount=0 then CheckIO(copyBadName,'');
-  Name:=Api.Words[0];
-  Windows:=Api.HasFlag(Api.Context,'-','w');
+  if tskArgs.WordCount=0 then CheckIO(copyBadName,'');
+  Name:=tskArgs.WordAt(0);
+  Windows:=tskArgs.HasFlag('-','w');
   Offset:=0; Used:=0; Column:=0;
   repeat
     N:=Block(Name,Offset,@InBuf,Length(InBuf),Name);
@@ -49,5 +49,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

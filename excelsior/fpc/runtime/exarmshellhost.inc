@@ -14,9 +14,10 @@ begin
   if not Assigned(Monitor) then raise ECommandError.Create('shell requires a session');
   StartShellArm(Space,Entry,Args);
   repeat
-    Service := Space.Next;
-    if Service=0 then Break;
-    if Service<>SysShell then raise ECommandError.Create('user fault: unknown shell service');
+    case Space.NextService(Service) of
+      svcReturn: Break;
+      svcInvalid: raise ECommandError.Create('user fault: unknown shell service');
+    end;
     if ShellOutput(Task,Space) then Continue;
     Op := Space.R[0];
     if Name='login' then

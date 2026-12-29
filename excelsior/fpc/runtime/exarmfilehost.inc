@@ -71,8 +71,7 @@ begin
       Check(Call.Task.Files.CreateData(Path,Data,Request.Count),Path)
     end;
     afMatch: begin
-      if (Call.Order=nil) or (Index>=Cardinal(Call.Order.Count)) then InvalidBuffer;
-      Item:=Call.Order[Index];
+      Item:=DirectoryItem(Call,Index);
       Call.Space.R[0]:=Ord((Item^.Kind=nkFile) and ExFsWalk.Matches(Path,Item^.Name))
     end;
     else InvalidBuffer

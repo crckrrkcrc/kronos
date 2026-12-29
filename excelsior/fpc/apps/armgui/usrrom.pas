@@ -1,10 +1,10 @@
 program UsrRom;
 {$mode objfpc}{$H+}{$B-}
-uses ExProgram, ExArmApi, UsrFileIO;
+uses UsrFileIO, StdIO, tskArgs;
 
 { i41/rom.m. Little-endian words are complemented and written backwards
   with all-ones fill between them. }
-procedure Run(const Api: TArmApi);
+procedure Run;
 const JFL=$19; LGW=$21; NOP=$CB; LIW=$12; ADD=$88; SGW=$31; JBL=$1D;
 var Data: array[0..2047] of Cardinal;
     Image: array[0..4095] of Cardinal;
@@ -20,20 +20,20 @@ var Data: array[0..2047] of Cardinal;
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','h') or (Api.WordCount<>1) then begin
-    Api.Write(Api.Context,'usage: rom.i41.pas NAME   convert NAME.cod to NAME.rom'#10,-1);
+  if tskArgs.HasFlag('-','h') or (tskArgs.WordCount<>1) then begin
+    StdIO.WriteString('usage: rom.i41.pas NAME   convert NAME.cod to NAME.rom'#10,-1);
     Exit
   end;
-  Stem:=Api.Words[0];
-  WithSuffix(Api,Stem,'.cod',Path);
-  N:=FileSize(Api,Path,SizeOf(Data));
-  if (N<68) or (N and 3<>0) then Api.Fail(Api.Context,'invalid code size',nil);
-  ReadAt(Api,Path,0,@Data,N);
+  Stem:=tskArgs.WordAt(0);
+  WithSuffix(Stem,'.cod',Path);
+  N:=FileSize(Path,SizeOf(Data));
+  if (N<68) or (N and 3<>0) then StdIO.Fail('invalid code size',nil);
+  ReadAt(Path,0,@Data,N);
   Strings:=Data[3]; Code:=Data[4];
   if (Strings>2032) or (Code=0) or (Code>2032-Strings) or (16+Strings+Code>Cardinal(N shr 2)) then
-    Api.Fail(Api.Context,'invalid code layout',nil);
+    StdIO.Fail('invalid code layout',nil);
   Entry:=Data[16+Strings];
-  if Entry>=Code*4 then Api.Fail(Api.Context,'invalid entry point',nil);
+  if Entry>=Code*4 then StdIO.Fail('invalid entry point',nil);
   for I:=0 to High(Image) do Image[I]:=$FFFFFFFF;
   Offset:=High(Image)-1;
   Put(JFL or (((Code+Strings)*4-3) shl 8));
@@ -43,10 +43,10 @@ begin
   Put(Code);
   Put(ADD or (SGW shl 8) or (1 shl 16) or (Cardinal(JBL) shl 24));
   Put((Code+Strings+3)*4+2-Entry);
-  WithSuffix(Api,Stem,'.rom',Path);
-  CreateFile(Api,Path,@Image,SizeOf(Image))
+  WithSuffix(Stem,'.rom',Path);
+  CreateFile(Path,@Image,SizeOf(Image))
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

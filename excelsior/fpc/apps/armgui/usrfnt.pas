@@ -1,8 +1,8 @@
 program UsrFnt;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy, UsrFileIO;
+uses ExArmCopy, ExArmLegacy, UsrFileIO, StdIO, tskArgs, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const FileName='gt.fnt';
 var Words: array[0..10000] of LongInt;
     I,Size,Last: LongInt;
@@ -12,7 +12,7 @@ var Words: array[0..10000] of LongInt;
 begin
   if HelpOnly('usage: fnt.pas Read gt.fnt and print its words.'#10) then Exit;
   Info.Source:=FileName;
-  CheckIO(Api.CopyOp(Api.Context,cmStat,0,@Info),'');
+  CheckIO(BIO.CopyOp(cmStat,0,@Info),'');
   Size:=Info.Size;
   if (Size<0) or (Size>SizeOf(Words)) then CheckIO(copyBadParam,'');
   Words[0]:=0; Words[1]:=0; Words[2]:=0;
@@ -20,18 +20,18 @@ begin
     if Block(FileName,0,@Words,Size,'')<>Size then CheckIO(copyNoData,'')
   end;
   for I:=0 to 2 do begin
-    Number(Api,Words[I]);
-    if I=2 then Api.Write(Api.Context,','#10,2) else Api.Write(Api.Context,', ',2)
+    Number(Words[I]);
+    if I=2 then StdIO.WriteString(','#10,2) else StdIO.WriteString(', ',2)
   end;
   Last:=14;
   for I:=3 to (Size shr 2)-1 do begin
     Hex(Cardinal(Words[I]),3);
-    Api.Write(Api.Context,'h,',2);
-    if I=Last then begin Api.Write(Api.Context,#10,1); Inc(Last,12) end
+    StdIO.WriteString('h,',2);
+    if I=Last then begin StdIO.WriteString(#10,1); Inc(Last,12) end
   end;
-  Api.Write(Api.Context,#10,1)
+  StdIO.WriteString(#10,1)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

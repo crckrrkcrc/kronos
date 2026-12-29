@@ -1,8 +1,8 @@
 program UsrSenv;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmLegacy;
+uses ExArmCopy, ExArmLegacy, StdIO, tskArgs, tskEnv, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 const Marker='%END';
       Prefix='open("';
       Suffix='/profile.@';
@@ -21,7 +21,7 @@ var Path,Line: array[0..255] of AnsiChar;
   procedure Error(Status: LongInt);
   begin
     Cmd.Source:=@Diagnostic; Cmd.Target:='';
-    Api.CopyOp(Api.Context,cmFileError,Status,@Cmd)
+    BIO.CopyOp(cmFileError,Status,@Cmd)
   end;
 
   procedure Put(S: PAnsiChar; Count: LongInt);
@@ -29,18 +29,18 @@ var Path,Line: array[0..255] of AnsiChar;
   begin
     if Count=0 then Exit;
     Written:=Stream(lgWrite,Count,S);
-    if Written<0 then Api.CopyOp(Api.Context,cmStop,-Written,nil);
-    if Written<>Count then Api.CopyOp(Api.Context,cmStop,copyNoData,nil)
+    if Written<0 then BIO.CopyOp(cmStop,-Written,nil);
+    if Written<>Count then BIO.CopyOp(cmStop,copyNoData,nil)
   end;
 
 begin
-  if Api.HasFlag(Api.Context,'-','h') or
-     ((Api.WordCount=0) and not Api.HasFlag(Api.Context,'-','c')) then begin
-    Api.Write(Api.Context,Usage,-1);
+  if tskArgs.HasFlag('-','h') or
+     ((tskArgs.WordCount=0) and not tskArgs.HasFlag('-','c')) then begin
+    StdIO.WriteString(Usage,-1);
     Exit
   end;
-  if not Api.GetEnv(Api.Context,'HOME',Value,Size) then begin
-    Api.Write(Api.Context,'home directory absent: no such entry'#10,-1);
+  if not tskEnv.GetEnv('HOME',Value,Size) then begin
+    StdIO.WriteString('home directory absent: no such entry'#10,-1);
     Exit
   end;
   if Size>High(Path)-Length(Suffix) then CheckIO(copyBadName,'profile.@');
@@ -56,21 +56,21 @@ begin
   if Code<>0 then begin Error(Code); Exit end;
   repeat
     N:=Stream(lgLine,Length(Line),@Line);
-    if N<0 then Api.CopyOp(Api.Context,cmStop,-N,nil);
+    if N<0 then BIO.CopyOp(cmStop,-N,nil);
     if N=0 then Break;
     I:=0;
     while (I<Length(Marker)) and (Line[I]=Marker[I+1]) do Inc(I)
   until (I=Length(Marker)) and (Line[I]=#0);
   { Preserve the text up to and including the marker. Without -c the
     original overwrites the next bytes, retaining any longer suffix. }
-  if Api.HasFlag(Api.Context,'-','c') then begin
+  if tskArgs.HasFlag('-','c') then begin
     Code:=Stream(lgCut,Stream(lgPosition));
     if Code<>0 then begin Error(Code); Exit end
   end else begin
     if N=0 then Put('%END'#10,5);
-    for I:=0 to Api.WordCount-1 do begin
-      Key:=Api.Words[I];
-      if Api.GetEnv(Api.Context,Key,Value,Size) then begin
+    for I:=0 to tskArgs.WordCount-1 do begin
+      Key:=tskArgs.WordAt(I);
+      if tskEnv.GetEnv(Key,Value,Size) then begin
         N:=0;
         while Key[N]<>#0 do Inc(N);
         Put(Key,N);
@@ -85,5 +85,5 @@ begin
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

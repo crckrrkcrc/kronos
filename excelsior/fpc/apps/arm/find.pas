@@ -1,8 +1,8 @@
 program Find;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmApi, ExArmCopy, ExArmMove;
+uses ExArmCopy, ExArmMove, StdIO, tskArgs, tskEnv, BIO;
 
-procedure Run(const Api: TArmApi);
+procedure Run;
 var
   R: TCopyRequest;
   AfterTime,BeforeTime,CAfter,CBefore,Index,Count: Integer;
@@ -12,14 +12,14 @@ var
 
   function Op(Code: Integer; Value: Integer=0): Integer;
   begin
-    Result := Api.CopyOp(Api.Context,Code,Value,@R)
+    Result := BIO.CopyOp(Code,Value,@R)
   end;
 
   {$I confirmkey.inc}
 
   procedure Text(S: PAnsiChar);
   begin
-    Api.Write(Api.Context,S,-1)
+    StdIO.WriteString(S,-1)
   end;
 
   procedure WalkError(Path: PAnsiChar; Code,Position: Integer; Opening: Boolean=False);
@@ -28,7 +28,7 @@ var
     procedure Append(S: PAnsiChar);
     begin
       while S^<>#0 do begin
-        if N=High(Command) then Api.Fail(Api.Context,'find: diagnostic too long',nil);
+        if N=High(Command) then StdIO.Fail('find: diagnostic too long',nil);
         Command[N] := S^; Inc(N); Inc(S)
       end
     end;
@@ -50,13 +50,13 @@ var
 
   function Flag(C: AnsiChar): Boolean;
   begin
-    Result := Api.HasFlag(Api.Context,'-',C)
+    Result := tskArgs.HasFlag('-',C)
   end;
 
   function Limit(Key: PAnsiChar; Night: Boolean): Integer;
   var N: LongInt;
   begin
-    if not Api.ArgumentValue(Api.Context,Key,R.Source,N) then begin
+    if not tskArgs.ArgumentValue(Key,R.Source,N) then begin
       if Night then Exit(High(Integer));
       Exit(0)
     end;
@@ -85,7 +85,7 @@ var
     if Key=24 then Text('^X'#10)
     else begin
       CharKey := AnsiChar(Key);
-      Api.Write(Api.Context,@CharKey,1);
+      StdIO.WriteString(@CharKey,1);
       Text(#10)
     end;
     if Upper=Ord('Q') then Op(cmStop);
@@ -102,7 +102,7 @@ var
 
     procedure Append(C: AnsiChar);
     begin
-      if N=High(Command) then Api.Fail(Api.Context,'find: command too long',nil);
+      if N=High(Command) then StdIO.Fail('find: command too long',nil);
       Command[N] := C; Inc(N)
     end;
 
@@ -118,7 +118,7 @@ var
     end;
     Command[N] := #0;
     R.Source := Command;
-    Api.MoveOp(Api.Context,mmInfo,0,@R);
+    BIO.MoveOp(mmInfo,0,@R);
     if not Accept(N) then Exit;
     if Verbose and (All or not Query) then begin Text(Command); Text(#10) end;
     Op(cmRunTemplate)
@@ -161,7 +161,7 @@ begin
   Devices := not Flag('z');
   Sys := not Flag('y');
   Verbose := False;
-  if not Flag('v') and Api.GetEnv(Api.Context,'ECHO',Echo,Count) then
+  if not Flag('v') and tskEnv.GetEnv('ECHO',Echo,Count) then
     for Index:=0 to Count-1 do if Echo[Index]='@' then Verbose := True;
   Times := False;
   AfterTime := Limit('after',False);
@@ -171,7 +171,7 @@ begin
   if (BeforeTime<AfterTime) or (CBefore<CAfter) then begin
     Text('invalid time range'); Exit
   end;
-  Exec := Api.ArgumentValue(Api.Context,'cmd',Template,Count);
+  Exec := tskArgs.ArgumentValue('cmd',Template,Count);
   if Exec then begin
     Index := 0;
     while (Index+1<Count) and not ((Template[Index]='%') and (Template[Index+1]='s')) do Inc(Index);
@@ -183,7 +183,7 @@ begin
     if not Exec then Exit;
     Query := False; Verbose := False
   end;
-  if (Api.WordCount=0) or Flag('h') then begin
+  if (tskArgs.WordCount=0) or Flag('h') then begin
     Text('  "find"  find & processing files utility program (c) KRONOS'#10+
          'usage:'#10'   find [-qvfdzy] {file_tree} [times] [cmd=command]'#10+
          '  times:'#10'      [after=time] [before=time] [cafter=time] [cbefore=time]'#10+
@@ -195,9 +195,9 @@ begin
          '                                            Leg, Nov 22 90'#10);
     Exit
   end;
-  for Index:=0 to Api.WordCount-1 do Walk(Api.Words[Index])
+  for Index:=0 to tskArgs.WordCount-1 do Walk(tskArgs.WordAt(Index))
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.

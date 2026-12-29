@@ -1,25 +1,20 @@
 program UsrHome;
 {$mode objfpc}{$H+}{$B-}{$J-}
-uses ExProgram, ExArmShell, ExArmShellTools;
+uses tskArgs, Tasks;
 
-procedure Run(const Api: TArmShellApi);
+procedure Run;
 var Dir: PAnsiChar;
 
-  procedure Print(S: PAnsiChar);
-  begin
-    Api.Service(shHomeText,0,S)
-  end;
-
 begin
-  if Api.Argc>0 then
-    Api.Service(shUseHome,0,nil)
-  else if Api.Service(shReadHome,0,@Dir)<>0 then begin
-    Print('#home is "');
-    Print(Dir);
-    Print('"'#10)
-  end else Print('#home is not defined'#10)
+  if tskArgs.Argc>0 then
+    Tasks.UseHome
+  else if Tasks.ReadHome(Dir) then begin
+    Tasks.HomeText('#home is "');
+    Tasks.HomeText(Dir);
+    Tasks.HomeText('"'#10)
+  end else Tasks.HomeText('#home is not defined'#10)
 end;
 
 begin
-  Run(CurrentApi^)
+  Run
 end.
