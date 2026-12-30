@@ -104,7 +104,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
 
     def start(command, predicate, timeout=125):
         for char in command:
-            key({'.': 'dot', ' ': 'spc'}.get(char, char))
+            key({'.': 'dot', ' ': 'spc', '$': 'shift-4'}.get(char, char))
         started = time.monotonic()
         key('ret', 0)
         frame = wait_for(predicate, command + ' frame', timeout, 0.12)
@@ -167,10 +167,13 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             return row(frame, number).tobytes() == row(boot, 1).tobytes()
 
         if mode == 'large-dictionary':
-            type_line('abcsem.821.pas aaaaa > exact')
-            wait_for(lambda frame: shell(frame, 2), 'large dictionary exact lookup', 60)
-            type_line('abcfilter.823.pas *aaa > matches')
-            wait_for(lambda frame: shell(frame, 3), 'large dictionary pattern', 60)
+            lines = ('abcsem.821.pas aaaaa > exact', 'abcfilter.823.pas *aaa > matches',
+                     'crc.pas > table', 'xxx.pas > equations', 'parity.pas rom b=63',
+                     'sort.283.pas sortin > quick', 'speed.747.pas 1 > speed747',
+                     'speed.757.pas 2 > speed757', 'dry.pas > timing', 'piano.803.pas -h > phelp')
+            for number, line in enumerate(lines, 2):
+                type_line(line)
+                wait_for(lambda frame: shell(frame, number), line, 60)
         elif mode == 'dictionary':
             # The stock root has no dictionary. Compare the diagnostic with
             # echo before changing to the directory populated by examples.
@@ -468,11 +471,14 @@ def check_dictionary(volume, directory):
         assert re.fullmatch(rb'Please, wait about 60 seconds\nDhrystone time for 50000 passes = '
                             rb'[0-9]+ secs\nThis machine benchmarks at [1-9][0-9]* dhrystones/second\n',
                             files[f'd{slot}']), files[f'd{slot}']
-    assert re.fullmatch(rb'Drystone time for 100000 passes = [0-9]+\.[0-9]{2}\n'
-                        rb'This machine benchmarks at [1-9][0-9]* drystones/second \n',
-                        files['d451']), files['d451']
+    check_dry_guest(files['d451'])
     assert re.fullmatch(rb'begin\nThis machine benchmarks at [1-9][0-9]* drystones/second\.\n',
                         files['d577']), files['d577']
+
+
+def check_dry_guest(report):
+    assert re.fullmatch(rb'Drystone time for 100000 passes = [0-9]+\.[0-9]{2}\n'
+                        rb'This machine benchmarks at [1-9][0-9]* drystones/second \n', report), report
 
 
 def check_libraries(volume, directory):
@@ -573,9 +579,9 @@ def check_write(command, card, bare=False):
             data = (struct.pack('<6I', 0x4d5953ff, 5, 65540, 0, 0, 99) + bytes(65540-24)
                     + b'\x50Sample\0MX\0\x80\x00\x88' + struct.pack('<ii', 0, 42) + b'\xfd')
             inode = volume.store_file(data, 0, 0)
-            # sort.283 strips leading blanks via Strings.print. The remaining
-            # text crosses the 128-byte boundary of the Formats writer.
-            source = volume.store_file(b'z\nm\na\nm\nA\n  ' + b'x'*129 + b'\n', 0, 0)
+            # A 256-byte record fills BIO.getstr. The following LF then
+            # starts an empty record. Keep the 129-byte output boundary too.
+            source = volume.store_file(b'z\nm\na\nm\nA\n  ' + b'x'*129 + b'\n' + b'z'*256 + b'\n', 0, 0)
             document = volume.store_file(b'z\nm\na\nm\nA\n', 0, 0)
             entries.extend((name, volume.store_file(data, 0, 0), mkxd.D_FILE)
                            for name, data in fonts.items())
@@ -603,7 +609,8 @@ def check_write(command, card, bare=False):
         print('RPi 1 f.194.pas and f.474.pas: font listings and invalid PLF rejection OK')
         assert inspect('gram')[1] == b'ababz\nm\na\nm\nA\n'
         print('RPi 1 ex.pas: record, replay and save on XD1 OK')
-        assert inspect('sortout')[1] == b'A\na\nm\nm\n' + b'x'*129 + b'\nz\n'
+        sorted_text = b'\nA\na\nm\nm\n' + b'x'*129 + b'\nz\n' + b'z'*256 + b'\n'
+        assert inspect('sortout') == (baseline, sorted_text)
         assert inspect('examplelog')[1] == b'Examples ready. Use cd /graph\n'
         assert inspect('graph/sr71.objg1')[1] == b'edited\n'
         assert inspect('graph/paper.raw')[1] == bytes(3 * 360 * 60) + (
@@ -644,9 +651,14 @@ def check_write(command, card, bare=False):
                 print('RPi 1 abcfilter, abcsem and dry: dictionary lookups and benchmarks OK')
         # Add the second dictionary only after testing the missing file in /.
         entries = volume.read_dir(volume.inode(0))
-        assert not any(name in ('vvv.abc', 'exact', 'matches') for name, _, _ in entries)
+        reserved = {'vvv.abc', 'exact', 'matches', 'rom', 'table', 'equations', 'quick',
+                    'speed747', 'speed757', 'timing', 'phelp'}
+        assert reserved.isdisjoint(name for name, _, _ in entries)
         words = large_dictionary()
         entries.append(('vvv.abc', volume.store_file(words, 0, 0), mkxd.D_FILE))
+        # Two even words, one odd word, then a suffix beyond the 32 KiB ROM limit.
+        rom = bytes(8)+bytes([1])+bytes(7)+bytes([3])+bytes(7)+bytes(32768-24)+b'trail123abc'
+        entries.append(('rom', volume.store_file(rom, 0, 0), mkxd.D_FILE))
         volume.write_dir(0, entries, 0, 0)
         with card.open('r+b') as image:
             image.seek(first)
@@ -659,6 +671,25 @@ def check_write(command, card, bare=False):
         assert inspect('graph/vvv.abc')[1] == (Path(__file__).resolve().parents[2] /
                                                'src/users/eugene/abc_new/vvv.abc').read_bytes()
         print('RPi 1 dictionary: 20000 entries, exact lookup and two suffix matches OK')
+        # Use the original table shipped after the end of the source module.
+        source = Path(__file__).resolve().parents[2] / 'src/users/eugene/myio/crc.m'
+        table = source.read_text(encoding='utf-8').split('END crc.')[1].strip().splitlines()
+        assert len(table) == 17 and inspect('table') == (baseline, ('\n'.join(table)+'\n').encode('ascii'))
+        assert inspect('equations') == (baseline, (
+            b'P1=(-     2x^2+     2x)P1+(x^2)P11\n'
+            b'P11=(-     3x^4+    10x^3-    11x^2+     4x)P1+(     2x^4-     6x^3+     4x^2)P11+'
+            b'(x^4-     2x^3+x^2)P101+(-x^4+     2x^3)P111\n231 allocations\n'))
+        expected = bytearray(rom)
+        for i in range(7, 32768, 8):
+            if i != 15:
+                expected[i] = 128
+        assert inspect('rom') == (baseline, expected)
+        assert inspect('quick') == (baseline, sorted_text)
+        for name in ('speed747', 'speed757'):
+            assert inspect(name) == (baseline, b'')
+        check_dry_guest(inspect('timing')[1])
+        assert inspect('phelp') == (baseline, b'usage: piano.803.pas [arguments]  F12 exits\n')
+        print('RPi 1 crc, xxx, parity, sort, both Speed variants, dry and Piano help OK')
     print('RPi 1 XD1: create, reboot, overwrite, reboot, delete and partition bounds OK')
 
 

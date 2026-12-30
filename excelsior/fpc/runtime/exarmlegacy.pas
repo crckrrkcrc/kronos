@@ -18,6 +18,7 @@ const
   lgLine = 159;
   lgPosition = 160;
   lgCut = 161;
+  lgRead = 162;
 
 implementation
 end.

@@ -43,13 +43,21 @@ begin
           lgCut: Status:=Stream.Cut(Value)
         end
       end;
-      lgLine,lgWrite: begin
+      lgLine,lgRead,lgWrite: begin
         if (Value<1) or (Value>MaxTransfer) then InvalidBuffer;
         SetLength(Data,Value);
-        if Operation=lgLine then begin
+        if Operation in [lgLine,lgRead] then begin
           CheckWords(Call.Space,Address,Value);
-          Status:=Stream.GetStr(Data,0);
-          if Status=K_ok then System.Move(Data[0],Pointer(Address)^,Value)
+          if Operation=lgLine then begin
+            Status:=Stream.GetStr(Data,0);
+            if Status=K_ok then System.Move(Data[0],Pointer(Address)^,Value)
+          end else begin
+            Status:=Stream.Read(Data,Value);
+            if Status=K_ok then begin
+              if (Stream.IoLen<0) or (Stream.IoLen>Value) then InvalidBuffer;
+              if Stream.IoLen>0 then System.Move(Data[0],Pointer(Address)^,Stream.IoLen)
+            end
+          end
         end else begin
           if Readable(Call.Space,Address)<Cardinal(Value) then InvalidBuffer;
           System.Move(Pointer(Address)^,Data[0],Value);

@@ -73,10 +73,26 @@ NATIVE = {
 }
 
 
-def inventory(output, programs):
+def static_programs(bare):
+    # ExPrograms registers these commands outside the optional launchers.
+    # Their paths stay in the inventory even when the ARM CLI owns the body.
+    if not bare:
+        return STATIC
+    from rpi_arm_gui import DIRECT
+    return {path: (cmd, '' if cmd.removesuffix('.pas') in DIRECT else slot)
+            for path, (cmd, slot) in STATIC.items()}
+
+
+def aot_commands(programs, bare):
+    entries = [(cmd, slot) for _,cmd,slot in programs]
+    entries.extend(static_programs(bare).values())
+    return [(cmd, slot) for cmd,slot in entries if slot != '']
+
+
+def inventory(output, programs, bare=False):
     """Keep the original path and the reason for every unregistered program."""
     entries = {path:(cmd,idx) for path,cmd,idx in programs}
-    entries.update(STATIC)
+    entries.update(static_programs(bare))
     entries.update({path:(cmd,'') for path,cmd in {**NATIVE,**ARCHIVE}.items()})
     # Source aliases may have different translations. Share an entry only
     # when the actual Modula texts match, allowing for CRLF checkouts.
@@ -141,7 +157,7 @@ def launchers(directory, bare=False):
         (directory/'exrequiredoptional.inc').write_text(
             ' or\n'.join(f"(Name='{name}')" for name in sorted(user_commands))+'\n')
     programs, extras = registry(directory, user_commands, direct_commands=direct_commands)
-    inventory(directory, programs)
+    inventory(directory, programs, bare)
     with (directory/'rpi-apps.csv').open(encoding='utf-8') as stream:
         aliases = [(row['source'],row['command'],'') for row in csv.DictReader(stream)
                    if row['status']=='alias']
@@ -363,8 +379,8 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
     roots = ('bcad', 'SIOqqBUS', 'TT2ANSI', 'Keyboard', 'Terminal')
     pending = [next(i for i, unit in units.items() if unit == f'ExAot{i}_{root}')
                for root in roots]
-    pending.extend(index for _,index in STATIC.values())
-    pending.extend(number for _,_,number in programs if number!='')
+    entries = aot_commands(programs, bare)
+    pending.extend(number for _,number in entries)
     dispatcher = (static / 'exstatic.inc').read_text()
     services = set(map(int,re.findall(r"Modules\[(\d+)\]\.Name := '@",dispatcher)))
     used = set()
@@ -386,8 +402,7 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
         from rpi_lib import build as build_library
         external = arm_roots(programs)
         identities = module_ids()
-        commands = {n: cmd for _,cmd,n in programs if n != ''}
-        commands.update({n: cmd for cmd,n in STATIC.values()})
+        commands = {n: cmd for cmd,n in entries}
         for n, root in external.items():
             if n not in used or n in imported or commands[n].removesuffix('.pas') != root.command:
                 raise ValueError(f'Expected a registered leaf program for slot {n}')

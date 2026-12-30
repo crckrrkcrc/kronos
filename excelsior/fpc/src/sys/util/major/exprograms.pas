@@ -139,17 +139,24 @@ begin
   Graph := TCodeGraph.Create(T.Files,T.Env,nil,nil);
   try
     T.Env.Get('NAME',Name);
+    {$ifdef EX_STATIC_UNITS}
+    if (Name='parity.pas') and T.Args.Number('b',Bit) and ((Bit<0) or (Bit>63)) then
+      raise ECommandError.Create('parity bit must be in 0..63');
+    {$endif}
     {$ifndef EX_RPI_CAD}
     if Name='mx.pas' then Graph.ExecuteStatic(T,'mx') else
     {$endif}
     {$ifdef EX_STATIC_UNITS}
+    {$ifdef EX_BARE_GUI}
+    if Name='xxx.pas' then Graph.ExecuteArmCLI(T,'xxx')
+    else if Name='crc.pas' then Graph.ExecuteArmCLI(T,'crc')
+    else if Name='parity.pas' then Graph.ExecuteArmCLI(T,'parity')
+    {$else}
     if Name='xxx.pas' then Graph.ExecuteStatic(T,'xxx',704)
     else if Name='crc.pas' then Graph.ExecuteStatic(T,'crc',594)
-    else if Name='parity.pas' then begin
-      if T.Args.Number('b',Bit) and ((Bit<0) or (Bit>63)) then
-        raise ECommandError.Create('parity bit must be in 0..63');
-      Graph.ExecuteStatic(T,'parity',679)
-    end else
+    else if Name='parity.pas' then Graph.ExecuteStatic(T,'parity',679)
+    {$endif}
+    else
     {$endif}
     {$ifdef EX_RPI_CAD}
     raise ECommandError.Create('unknown static program: '+Name);

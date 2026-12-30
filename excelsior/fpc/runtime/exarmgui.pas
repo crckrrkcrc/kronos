@@ -24,9 +24,14 @@ const
   guiSave = 17;
   guiInk = 18;
   guiBoardState = 19;
+  { guiIndexedFrame takes 16 ARGB words followed by one byte per pixel
+    in top-to-bottom scan order. guiShowTone takes the period in R1. }
+  guiIndexedFrame = 20;
+  guiShowTone = 21;
   boardView = 506;
 
 type
+  TGuiPalette = array[0..15] of Cardinal;
   TGuiInput = record
     Key,DX,DY,Buttons: LongInt;
     Time: QWord;

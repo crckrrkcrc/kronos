@@ -2,7 +2,7 @@
 
 import time
 
-from PIL import ImageChops
+from PIL import Image, ImageChops
 
 
 def check_graphics(key, move, click, start, wait_for, row, boot):
@@ -95,4 +95,55 @@ def check_graphics(key, move, click, start, wait_for, row, boot):
         first.crop((596, 220, 715, 250)), frame.crop((596, 220, 715, 250))).getbbox(),
         'PED layer change', 15)
     back(9)
-    print('RPi graphics: Xonix, desktop, chess, PED, input and F12 OK')
+
+    # Labtam coordinates start at the top. Probability zero leaves only
+    # the 151 seeds, so the entire image is independent of the random seed.
+    dark = (16, 24, 32)
+    panel = (0, 150, 800, 450)
+    expected = Image.new('RGB', (800, 300), dark)
+    for x in range(250, 551, 2):
+        expected.putpixel((x, 0), (97, 155, 157))
+
+    def matches(frame):
+        return ImageChops.difference(frame.crop(panel), expected).getbbox() is None
+
+    seeds = expected
+    start('perc.798.pas 0', matches)
+    back(11)
+
+    expected = Image.new('RGB', (800, 300), dark)
+    for i in range(12):
+        left = 32 + 64*i
+        bottom = 161 if i in (1, 3, 6, 8, 10) else 231
+        expected.paste((231, 196, 128), (left, 64, left+32, bottom))
+    start('piano.799.pas', matches)
+    key('a')
+    expected.paste((255, 255, 255), (32, 64, 64, 231))
+
+    def indicated(frame, width):
+        bar = Image.new('RGB', (800, 4))
+        bar.paste((102, 221, 187), (0, 0, width, 4))
+        return matches(frame) and frame.crop((0, 144, 800, 148)) == bar
+
+    wait_for(lambda frame: indicated(frame, 261), 'Piano key and indicator', 15)
+    key('shift-equal')
+    key('a')
+    wait_for(lambda frame: indicated(frame, 523), 'Piano octave change', 15)
+    back(14)
+
+    # The 480 x 360 bitmap has its origin at the bottom left. The last
+    # colour wraps to black for the nine top rows.
+    colours = ('#000000', '#aa0000', '#00aa00', '#aaaa00', '#0000aa', '#aa00aa', '#00aaaa', '#aaaaaa',
+               '#555555', '#ff0000', '#00ff00', '#ffff00', '#0000ff', '#ff00ff', '#00ffff', '#ffffff')
+    panel = (160, 120, 640, 480)
+    expected = Image.new('RGB', (480, 360))
+    for i, colour in enumerate(colours[1:], 1):
+        top = 9 + (15-i)*22
+        expected.paste(colour, (0, top, 480, top+22))
+    start('testgraphics0.840.pas', matches)
+    back(32)
+    panel = (0, 150, 800, 450)
+    expected = seeds
+    start('perc.798.pas $0', matches)
+    back(34)
+    print('RPi graphics: Xonix, desktop, chess, PED, Perc, Piano, colour bands, input and F12 OK')
