@@ -5,6 +5,7 @@
       Path: string;
       Octet: array[0..0] of Byte;
       Data,MessageText: RawByteString;
+      Dest,Last,Offset,Count: Integer;
 
     function Emit(var Text: RawByteString): Integer;
     var I: Integer;
@@ -34,6 +35,8 @@
       ioCatalogStatus,ioCatalogError,ioReadCatalog: begin
         if (Current<>38) and ((Current<>41) or (A<>0)) then Trap('invalid dictionary');
       end;
+      ioImage: if Current<>846 then Trap('invalid image service');
+      ioRandom: if Current<>864 then Trap('invalid random service');
       ioFormat,ioCheckFormat: if (Current<>38) and (Current<>41) then Trap('invalid format service');
     else Trap('invalid IO service') end;
     case Op of
@@ -82,13 +85,32 @@
         if A=GuestNil then SystemMessages.Close
         else SystemMessages.ChangeSysMsg(GuestLexicon(A));
       end;
-      ioFormat,ioCheckFormat: begin
+      ioRandom: Exit(Random(High(Integer)));
+      ioFormat,ioCheckFormat,ioImage: begin
         if (Op=ioFormat) and (Current=38) and (B=0) then Trap('format destination missing');
         if (A<=0) or (A>Length(Mem)-4) then Trap('format descriptor bounds');
         if (Mem[A+1]< -1) or (Mem[A+1]>1048576) then Trap('format bounds');
         if Mem[A+1]>=0 then Data := TextAt(Mem[A],Mem[A+1]+1) else Data := '';
         Data := Formatted(Data,Mem[A+2],Mem[A+3],True);
         if Op=ioCheckFormat then Exit;
+        if Op=ioImage then begin
+          { (HIGH,address) is spilled under the frame. Snapshot the descriptor
+            before writing, as the destination can alias the arguments. }
+          if (B<=0) or (B>Length(Mem)-2) or (A>Length(Mem)-5) then Trap('image descriptor bounds');
+          Last := Mem[B];
+          Dest := Mem[B+1];
+          Offset := Mem[A+4];
+          if (Last< -1) or (Last>1048576) then Trap('image bounds');
+          if Last<0 then Exit;
+          if (Dest<=0) or (Dest>=Length(Mem)) or (Last>=(Length(Mem)-Dest)*4) then
+            Trap('image buffer bounds');
+          if (Offset<0) or (Offset>Last) then Trap('image offset');
+          Count := Length(Data);
+          if Count>Last-Offset then Count := Last-Offset;
+          if Count>0 then System.Move(Data[1],PByte(@Mem[Dest])[Offset],Count);
+          PByte(@Mem[Dest])[Offset+Count] := 0;
+          Exit;
+        end;
         if B<>0 then begin
           if (B<=0) or (B>Length(Mem)-4) then Trap('format argument bounds');
           if Mem[B]<>0 then begin

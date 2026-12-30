@@ -281,7 +281,8 @@ def user_module(source, output, slot):
 
 # These service slots have definitions in the static registry but no MX source
 # image. Keep the names and procedure ordinals used by existing .cod imports.
-USER_LEGACY = {'@Strings': 11, '@Pattern': 2, '@Misc': 3, '@FileNames': 4}
+USER_LEGACY = {'@Image': 5, '@Strings': 11, '@CdsHash': 4, '@Pattern': 2,
+               '@Random': 2, '@Misc': 3, '@FileNames': 4}
 
 
 def legacy_modules(dispatcher):
@@ -303,7 +304,8 @@ def legacy_module(output, slot, name):
     count = USER_LEGACY[name]
     pool = name.encode('ascii') + bytes(4-len(name)%4)
     # Enter uses the table ordinal itself as the continuation. Prepare reserves
-    # only the original globals for these stateless adapters, with no MX pool.
+    # the original globals plus task-local scratch outside the import ABI.
+    extra = 992 if name == '@CdsHash' else 0
     data = pool + words(range(count))
     adapter = name[1:]
     unit = output/f'exaot{slot}_legacy{adapter.lower()}.pas'
@@ -317,12 +319,17 @@ def legacy_module(output, slot, name):
              + ','.join(map(str, data)) + ');\n'
              f"begin with Image do begin\n    Name := '{name}'; Path := Name+'.pas';\n"
              f'    Pool := {len(pool)//4}; Procs := {count}; Code := Procs;\n'
-             '    Multi := 0; Extra := 0;\n'
+             f'    Multi := 0; Extra := {extra};\n'
              '    Globals := 12; SetLength(Imports,0);\n'
              '    SetLength(Data,64+SizeOf(DataBytes)); Move(DataBytes,Data[64],SizeOf(DataBytes));\n'
              '  end end;\n')
     body = Path(f'runtime/exuserlegacy{adapter.lower()}.inc').read_text()
-    if name != '@Misc':
+    if name == '@CdsHash':
+        body = 'uses ExUserMath;\n' + body
+    if name == '@Image':
+        body = ('type TExChar = AnsiChar; TExInteger = LongInt; TExWord = Cardinal;\n\n'
+                + Path('runtime/exstringscan.inc').read_text() + '\n' + body)
+    if name not in ('@Misc', '@Random'):
         body = body.replace('{$I exuserlegacytext.inc}', Path('runtime/exuserlegacytext.inc').read_text())
     if name == '@Pattern':
         body = body.replace('{$I exmatchbytes.inc}', Path('src/sys/api/exmatchbytes.inc').read_text())

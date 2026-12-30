@@ -75,11 +75,14 @@ var OpenFiles: array of TExBIO;
       Handle: Integer;
       Space: TGuestHeap;
     end;
-    LegacyBase,LegacyArg,LegacyCursor,LegacyTerm,IndexCount: Integer;
+    LegacyBase,LegacyArg,LegacyCursor,LegacyTerm: Integer;
     LegacyTransparent,LegacyEvent: Boolean;
     LegacyDX,LegacyDY,LegacyKey,LegacyButtons: Integer;
     LegacyVideo: TLegacyVideo;
+    {$ifndef EX_RPI_BARE}
+    IndexCount: Integer;
     IndexObjects: array[0..990] of Integer;
+    {$endif}
     LegacyError: Cardinal;
     LegacyDirs: array of string;
     Reactions: array of record
@@ -334,7 +337,7 @@ var OpenFiles: array of TExBIO;
     if K>=LegacyBase then begin
       if Globals[K]=0 then begin
         Globals[K]:=S;
-        Inc(S,Modules[K].Globals);
+        Inc(S,Modules[K].Globals+Modules[K].Extra);
       end;
       Exit
     end;
@@ -765,7 +768,9 @@ var OpenFiles: array of TExBIO;
     LegacyArg := 0; LegacyError := K_ok;
     LegacyEvent:=False; LegacyButtons:=0;
     LegacyVideo:=nil; LegacyCursor:=1; LegacyTerm:=0; LegacyTransparent:=False;
+    {$ifndef EX_RPI_BARE}
     IndexCount:=0; FillDWord(IndexObjects,Length(IndexObjects),GuestNil);
+    {$endif}
     BindDirect;
     Services := nil; Serial := nil; ConsoleOnline := False; SerialCoder := 0;
     GuestExitCode := 0;

@@ -15,7 +15,8 @@ from rpi_arm import arm_roots, user_source
 from rpi_cad import cad_modules, legacy_module, registry, user_module
 
 
-LEGACY = {852: ('@Strings', 11), 858: ('@Pattern', 2), 867: ('@Misc', 3), 868: ('@FileNames', 4)}
+LEGACY = {846: ('@Image', 5), 852: ('@Strings', 11), 855: ('@CdsHash', 4), 858: ('@Pattern', 2),
+          864: ('@Random', 2), 867: ('@Misc', 3), 868: ('@FileNames', 4)}
 
 
 def check_dispatch(directory):
@@ -36,7 +37,11 @@ def check_dispatch(directory):
     assert len(definitions) == 29
     adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
     lib = (generated - roots.keys()) | adapters.keys() | LEGACY.keys()
-    assert len(lib) == 348
+    assert len(lib) == 351
+    # @Definition is an import-only interface. The old .cod packages still
+    # require the binding, but it does not supply an executable entry.
+    assert 862 not in lib
+    assert "Modules[862].Name := '@Definition'; Modules[862].Procs := 1;" in original
     dispatch = (directory/'exstatic.inc').read_text()
     assert not re.search(r'\bRun\d+\(', dispatch)
     assert set(map(int, re.findall(r'ArmLibraryEntry\((\d+)\)', dispatch))) == lib
@@ -49,7 +54,7 @@ def check_dispatch(directory):
         expected = expected.replace(f'      {slot}: {handler};',
                                     f'      {slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));')
     arms = []
-    for slot, (name, count) in LEGACY.items():
+    for slot, (name, count) in sorted(LEGACY.items()):
         declaration = (f"Modules[{slot}].Name := '{name}'; Modules[{slot}].Procs := {count}; "
                        f"Modules[{slot}].Globals := 12;")
         assert declaration in original and declaration not in dispatch
@@ -162,7 +167,8 @@ if __name__ == '__main__':
     check_loader(args.directory)
     check_context()
     check_user_unit(args.directory, 'testturboeditor')
-    check_user_unit(args.directory, 'testuserlegacy', *LEGACY)
+    check_user_unit(args.directory, 'testuserlegacy', 852, 858, 867, 868)
+    check_user_unit(args.directory, 'testuserlegacydata', 846, 855, 864)
     check_user_unit(args.directory, 'testuserbasic', 32, 49, 261, 460)
     check_user_unit(args.directory, 'testuserformats', 33)
     check_user_unit(args.directory, 'testuserstrings', 34, 33)

@@ -429,7 +429,9 @@
       end;
       '@WMHost': WordMaker;
       '@BIO': LegacyBIO;
+      {$ifndef EX_RPI_BARE}
       '@CdsHash': ModelIndex;
+      {$endif}
       '@Toshiba': PrintWindow;
       '@Ped','@PedSeg','@Video': Video;
       '@Terminal286': Emit(FormatArgs);
@@ -452,7 +454,9 @@
       end;
       '@Clock': if N=1 then Push(ExTime.SysTime(Task.Kernel,tuMilisec))
                 else Push(ExTime.Time(Task.Kernel));
+      {$ifndef EX_RPI_BARE}
       '@Random': Push(Random(High(Integer)));
+      {$endif}
       '@Resource': begin
         if Length(Finals)>=Length(Mem) then Trap('legacy finalizer count');
         SetLength(Finals,Length(Finals)+1); Finals[High(Finals)]:=Pop;
@@ -601,6 +605,7 @@
         else Trap('legacy terminal slot') end
       end;
       '@Edit': ReadLine;
+      {$ifndef EX_RPI_BARE}
       '@Image': if N in [1,2] then begin
         Text:=FormatArgs;
         Last:=Mem[Addr(S-2)]; W:=Mem[Addr(S-1)];
@@ -617,7 +622,6 @@
         if N=4 then PutText(W,H,System.Copy(Text,P+1,Length(Text)));
         Push(P)
       end;
-      {$ifndef EX_RPI_BARE}
       '@Strings': begin
         if N=1 then begin Push(Length(PopText)); Exit end;
         if N=10 then begin
