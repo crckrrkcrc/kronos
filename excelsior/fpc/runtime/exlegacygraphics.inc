@@ -151,5 +151,5 @@
       end;
       Code:=Task.Files.CreateData(Stem+'.pbm',PBM,Length(PBM));
       if Code<>K_ok then Trap(FileDiagnostic(Code,Stem+'.pbm'));
-      Emit(Stem+'.pbm'#10)
+      LegacyEmit(Stem+'.pbm'#10)
     end;

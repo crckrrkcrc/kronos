@@ -1,38 +1,88 @@
+  procedure LegacyEmit(const Value: RawByteString);
+  var Data: TBytes;
+  begin
+    Inc(OutputBytes,Length(Value));
+    if OutputBytes>8388608 then Trap('output limit');
+    if LegacyTransparent and (LegacyTerm<>0) and (Value<>'') then
+    begin
+      SetLength(Data,Length(Value)); System.Move(Value[1],Data[0],Length(Value));
+      IO.WriteBytes(Data,Length(Data))
+    end
+    else IO.Write(DecodePath(StringReplace(Value,#30,#10,[rfReplaceAll])));
+  end;
+
+  function LegacyReadChar: Integer;
+  var One: array[0..0] of Byte;
+  begin
+    if EntryName='wm' then Exit(EditorChar(IO));
+    if IO.Read(One)=0 then Exit(0);
+    Result:=One[0];
+  end;
+
+  procedure LegacyMouse(N: Integer);
+  const OnCode: array[0..2] of Integer = (&215,&227,&226);
+        OffCode: array[0..2] of Integer = (&225,&237,&236);
+  var Buttons,J: Integer;
+  begin
+    if N=3 then begin LegacyEvent:=False; Exit end;
+    if not LegacyEvent then begin
+      LegacyDX:=0; LegacyDY:=0; LegacyKey:=0;
+      if Assigned(GraphPump) and (GraphBitmap<>0) then begin
+        Buttons:=-1;
+        if not GraphPump(Mem,GraphBitmap,GraphPalette,GraphCursor,Ord(N=4)*20,
+                         LegacyDX,LegacyDY,Buttons,LegacyKey) then begin
+          Finished:=True; Exit
+        end;
+        { A graphical PED session can span many input waits. }
+        if (EntryName='ped') or (EntryName='cds') then begin Steps:=0; LocalSteps:=0 end;
+        if Buttons>=0 then begin
+          for J:=0 to 2 do
+            if ((Buttons xor LegacyButtons) and (1 shl J))<>0 then begin
+              if EntryName='ped' then begin
+                if Buttons and (1 shl J)<>0 then LegacyKey:=&266 else LegacyKey:=&267
+              end else if Buttons and (1 shl J)<>0 then LegacyKey:=OnCode[J] else LegacyKey:=OffCode[J];
+              Break
+            end;
+          LegacyButtons:=Buttons
+        end
+      end else if (N=1) and (M.Name='pedMouse') then begin
+        { A pipe at EOF is readable but supplies no mouse event. }
+        if ImportsAPI.Call('Keyboard.ready',[]).V.Truth then LegacyKey:=LegacyReadChar
+      end else if N=4 then begin
+        LegacyKey:=LegacyReadChar;
+        if LegacyKey=0 then Trap('mouse input unavailable')
+      end;
+      LegacyEvent:=(LegacyDX<>0) or (LegacyDY<>0) or (LegacyKey<>0)
+    end;
+    if N=2 then begin
+      Mem[Addr(Pop)]:=LegacyKey; Mem[Addr(Pop)]:=LegacyDY; Mem[Addr(Pop)]:=LegacyDX
+    end
+  end;
+
+  {$I exreaction.inc}
+
+  procedure Reaction(N: Integer);
+  begin
+    case N of
+      1: InstallReaction(Pop);
+      2: RemoveReaction(Pop);
+    else RaiseReaction(Pop) end
+  end;
+
   { The legacy .d files in tools/legacy have their own slot numbers.
     Open arrays use (address,HIGH). Arguments beyond four words are
     stored in reverse order below S and released by the caller. }
   procedure LegacyCall(const Name: string; N: Integer);
-  var A,B,C,W,H,P,Last: Integer;
+  var A,P,Last: Integer;
       U: Cardinal;
       Text: RawByteString;
-      {$ifndef EX_RPI_BARE}Other: RawByteString;{$endif}
-      OK: Boolean;
       {$ifndef EX_RPI_BARE}
+      B,C,W,H: Integer;
+      Other: RawByteString;
+      OK: Boolean;
       EnvText: string;
       EnvError: Integer;
-      {$endif}
       One: array[0..0] of Byte;
-
-
-    procedure Emit(const Value: RawByteString);
-    var Data: TBytes;
-    begin
-      Inc(OutputBytes,Length(Value));
-      if OutputBytes>8388608 then Trap('output limit');
-      if LegacyTransparent and (LegacyTerm<>0) and (Value<>'') then
-      begin
-        SetLength(Data,Length(Value)); System.Move(Value[1],Data[0],Length(Value));
-        IO.WriteBytes(Data,Length(Data))
-      end
-      else IO.Write(DecodePath(StringReplace(Value,#30,#10,[rfReplaceAll])));
-    end;
-
-    function ReadChar: Integer;
-    begin
-      if EntryName='wm' then Exit(EditorChar(IO));
-      if IO.Read(One)=0 then Exit(0);
-      Result:=One[0];
-    end;
 
     function FormatArgs: RawByteString;
     var Arg,HighArg: Integer;
@@ -53,19 +103,19 @@
     procedure ReadLine;
     begin
       Buffer;
-      if Name<>'@WMHost' then Emit(PopText);
+      if Name<>'@WMHost' then LegacyEmit(PopText);
       Text:='';
       repeat
-        A:=ReadChar;
+        A:=LegacyReadChar;
         if (A=0) and (EntryName='ped') then begin Finished:=True; Exit end;
         if (A=0) and (Text='') and ((EntryName='brd') or (EntryName='gph')) then Trap('input required');
         if A in [0,10,13,30] then Break;
         if A in [8,127] then begin
-          if (EntryName='wm') and (Text<>'') then Emit(#8' '#8);
+          if (EntryName='wm') and (Text<>'') then LegacyEmit(#8' '#8);
           System.Delete(Text,Length(Text),1)
         end else if Length(Text)<H then begin
           Text:=Text+AnsiChar(A);
-          if EntryName='wm' then Emit(AnsiChar(A))
+          if EntryName='wm' then LegacyEmit(AnsiChar(A))
         end;
       until False;
       PutText(W,H,Text)
@@ -102,46 +152,6 @@
         Steps:=0; LocalSteps:=0
       until (Key<>0) or ((Wait>=0) and (GetTickCount64>=UntilTime));
       Push(Key)
-    end;
-
-    procedure LegacyMouse;
-    const OnCode: array[0..2] of Integer = (&215,&227,&226);
-          OffCode: array[0..2] of Integer = (&225,&237,&236);
-    var Buttons,J: Integer;
-    begin
-      if N=3 then begin LegacyEvent:=False; Exit end;
-      if not LegacyEvent then begin
-        LegacyDX:=0; LegacyDY:=0; LegacyKey:=0;
-        if Assigned(GraphPump) and (GraphBitmap<>0) then begin
-          Buttons:=-1;
-          if not GraphPump(Mem,GraphBitmap,GraphPalette,GraphCursor,Ord(N=4)*20,
-                           LegacyDX,LegacyDY,Buttons,LegacyKey) then begin
-            Finished:=True; Exit
-          end;
-          { A graphical PED session can span many input waits. }
-          if (EntryName='ped') or (EntryName='cds') then begin Steps:=0; LocalSteps:=0 end;
-          if Buttons>=0 then begin
-            for J:=0 to 2 do
-              if ((Buttons xor LegacyButtons) and (1 shl J))<>0 then begin
-                if EntryName='ped' then begin
-                  if Buttons and (1 shl J)<>0 then LegacyKey:=&266 else LegacyKey:=&267
-                end else if Buttons and (1 shl J)<>0 then LegacyKey:=OnCode[J] else LegacyKey:=OffCode[J];
-                Break
-              end;
-            LegacyButtons:=Buttons
-          end
-        end else if (N=1) and (M.Name='pedMouse') then begin
-          { A pipe at EOF is readable but supplies no mouse event. }
-          if ImportsAPI.Call('Keyboard.ready',[]).V.Truth then LegacyKey:=ReadChar
-        end else if N=4 then begin
-          LegacyKey:=ReadChar;
-          if LegacyKey=0 then Trap('mouse input unavailable')
-        end;
-        LegacyEvent:=(LegacyDX<>0) or (LegacyDY<>0) or (LegacyKey<>0)
-      end;
-      if N=2 then begin
-        Mem[Addr(Pop)]:=LegacyKey; Mem[Addr(Pop)]:=LegacyDY; Mem[Addr(Pop)]:=LegacyDX
-      end
     end;
 
     procedure LegacySerial;
@@ -240,38 +250,6 @@
           if Code=K_ok then Push(Stream.Position) else Push(-LongInt(Code))
         end;
       end
-    end;
-
-    procedure Reaction;
-    var R,Index,Reason: Integer;
-    begin
-      Index:=High(Reactions);
-      if N=1 then begin
-        R:=Addr(Pop); Addr(Int64(R)+10);
-        if Index>=1023 then Trap('reaction stack overflow');
-        if Index<0 then Mem[R]:=GuestNil else Mem[R]:=Reactions[Index].Address;
-        SetLength(Reactions,Index+2);
-        with Reactions[Index+1] do begin
-          Address:=R; ModuleID:=Current; Frame:=L; Top:=S; Resume:=PC; SavedMask:=Mask;
-          SetLength(Values,SP);
-          if SP>0 then System.Move(Stack[0],Values[0],SP*4)
-        end;
-        Push(0); Exit
-      end;
-      if Index<0 then Trap('unhandled model exception');
-      if N=2 then begin
-        if Reactions[Index].Address<>Pop then Trap('reaction order')
-      end else begin
-        Reason:=Pop;
-        with Reactions[Index] do begin
-          if (Top> S) or (Top<Floor) then Trap('expired reaction');
-          SwitchTo(ModuleID); L:=Frame; S:=Top; PC:=Resume; Mask:=SavedMask;
-          SP:=Length(Values);
-          if SP>0 then System.Move(Values[0],Stack[0],SP*4);
-        end;
-        Push(Reason)
-      end;
-      SetLength(Reactions,Index)
     end;
 
     procedure LegacyBIO;
@@ -422,22 +400,21 @@
     end;
 
     {$I exwordmaker.inc}
+    {$endif}
 
   begin
     case Name of
+      {$ifndef EX_RPI_BARE}
       '@GameHost': case N of
         1: GameInput(Pop);
         2: if Assigned(GameTone) then GameTone(Pop) else Trap('Piano requires SDL audio')
       end;
       '@WMHost': WordMaker;
       '@BIO': LegacyBIO;
-      {$ifndef EX_RPI_BARE}
       '@CdsHash': ModelIndex;
-      {$endif}
       '@Toshiba': PrintWindow;
       '@Ped','@PedSeg','@Video': Video;
-      '@Terminal286': Emit(FormatArgs);
-      {$ifndef EX_RPI_BARE}
+      '@Terminal286': LegacyEmit(FormatArgs);
       '@Env286': begin
         W:=Addr(Pop); OK:=Task.Env.Get(DecodePath(PopText),EnvText);
         EnvError:=K_ok;
@@ -476,12 +453,12 @@
           PutText(Reactions[High(Reactions)].Address+14,255,Text);
           Push(1)
         end;
-        Reaction
+        Reaction(N)
       end;
-      '@intExcp','@ModelPbl': Reaction;
-      '@MouseDrv': LegacyMouse;
-      '@SIOmBUS': LegacySerial;
       {$ifndef EX_RPI_BARE}
+      '@intExcp','@ModelPbl': Reaction(N);
+      '@MouseDrv': LegacyMouse(N);
+      '@SIOmBUS': LegacySerial;
       '@Misc': begin
         B:=Pop; A:=Pop;
         if (A<B)=(N=1) then Push(A) else Push(B)
@@ -499,14 +476,12 @@
         end;
         PutText(W,H,Text)
       end;
-      {$endif}
       '@Keyboard': if Assigned(LegacyPump) then begin
         if LegacyVideo=nil then LegacyVideo:=TLegacyVideo.Create;
         A:=LegacyPump(LegacyVideo);
         if A<0 then Finished:=True else Push(A);
         Steps:=0; LocalSteps:=0
-      end else Push(ReadChar);
-      {$ifndef EX_RPI_BARE}
+      end else Push(LegacyReadChar);
       '@Pattern': begin Text:=PopText; Push(Ord(ExFsWalk.Matches(PopText,Text))) end;
       '@Scheduler': begin
         if Pop<>Mem[Globals[Find('@Scheduler')]+2] then Trap('unknown legacy signal');
@@ -518,15 +493,13 @@
           A:=Addr(Mem[Addr(S-1)]);
           ExTime.Unpack(Mem[Addr(S-2)],Mem[A],Mem[B],Mem[C],Mem[H],Mem[P],Mem[Last])
         end;
-      {$endif}
-      '@pedHeap','@pcSystem',{$ifndef EX_RPI_BARE}'@cdsHeap',{$endif}'@cdsHeap5': begin
+      '@pedHeap','@pcSystem','@cdsHeap','@cdsHeap5': begin
         if Name='@pcSystem' then A:=N-7
         else if Name='@cdsHeap5' then A:=N-3
         else if N=3 then A:=2 else A:=1;
         U:=ResizeGuest(UserArea,A,False);
         if U<>K_ok then Trap(Name+' allocation '+IntToStr(U));
       end;
-      {$ifndef EX_RPI_BARE}
       '@KRONOS': case N of
         1: begin C:=Pop; B:=Pop; A:=Pop; ForwardWords(A,B,C) end;
         2,3: begin B:=Pop; A:=Pop;
@@ -550,7 +523,6 @@
           Push(Ord(not Task.Args.TakeNumber(LegacyArg,Mem[W])))
         end;
       end;
-      {$endif}
       '@Terminal','@StdIO': begin
         if Name='@StdIO' then begin
           if N in [1..8,40,41] then begin StreamIO; Exit end;
@@ -560,28 +532,28 @@
           end;
           if N=35 then begin ReadLine; Exit end;
           if N in [10,36] then begin
-            Emit(PopText); A:=ReadChar;
+            LegacyEmit(PopText); A:=LegacyReadChar;
             Push(Ord(A in [Ord('y'),Ord('Y'),13,10]));
-            if N=36 then Emit(#10);
+            if N=36 then LegacyEmit(#10);
             Exit
           end;
           Dec(N,11)
         end;
         case N of
-          1: Emit(FormatArgs);
-          2: Emit(AnsiChar(Pop));
-          3: Emit(#10);
+          1: LegacyEmit(FormatArgs);
+          2: LegacyEmit(AnsiChar(Pop));
+          3: LegacyEmit(#10);
           4,5,6: begin
-            Emit(PopText);
-            if N>4 then Emit(#10);
-            if N=6 then ReadChar;
+            LegacyEmit(PopText);
+            if N>4 then LegacyEmit(#10);
+            if N=6 then LegacyReadChar;
           end;
-          7: Emit(#13#27'[K');
-          8: Emit(#27'[2J'#27'[H');
-          9: Emit(#27'[H');
-          10: begin B:=Pop; A:=Pop; Emit(#27'['+IntToStr(A+1)+';'+IntToStr(B+1)+'H') end;
+          7: LegacyEmit(#13#27'[K');
+          8: LegacyEmit(#27'[2J'#27'[H');
+          9: LegacyEmit(#27'[H');
+          10: begin B:=Pop; A:=Pop; LegacyEmit(#27'['+IntToStr(A+1)+';'+IntToStr(B+1)+'H') end;
           11: begin
-            A:=ReadChar;
+            A:=LegacyReadChar;
             if EntryName='wm' then begin
               if A=0 then begin Finished:=True; Exit end;
               Steps:=0; LocalSteps:=0; OutputBytes:=0
@@ -590,26 +562,25 @@
           end;
           12,13: begin
             OK:=(IO.Input<>nil) and (IO.Input.Position<IO.Input.Eof);
-            if N=13 then Push(Ord(OK)) else if OK then Push(ReadChar) else Push(0);
+            if N=13 then Push(Ord(OK)) else if OK then Push(LegacyReadChar) else Push(0);
           end;
-          14: if Pop=0 then Emit(#27'[27m') else Emit(#27'[7m');
-          16: Emit(#27'[D');
-          17: Emit(#27'[C');
-          18: Emit(#27'[A');
-          19: Emit(#27'[B');
-          20: Emit(#7);
-          21: begin Emit(#27'[L'); Push(1) end;
-          22: begin Emit(#27'[M'); Push(1) end;
+          14: if Pop=0 then LegacyEmit(#27'[27m') else LegacyEmit(#27'[7m');
+          16: LegacyEmit(#27'[D');
+          17: LegacyEmit(#27'[C');
+          18: LegacyEmit(#27'[A');
+          19: LegacyEmit(#27'[B');
+          20: LegacyEmit(#7);
+          21: begin LegacyEmit(#27'[L'); Push(1) end;
+          22: begin LegacyEmit(#27'[M'); Push(1) end;
           24: begin LegacyTerm:=Pop; if LegacyTerm=0 then LegacyTransparent:=False end;
           25: LegacyTransparent:=Pop<>0;
           26: begin
             A:=Pop; Push(LegacyCursor); LegacyCursor:=A;
-            if A=0 then Emit(#27'[?25l') else Emit(#27'[?25h')
+            if A=0 then LegacyEmit(#27'[?25l') else LegacyEmit(#27'[?25h')
           end;
         else Trap('legacy terminal slot') end
       end;
       '@Edit': ReadLine;
-      {$ifndef EX_RPI_BARE}
       '@Image': if N in [1,2] then begin
         Text:=FormatArgs;
         Last:=Mem[Addr(S-2)]; W:=Mem[Addr(S-1)];
@@ -659,3 +630,8 @@
       {$endif}
     else Trap('unknown legacy service '+Name) end;
   end;
+
+  {$ifdef EX_RPI_BARE}
+  {$I exfiletermservice.inc}
+  {$I exdeviceservice.inc}
+  {$endif}
