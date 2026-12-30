@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
@@ -14,7 +15,7 @@ from rpi_app_sections import check_library
 from hosted_apps import build
 from rpi_arm import arm_roots, user_source
 from rpi_arm_gui import DIRECT
-from rpi_cad import cad_modules, legacy_module, registry, user_module
+from rpi_cad import aot_commands, cad_modules, legacy_module, registry, static_programs, user_module
 
 
 LEGACY = {842: ('@Env286', 2), 843: ('@BIO', 18), 844: ('@FsPublic', 2), 845: ('@Args', 8),
@@ -36,16 +37,30 @@ def check_dispatch(directory):
         hosted = launcher.read_text(encoding='utf-8')
         programs, _ = registry(work, direct_commands=DIRECT)
         bare = launcher.read_text(encoding='utf-8')
-        for module, slot in [('pedGD', 832), ('f', 194), ('f', 474), ('genlib', 768),
-                             ('genlib', 770), ('genlib', 772), ('genlib', 791),
-                             ('abcFilter', 820), ('abcFilter', 823), ('abcsem', 821), ('abcsem', 824),
-                             ('dry', 291), ('dry', 485), ('dry', 451), ('dry', 577)]:
-            command = f'{module.lower()}.{slot}'
+        graphics = {477, 482, 798, 799, 800, 801, 802, 803, 840}
+        commands = [('pedGD', 832), ('f', 194), ('f', 474), ('genlib', 768),
+                    ('genlib', 770), ('genlib', 772), ('genlib', 791),
+                    ('abcFilter', 820), ('abcFilter', 823), ('abcsem', 821), ('abcsem', 824),
+                    ('dry', 291), ('dry', 485), ('dry', 451), ('dry', 577), ('dry', 159),
+                    ('Speed', 747), ('Speed', 757), ('sort', 283), ('t', 477), ('t', 482),
+                    ('testgraphics0', 840), ('piano', 799), ('piano', 801), ('piano', 803),
+                    ('perc', 798), ('perc', 800), ('perc', 802)]
+        for module, slot in commands:
+            command = 'dry' if slot == 159 else f'{module.lower()}.{slot}'
             registration = f"RegisterModule('{command}.pas',[],0,nil,nil,@Launch{slot})"
             assert registration in hosted and registration in bare
             assert f"G.ExecuteStatic(T,'{module}',{slot})" in hosted
             assert f"G.ExecuteArmCLI(T,'{command}')" in bare
-        cad_modules(work, programs)
+            if slot in graphics:
+                help_text = f"usage: {command}.pas [arguments]  F12 exits"
+                assert bare.index(help_text) < bare.index(f"G.ExecuteArmCLI(T,'{command}')")
+        # ExPrograms registers three unnumbered commands outside the launcher.
+        # Regenerate the hosted reference with precisely the bare roots so
+        # that private dependencies such as Poly disappear transitively.
+        removed = set(aot_commands(programs, False)) - set(aot_commands(programs, True))
+        assert removed == {('xxx.pas', 704), ('crc.pas', 594), ('parity.pas', 679)}
+        with patch('rpi_cad.STATIC', static_programs(True)):
+            cad_modules(work, programs)
         original = (work/'exstatic.inc').read_text()
         roots = arm_roots(programs)
     generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', original)))
@@ -59,7 +74,7 @@ def check_dispatch(directory):
     assert len(definitions) == 29
     adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
     lib = (generated - roots.keys()) | adapters.keys() | LEGACY.keys()
-    assert len(lib) == 374
+    assert len(lib) == 373 and 717 not in lib
     # @Definition is an import-only interface. The old .cod packages still
     # require the binding, but it does not supply an executable entry.
     declared = set(map(int, re.findall(r"Modules\[(\d+)\]\.Name := '@", original)))

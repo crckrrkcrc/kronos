@@ -20,6 +20,7 @@ const
 type
   TFrame = array[0..GameWidth*GameHeight-1] of Cardinal;
   PFrame = ^TFrame;
+  PGuiPalette = ^TGuiPalette;
 var
   Op,Address: Cardinal;
   X,Y: Integer;
@@ -42,6 +43,11 @@ var
     if (Color<0) or (Color>15) then BadRequest
   end;
 
+  function IndexedSize: Boolean;
+  begin
+    Result:=((X=800) and (Y=300)) or ((X=480) and (Y=360))
+  end;
+
   function Text: string;
   var Count: Integer;
       MaxBytes: SizeUInt;
@@ -60,7 +66,7 @@ begin
   Y:=Integer(Call.Space.R[2]);
   Address:=Call.Space.R[3];
   Call.Space.R[0]:=0;
-  if (Op<guiGame) or (Op>guiBoardState) then BadRequest;
+  if (Op<guiGame) or (Op>guiShowTone) then BadRequest;
   if Op in [guiGame,guiWindow,guiBoard] then begin
     if Call.Gui<>nil then BadRequest;
     CheckForeground(Call.Task);
@@ -68,7 +74,7 @@ begin
     with Call.Gui do
       case Op of
         guiGame: begin
-          if (X<>GameWidth) or (Y<>GameHeight) then BadRequest;
+          if not IndexedSize and ((X<>GameWidth) or (Y<>GameHeight)) then BadRequest;
           Graph:=TRpiGraph.CreatePanel(X,Y)
         end;
         guiBoard: begin
@@ -137,9 +143,20 @@ begin
     if Desktop=nil then begin
       case Op of
         guiFrame: begin
-          if (X<>GameWidth) or (Y<>GameHeight) then BadRequest;
+          if (X<>GameWidth) or (Y<>GameHeight) or not Graph.PanelSize(X,Y) then BadRequest;
           CheckWords(Call.Space,Address,SizeOf(TFrame));
           Graph.Draw(PFrame(Address)^)
+        end;
+        guiIndexedFrame: begin
+          { Bound both factors before calculating the size of the user buffer. }
+          if not IndexedSize or not Graph.PanelSize(X,Y) then BadRequest;
+          CheckWords(Call.Space,Address,SizeOf(TGuiPalette)+X*Y);
+          if not Graph.DrawIndexed(PGuiPalette(Address)^,
+              Slice(PByteArray(Address+SizeOf(TGuiPalette))^,X*Y)) then BadRequest
+        end;
+        guiShowTone: begin
+          if not Graph.PanelSize(800,300) or (X<1) or (X>65535) or (Y<>0) then BadRequest;
+          Graph.ShowTone(X)
         end;
         guiCaption: begin
           if (X<0) or (X>96) then BadRequest;

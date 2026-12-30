@@ -41,7 +41,9 @@ type
     constructor Create;
     constructor CreatePanel(W,H: Integer);
     constructor CreateDesktop(D: TDesktop);
+    function PanelSize(W,H: Integer): Boolean; inline;
     procedure Draw(const Image: array of Cardinal);
+    function DrawIndexed(const Palette: array of Cardinal; const Image: array of Byte): Boolean;
     procedure Caption(const Text: string);
     function Pump(Timeout: Integer): Boolean;
     procedure Present;
@@ -126,6 +128,11 @@ constructor TRpiGraph.CreatePanel(W,H: Integer);
 begin
   Create;
   SetSize(W,H);
+end;
+
+function TRpiGraph.PanelSize(W,H: Integer): Boolean;
+begin
+  Result:=(Width=W) and (Height=H)
 end;
 
 constructor TRpiGraph.CreateDesktop(D: TDesktop);
@@ -434,6 +441,22 @@ begin
   else for I:=0 to High(Frame) do
     Frame[I]:=PixelColor(Image[I]);
   PutFrame
+end;
+
+function TRpiGraph.DrawIndexed(const Palette: array of Cardinal; const Image: array of Byte): Boolean;
+var Colors: array[0..15] of Cardinal;
+    I,Index: Integer;
+begin
+  if (Length(Palette)<>Length(Colors)) or (Length(Image)<>Width*Height) then Exit(False);
+  for I:=0 to High(Colors) do Colors[I]:=PixelColor(Palette[I]);
+  SetLength(Frame,Length(Image));
+  for I:=0 to High(Image) do begin
+    Index:=Image[I];
+    if Index>High(Colors) then Exit(False);
+    Frame[I]:=Colors[Index]
+  end;
+  PutFrame;
+  Result:=True
 end;
 
 procedure TRpiGraph.Caption(const Text: string);

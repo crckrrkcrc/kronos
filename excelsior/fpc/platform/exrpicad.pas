@@ -68,16 +68,18 @@ begin
       731,734,738,742,746,749,759,797: G.LegacyPump:=@Host.ReadLegacy;
       else G.GraphPump:=@Host.Poll
     end;
+    {$ifndef EX_BARE_GUI}
     if (Number=799) or (Number=801) or (Number=803) then begin
       T.IO.WriteLn('Piano: visual indicator only. No audio device.');
       G.GameTone:=@Host.ShowTone
     end;
+    {$endif}
     try
       G.ExecuteStatic(T,ModuleName,Number)
     finally
       G.GraphPump:=nil;
       G.LegacyPump:=nil;
-      G.GameTone:=nil
+      {$ifndef EX_BARE_GUI}G.GameTone:=nil{$endif}
     end
   finally Host.Free end
 end;

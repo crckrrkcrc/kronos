@@ -42,6 +42,11 @@ DIRECT = {
     'abcfilter.820': 'abcfilter', 'abcfilter.823': 'abcfilter',
     'abcsem.821': 'lookup', 'abcsem.824': 'lookup',
     'dry.291': 'dry', 'dry.485': 'dry', 'dry.451': 'dry_guest', 'dry.577': 'dry_286',
+    'dry': 'dry_guest', 'speed.747': 'speed', 'speed.757': 'speed',
+    'sort.283': 'sort', 'crc': 'crc', 'parity': 'parity', 'xxx': 'xxx',
+    'piano.799': 'piano', 'piano.801': 'piano', 'piano.803': 'piano',
+    'perc.798': 'perc', 'perc.800': 'perc', 'perc.802': 'perc',
+    't.477': 'bands', 't.482': 'bands', 'testgraphics0.840': 'bands',
 }
 COMMANDS = (*GUI, *OPTIONAL, *DIRECT)
 
@@ -87,7 +92,7 @@ def build_gui(work, compiler, rtl):
             objects.append(private / 'usrfileio.o')
         if name in ('cremdl', 'genlib'):
             objects.append(private / 'usrfootprint.o')
-        if name in GUI:
+        if name in GUI or name in ('piano', 'perc', 'bands'):
             objects.append(private / 'exarmgui.o')
         if name == 'xonix':
             objects.append(private / 'xonix.o')

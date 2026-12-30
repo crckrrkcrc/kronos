@@ -12,7 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_arm import (ABI, AOT, CLI, COD, HEADER, LIBRARY, MAGIC, MX, SHELL, SHELL_COMMANDS, VERSION,
-                     arm_roots, checksum, cli_name, cli_sources, compile_program, is_program, module_ids,
+                     arm_roots, checksum, cli_name, cli_sources, compile_program, dependency, is_program, module_ids,
                      pack, package, publish, relocations, user_source)
 
 
@@ -97,7 +97,7 @@ def verify(data, expected=CLI, root=None):
         assert data[64:start]+data[meta:reloc]+data[start+size:start+size+8*header[10]] == root.metadata.data
     elif kind == LIBRARY:
         assert name == 'exuserlib' and extra >= 4
-        assert struct.unpack_from('<I', data, meta)[0] == 374
+        assert struct.unpack_from('<I', data, meta)[0] == 373
     else:
         assert header[8:11] == (1, 0, 0) and extra == 0 and end == start
     code = bytearray(data[start:start+size])
@@ -418,6 +418,7 @@ def check_directory(directory):
         verify((directory/(name+'.cod')).read_bytes(), SHELL)
     if files != programs:
         from rpi_arm_gui import CLI_ALIASES, COMMANDS, DIRECT, OPTIONAL
+        assert len(OPTIONAL) == 45 and len(DIRECT) == 31
         aliases = {source: source for source in CLI_ALIASES}
         for command, source in (OPTIONAL | DIRECT).items():
             first = aliases.setdefault(source, command)
@@ -444,14 +445,20 @@ def check_directory(directory):
             entries = set(re.findall(r"RegisterModule\('([^']+)'", registry.read_text(encoding='utf-8')))
             assert migrated.isdisjoint(entries), sorted(migrated & entries)
         roots = arm_roots()
-        direct = {194, 291, 451, 474, 485, 577, 768, 770, 772, 791, 820, 821, 823, 824, 832}
-        assert len(roots) == 184 and direct.isdisjoint(roots)
-        assert roots[159].command == 'dry'
-        assert {int(name.split('.')[-1]) for name in DIRECT} == direct
+        direct = {159, 194, 283, 291, 451, 474, 477, 482, 485, 577, 594, 679, 704, 747, 757,
+                  768, 770, 772, 791, 798, 799, 800, 801, 802, 803, 820, 821, 823, 824, 832, 840}
+        assert len(roots) == 168 and direct.isdisjoint(roots)
+        assert sum(dependency(root.source) is not None for root in roots.values()) == 57
+        assert {name for name in DIRECT if '.' not in name} == {'dry', 'crc', 'parity', 'xxx'}
+        assert {int(name.split('.')[-1]) for name in DIRECT if '.' in name} == direct - {159, 594, 679, 704}
         for command in DIRECT:
             assert command in COMMANDS and command+'.pas' not in files
         for a,b in [('f.194', 'f.474'), ('genlib.770', 'genlib.772'), ('dry.291', 'dry.485'),
-                    ('abcfilter.820', 'abcfilter.823'), ('abcsem.821', 'abcsem.824')]:
+                    ('abcfilter.820', 'abcfilter.823'), ('abcsem.821', 'abcsem.824'),
+                    ('dry', 'dry.451'), ('speed.747', 'speed.757'),
+                    ('t.477', 't.482'), ('t.477', 'testgraphics0.840'),
+                    ('piano.799', 'piano.801'), ('piano.799', 'piano.803'),
+                    ('perc.798', 'perc.800'), ('perc.798', 'perc.802')]:
             assert (directory/(a+'.cod')).read_bytes() == (directory/(b+'.cod')).read_bytes(), a
         assert (directory/'abcfilter.820.cod').read_bytes() != (directory/'abcsem.821.cod').read_bytes()
         assert len({(directory/f'dry.{slot}.cod').read_bytes() for slot in (291, 451, 577)}) == 3
