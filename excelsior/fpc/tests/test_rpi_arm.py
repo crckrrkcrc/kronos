@@ -97,7 +97,7 @@ def verify(data, expected=CLI, root=None):
         assert data[64:start]+data[meta:reloc]+data[start+size:start+size+8*header[10]] == root.metadata.data
     elif kind == LIBRARY:
         assert name == 'exuserlib' and extra >= 4
-        assert struct.unpack_from('<I', data, meta)[0] == 357
+        assert struct.unpack_from('<I', data, meta)[0] == 360
     else:
         assert header[8:11] == (1, 0, 0) and extra == 0 and end == start
     code = bytearray(data[start:start+size])

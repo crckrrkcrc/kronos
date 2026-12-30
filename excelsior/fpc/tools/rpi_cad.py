@@ -282,7 +282,8 @@ def user_module(source, output, slot):
 # These service slots have definitions in the static registry but no MX source
 # image. Keep the names and procedure ordinals used by existing .cod imports.
 USER_LEGACY = {'@Env286': 2, '@FsPublic': 2, '@Args': 8, '@Image': 5, '@Strings': 11,
-               '@KRONOS': 6, '@CdsHash': 4, '@Pattern': 2,
+               '@Scheduler': 2, '@KRONOS': 6, '@cdsHeap': 4, '@CdsHash': 4,
+               '@Resource': 2, '@Pattern': 2,
                '@Time': 10, '@Clock': 3, '@Random': 2, '@Misc': 3, '@FileNames': 4}
 
 
