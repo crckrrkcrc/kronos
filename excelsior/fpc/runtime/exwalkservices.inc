@@ -19,9 +19,32 @@
 
   begin
     Result := 0;
-    if Current=45 then begin
+    if (Current=45) or (Current=845) then begin
+      if (Current=845) and not (Op in [ArgCount,ArgFlag,ArgTakeWord,ArgNumber,ArgTakeNumber]) then
+        Trap('invalid legacy argument service');
+      if (Current=45) and (Op in [ArgTakeWord,ArgNumber,ArgTakeNumber]) then
+        Trap('invalid argument service');
       case Op of
         ArgCount: Result := Length(Task.Args.Words);
+        ArgTakeWord: begin
+          if A<0 then Trap('negative argument cursor');
+          if (B<=0) or (B>Length(Mem)-2) then Trap('argument descriptor bounds');
+          I := Mem[B];
+          Last := Mem[B+1];
+          if not LegacyBufferFits(I,Last,Length(Mem)) then Trap('legacy argument bounds');
+          Result := A;
+          PutText(I,Last,EncodePath(Task.Args.TakeWord(Result)));
+        end;
+        ArgNumber,ArgTakeNumber: begin
+          I := Addr(B);
+          if Op=ArgNumber then Found := Task.Args.Number(AnsiChar(A and 255),Posn)
+          else begin
+            if A<0 then Trap('negative argument cursor');
+            Found := Task.Args.TakeNumber(A,Posn);
+          end;
+          if Found then Mem[I] := Posn;
+          Result := Ord(not Found);
+        end;
         ArgSpace: begin
           if (A<0) or (A>Length(Mem)) then Trap('argument table size');
           Result := Allocate(A);

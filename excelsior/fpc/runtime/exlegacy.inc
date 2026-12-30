@@ -7,8 +7,10 @@
       Text: RawByteString;
       {$ifndef EX_RPI_BARE}Other: RawByteString;{$endif}
       OK: Boolean;
+      {$ifndef EX_RPI_BARE}
       EnvText: string;
       EnvError: Integer;
+      {$endif}
       One: array[0..0] of Byte;
 
 
@@ -435,6 +437,7 @@
       '@Toshiba': PrintWindow;
       '@Ped','@PedSeg','@Video': Video;
       '@Terminal286': Emit(FormatArgs);
+      {$ifndef EX_RPI_BARE}
       '@Env286': begin
         W:=Addr(Pop); OK:=Task.Env.Get(DecodePath(PopText),EnvText);
         EnvError:=K_ok;
@@ -452,7 +455,6 @@
         if Pop<>0 then PutText(W,H,EncodePath(FileDiagnostic(LegacyError,'')))
         else PutText(W,H,'');
       end;
-      {$ifndef EX_RPI_BARE}
       '@Clock': if N=1 then Push(ExTime.SysTime(Task.Kernel,tuMilisec))
                 else Push(ExTime.Time(Task.Kernel));
       '@Random': Push(Random(High(Integer)));
@@ -536,7 +538,6 @@
         4: Push(Mask);
         5: Mask:=Pop;
       end;
-      {$endif}
       '@Args': case N of
         1: begin
           Buffer;
@@ -551,6 +552,7 @@
           Push(Ord(not Task.Args.TakeNumber(LegacyArg,Mem[W])))
         end;
       end;
+      {$endif}
       '@Terminal','@StdIO': begin
         if Name='@StdIO' then begin
           if N in [1..8,40,41] then begin StreamIO; Exit end;

@@ -2,7 +2,7 @@
     Guest strings cross the boundary as MX word offsets and byte counts. }
   function IOService(Op,A,B: Integer): Integer;
   var Lex: TLexicon;
-      Path: string;
+      Path,EnvText: string;
       Octet: array[0..0] of Byte;
       Data,MessageText: RawByteString;
       Dest,Last,Offset,Count: Integer;
@@ -40,6 +40,8 @@
       ioSysTime: if (Current<>861) and ((Current<>863) or (A<>Ord(tuMilisec))) then
         Trap('invalid timer service');
       ioTime: if Current<>863 then Trap('invalid clock service');
+      ioEnvData: if Current<>842 then Trap('invalid environment service');
+      ioFileDiagnostic: if Current<>844 then Trap('invalid file diagnostic service');
       ioFormat,ioCheckFormat: if (Current<>38) and (Current<>41) then Trap('invalid format service');
     else Trap('invalid IO service') end;
     case Op of
@@ -91,6 +93,25 @@
       ioRandom: Exit(Random(High(Integer)));
       ioSysTime: Exit(ExTime.SysTime(Task.Kernel,TimeUnitOf(A)));
       ioTime: Exit(ExTime.Time(Task.Kernel));
+      ioEnvData: begin
+        if (A<=0) or (A>Length(Mem)-2) then Trap('environment descriptor bounds');
+        Dest := Addr(B);
+        Addr(Int64(Dest)+1);
+        Last := Mem[A+1];
+        if Last>1048576 then Trap('string length');
+        if Last<0 then Path := '' else Path := DecodePath(TextAt(Mem[A],Last+1));
+        if Task.Env.Get(Path,EnvText) then begin
+          Result := K_ok;
+          StoreEnvData(Result,Dest,EncodePath(EnvText)+#0);
+        end else begin
+          Result := K_no_entry;
+          StoreEnvData(Result,Dest,'');
+        end;
+      end;
+      ioFileDiagnostic: begin
+        if not LegacyBufferFits(A,B,Length(Mem)) then Trap('file diagnostic bounds');
+        PutText(A,B,EncodePath(FileDiagnostic(LegacyError,'')));
+      end;
       ioFormat,ioCheckFormat,ioImage: begin
         if (Op=ioFormat) and (Current=38) and (B=0) then Trap('format destination missing');
         if (A<=0) or (A>Length(Mem)-4) then Trap('format descriptor bounds');

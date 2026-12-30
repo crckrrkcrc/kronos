@@ -11,6 +11,9 @@ const
   ArgRange = 107;
   ArgLength = 108;
   ArgText = 109;
+  ArgTakeWord = 110;
+  ArgNumber = 111;
+  ArgTakeNumber = 112;
 
   { Directory cursors belong to one task. Only indices cross the boundary. }
   WalkCreate = 120;
