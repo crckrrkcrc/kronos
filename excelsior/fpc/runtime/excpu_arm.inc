@@ -54,6 +54,9 @@
     end;
   end;
 
+  function IOService(Op,A,B: Integer): Integer; forward;
+  function WalkService(Op,A,B: Integer): Integer; forward;
+
   procedure RunArmRoot(var Counter: Integer; const API: TDirectContext; LibraryEntry: Pointer=nil);
   type PArmDirect = ^TArmDirect;
        TPair = packed record case Boolean of
@@ -141,8 +144,9 @@
     User^.GlobalBase := G;
     User^.GlobalLimit := M.Globals-Length(M.Imports)-1;
     User^.PoolBase := Pools[Current];
-    for Operation := Low(TArmOperation) to High(TArmOperation) do
+    for Operation := Low(TArmOperation) to aoTrapValue do
       User^.Stubs[Operation] := Space.Stub(Ord(Operation)+1);
+    User^.Service := TTaskService(Space.Stub(Ord(aoTaskService)+1));
     Space.StartProgram(profileAOT,Entry,PtrUInt(Resume),PtrUInt(User));
     repeat
       { A generated branch can set PC and leave Run without calling Enter
@@ -158,6 +162,10 @@
       B := Integer(V.Hi);
       C := Integer(Space.R[2]);
       case Operation of
+        aoTaskService: case Current of
+          38,41: Space.R[0] := Cardinal(IOService(A,B,C));
+          45,76: Space.R[0] := Cardinal(WalkService(A,B,C));
+        else Trap('invalid AOT task service') end;
         aoReadWord: Space.R[0] := Cardinal(Mem[API.Check(V.Wide)]);
         aoWriteWord: Mem[API.Check(V.Wide)] := C;
         aoReadByte: Space.R[0] := API.Bytes[API.ByteIndex(A,B)];

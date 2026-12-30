@@ -25,6 +25,7 @@ type
     function PError(Code: Cardinal; const Fmt: RawByteString; const Args: array of const): RawByteString;
     function MessageFor(Files: TExFiles; Code: Cardinal): RawByteString;
     property Error: Cardinal read FError;
+    property IsOpen: Boolean read FOpen;
     property Success: Boolean read Done;
   end;
 
