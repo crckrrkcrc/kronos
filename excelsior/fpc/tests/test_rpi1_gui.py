@@ -154,7 +154,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         check_graphics(key, move, click, start, wait_for, row, boot)
         request('quit')
         return
-    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model'):
+    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model', 'libraries'):
         def type_line(line):
             for char in line:
                 key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot',
@@ -165,7 +165,20 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         def shell(frame, number):
             return row(frame, number).tobytes() == row(boot, 1).tobytes()
 
-        if mode == 'model':
+        if mode == 'libraries':
+            # cd changes the prompt to "su /parts ! ". Match the stable prefix.
+            prefix = row(boot, 1, 4).tobytes()
+            lines = ('cd /parts', 'genlib.768.pas > g768', 'genlib.770.pas > g770',
+                     'mv LIB lib770', 'genlib.772.pas > g772', 'mv LIB lib772',
+                     'genlib.791.pas > g791', 'mv DIP20.pkg kept', 'genlib.791.pas > again',
+                     'echo keep > LIB')
+            for number, line in enumerate(lines, 2):
+                type_line(line)
+                wait_for(lambda frame: row(frame, number, 4).tobytes() == prefix, line, 45)
+            # An existing PED library must stop the command with one diagnostic.
+            type_line('genlib.770.pas > conflict')
+            wait_for(lambda frame: row(frame, 13, 4).tobytes() == prefix, 'LIB collision', 45)
+        elif mode == 'model':
             type_line('cremdl.pas -q strip p=4 s=2')
             wait_for(lambda frame: shell(frame, 3), 'cremdl.pas model creation', 45)
             type_line('set SYM=.')
@@ -399,6 +412,41 @@ def font_listing(font):
             + rows(data)).encode('ascii')
 
 
+def check_libraries(volume, directory):
+    import mkxd
+    files = {name: volume.read_file(volume.inode(ino))
+             for name, ino, kind in volume.read_dir(volume.inode(directory)) if kind & mkxd.D_FILE}
+    counts = (8, 14, 16, 20, 24, 28, 40)
+    listing = ''.join(f'DIP{n}\n' for n in counts).encode('ascii')
+    # The PED file uses sequential type IDs and zero-padded 16-byte names.
+    model = bytearray(struct.pack('<i16s5i', 334, b'lib', 0, 0, 0, 145, len(counts)))
+    for index, n in enumerate(counts, 1):
+        half = n // 2
+        height = 288 if n < 24 else 576
+        model.extend(struct.pack('<i16s6i', 5*n+10, f'DIP{n}'.encode('ascii'), index,
+                                 (half-1)*96, height, 0, 0, n))
+        for pin in range(n):
+            x = min(pin, n-1-pin)*96
+            model.extend(struct.pack('<4i', x, 0 if pin < half else height, 4, 0))
+    model.extend(struct.pack('<4i', 789, 0, 666, 0))
+    for slot, name in [(768, 'LIB.pcb'), (770, 'lib770'), (772, 'lib772')]:
+        assert files[f'g{slot}'] == listing, slot
+        assert files[name] == model, name
+    assert files['LIB'] == b'keep\n'
+    assert 'conflict' not in files
+
+    archive = Path(__file__).resolve().parents[2] / 'src/users/leo/pwb'
+    packages = {path.stem.upper()+'.pkg': path.read_bytes() for path in archive.glob('*.pkg')}
+    assert len(packages) == 21
+    assert files['kept'] == b'keep\n'
+    assert files['g791'] == files['again']
+    names = ('SIP8 SNP59 DIP8 DIP14 DIP16 DIP18 DIP20 DIP24 DIP28 DIP40 SIP10 PLN42 PLN48 '
+             'MLT125 STR3 PIN RH STR32 DIP64 CON6 DIP18W')
+    assert files['g791'] == b'\r\n'.join(names.encode('ascii').split()) + b'\r\n'
+    for name, data in packages.items():
+        assert files[name] == data, name
+
+
 def check_write(command, card, bare=False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
     import mkxd
@@ -439,6 +487,8 @@ def check_write(command, card, bare=False):
             raise AssertionError(f'XD1 after {mode}: expected {expected!r}, got {data!r}')
     if bare:
         # The launcher gives this test a disposable copy of the SD card.
+        if inspect('parts')[1] is not None:
+            raise AssertionError('/parts already exists on the template')
         if inspect('strip.mdl')[1] is not None:
             raise AssertionError('/strip.mdl already exists on the template')
         if inspect('examplelog')[1] is not None:
@@ -464,7 +514,11 @@ def check_write(command, card, bare=False):
             document = volume.store_file(b'z\nm\na\nm\nA\n', 0, 0)
             entries.extend((name, volume.store_file(data, 0, 0), mkxd.D_FILE)
                            for name, data in fonts.items())
-            volume.write_dir(0, entries + [('far.sym', inode, mkxd.D_FILE),
+            parts = volume.alloc_inode()
+            volume.write_dir(parts, [('..', 0, mkxd.D_DIR | mkxd.D_HIDDEN),
+                                     ('DIP20.pkg', volume.store_file(b'keep\n', 0, 0), mkxd.D_FILE)], 0, 0)
+            volume.write_dir(0, entries + [('parts', parts, mkxd.D_DIR),
+                                           ('far.sym', inode, mkxd.D_FILE),
                                            ('gram', document, mkxd.D_FILE),
                                            ('sortin', source, mkxd.D_FILE)], 0, 0)
             image.seek(first)
@@ -509,6 +563,14 @@ def check_write(command, card, bare=False):
             assert 0 <= start <= len(words)-6
             assert words[start:start+6] == (index*256+2, -1, i, 0, 96*i, 0)
         print('RPi 1 cremdl.pas: four pins on XD1 OK')
+        run(command, 'libraries', False)
+        with card.open('rb') as image:
+            outside = hashlib.sha256(image.read(first))
+            volume = mkxd.Volume(image.read(end - first))
+            outside.update(image.read())
+        assert outside.digest() == baseline
+        check_libraries(volume, parts)
+        print('RPi 1 genlib: three PED libraries, 21 PWB packages and existing files OK')
     print('RPi 1 XD1: create, reboot, overwrite, reboot, delete and partition bounds OK')
 
 
