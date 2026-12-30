@@ -33,9 +33,9 @@ OPTIONAL = {
 }
 CLI_ALIASES = {'ls', 'mv.mx'}
 FILE_UNITS = {'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
-              'fnt', 'zero', 'sk', 'abc', 'lint'}
+              'fnt', 'f', 'zero', 'sk', 'abc', 'lint'}
 # Direct programs keep their registered .pas launcher and the original .cod stem.
-DIRECT = {'pedgd.832': 'pedgd'}
+DIRECT = {'pedgd.832': 'pedgd', 'f.194': 'f', 'f.474': 'f'}
 COMMANDS = (*GUI, *OPTIONAL, *DIRECT)
 
 

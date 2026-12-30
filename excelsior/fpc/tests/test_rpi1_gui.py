@@ -198,6 +198,15 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             # A CLI launch would print 21 rows instead of one diagnostic.
             type_line('pedgd.832')
             wait_for(lambda frame: shell(frame, 25), 'pedgd.832 module lookup', 30)
+            type_line('f.194.pas f.plf > /f194')
+            wait_for(lambda frame: shell(frame, 26), 'f.194.pas font listing', 45)
+            type_line('f.474.pas f.plf > /f474')
+            wait_for(lambda frame: shell(frame, 27), 'f.474.pas font listing', 45)
+            # Each malformed font must produce one diagnostic and no table.
+            type_line('f.194.pas short.plf > /shortout')
+            wait_for(lambda frame: shell(frame, 29), 'truncated PLF rejection', 30)
+            type_line('f.474.pas bad.plf > /badout')
+            wait_for(lambda frame: shell(frame, 31), 'invalid glyph HIGH rejection', 30)
         elif mode == 'create':
             type_line('echo original > /sdtest')
             wait_for(lambda frame: shell(frame, 2), 'XD1 file creation', 45)
@@ -371,6 +380,25 @@ def run(command, mode, reopen):
                     process.kill()
 
 
+def font_listing(font):
+    from testfonts import strokes
+
+    glyphs, _ = strokes(font)
+    descriptors = []
+    data = []
+    # MAIN starts with width, height and 256 pairs of word offsets and HIGHs.
+    for glyph in glyphs:
+        descriptors.extend((514 + len(data) if glyph else 0x7fffff80, len(glyph) - 1))
+        data.extend(glyph)
+
+    def rows(words):
+        return ''.join(('\n  ' if i % 7 == 0 else '') + f'0{word & 0xffffffff:08X}h,'
+                       for i, word in enumerate(words))
+
+    return ('CONST MAIN = ARRAY OF INTEGER {' + rows((16, 24)) + rows(descriptors)
+            + rows(data)).encode('ascii')
+
+
 def check_write(command, card, bare=False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
     import mkxd
@@ -415,13 +443,17 @@ def check_write(command, card, bare=False):
             raise AssertionError('/strip.mdl already exists on the template')
         if inspect('examplelog')[1] is not None:
             raise AssertionError('/examplelog already exists on the template')
+        font = (Path(__file__).resolve().parents[2] / 'src/users/bCad/bcmain.plf').read_bytes()
+        fonts = {'f.plf': font, 'short.plf': font[:-1],
+                 'bad.plf': font[:8] + struct.pack('<i', -2) + font[12:]}
         # The module header starts four bytes beyond the first 64 KiB read.
         with card.open('r+b') as image:
             image.seek(first)
             volume = mkxd.Volume(image.read(end - first))
             entries = volume.read_dir(volume.inode(0))
             for name, _, _ in entries:
-                if name in ('far.sym', 'sortin', 'sortout', 'gram', 'roots', 'rootshelp'):
+                if name in fonts or name in ('far.sym', 'sortin', 'sortout', 'gram', 'roots',
+                                             'rootshelp', 'f194', 'f474', 'shortout', 'badout'):
                     raise AssertionError(f'/{name} already exists on the template')
             data = (struct.pack('<6I', 0x4d5953ff, 5, 65540, 0, 0, 99) + bytes(65540-24)
                     + b'\x50Sample\0MX\0\x80\x00\x88' + struct.pack('<ii', 0, 42) + b'\xfd')
@@ -430,6 +462,8 @@ def check_write(command, card, bare=False):
             # text crosses the 128-byte boundary of the Formats writer.
             source = volume.store_file(b'z\nm\na\nm\nA\n  ' + b'x'*129 + b'\n', 0, 0)
             document = volume.store_file(b'z\nm\na\nm\nA\n', 0, 0)
+            entries.extend((name, volume.store_file(data, 0, 0), mkxd.D_FILE)
+                           for name, data in fonts.items())
             volume.write_dir(0, entries + [('far.sym', inode, mkxd.D_FILE),
                                            ('gram', document, mkxd.D_FILE),
                                            ('sortin', source, mkxd.D_FILE)], 0, 0)
@@ -442,6 +476,12 @@ def check_write(command, card, bare=False):
         assert inspect('roots')[1] == expected
         assert inspect('rootshelp')[1] == b'usage: pedgd.832.pas  Compare integer and real square roots.\n'
         print('RPi 1 pedgd.832.pas: square roots and help OK')
+        listing = font_listing(font)
+        assert inspect('f194')[1] == listing
+        assert inspect('f474')[1] == listing
+        assert inspect('shortout')[1] in (None, b'')
+        assert inspect('badout')[1] in (None, b'')
+        print('RPi 1 f.194.pas and f.474.pas: font listings and invalid PLF rejection OK')
         assert inspect('gram')[1] == b'ababz\nm\na\nm\nA\n'
         print('RPi 1 ex.pas: record, replay and save on XD1 OK')
         assert inspect('sortout')[1] == b'A\na\nm\nm\n' + b'x'*129 + b'\nz\n'

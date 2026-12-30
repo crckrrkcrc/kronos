@@ -444,8 +444,10 @@ def check_directory(directory):
             entries = set(re.findall(r"RegisterModule\('([^']+)'", registry.read_text(encoding='utf-8')))
             assert migrated.isdisjoint(entries), sorted(migrated & entries)
         roots = arm_roots()
-        assert len(roots) == 198 and 832 not in roots
-        assert 'pedgd.832' in COMMANDS and 'pedgd.832.pas' not in files
+        assert len(roots) == 196 and {194, 474, 832}.isdisjoint(roots)
+        for command in ('pedgd.832', 'f.194', 'f.474'):
+            assert command in COMMANDS and command+'.pas' not in files
+        assert (directory/'f.194.cod').read_bytes() == (directory/'f.474.cod').read_bytes()
         assert roots[158].command == 'config' and roots[839].command == 'abc.839'
         assert files == programs | set(COMMANDS) | {root.command for root in roots.values()} | {'exuserlib'}
         assert len(files) == 302

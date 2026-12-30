@@ -33,11 +33,15 @@ def check_dispatch(directory):
         # The same launcher keeps the translated program on the host.
         build(work)
         launcher = work/'exoptionalapps.pas'
-        assert "G.ExecuteStatic(T,'pedGD',832)" in launcher.read_text(encoding='utf-8')
+        hosted = launcher.read_text(encoding='utf-8')
         programs, _ = registry(work, direct_commands=DIRECT)
         bare = launcher.read_text(encoding='utf-8')
-        assert "RegisterModule('pedgd.832.pas',[],0,nil,nil,@Launch832)" in bare
-        assert "G.ExecuteArmCLI(T,'pedgd.832')" in bare
+        for module, slot in [('pedGD', 832), ('f', 194), ('f', 474)]:
+            command = f'{module.lower()}.{slot}'
+            registration = f"RegisterModule('{command}.pas',[],0,nil,nil,@Launch{slot})"
+            assert registration in hosted and registration in bare
+            assert f"G.ExecuteStatic(T,'{module}',{slot})" in hosted
+            assert f"G.ExecuteArmCLI(T,'{command}')" in bare
         cad_modules(work, programs)
         original = (work/'exstatic.inc').read_text()
         roots = arm_roots(programs)
