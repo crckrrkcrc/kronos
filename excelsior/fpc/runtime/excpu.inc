@@ -615,7 +615,8 @@ var OpenFiles: array of TExBIO;
       LegacyCall('@ModelPbl',ProcNo);
       Exit
     end;
-    if K>=LegacyBase then begin
+    { Only legacy modules with a generated procedure table use Enter. }
+    if (K>=LegacyBase) {$ifdef EX_RPI_BARE}and (Modules[K].Code=0){$endif} then begin
       LegacyCall(Modules[K].Name,ProcNo);
       Exit
     end;

@@ -56,7 +56,7 @@ def parse_root(slot, source, command):
     fields = re.fullmatch(
         r"var Image: TCodeModule\);\s*"
         r"const DataBytes: array\[0\.\.(\d+)\] of Byte = \(([\d,\s]+)\);\s*"
-        r"begin with Image do begin\s*Name := '(\w+)'; Path := Name\+'\.pas';\s*"
+        r"begin with Image do begin\s*Name := '(@?\w+)'; Path := Name\+'\.pas';\s*"
         r"Pool := (\d+); Procs := (\d+); Code := Procs;\s*"
         r"Multi := (\d+); Extra := (\d+);\s*"
         r"Globals := (\d+); SetLength\(Imports,(\d+)\);\s*"

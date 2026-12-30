@@ -4,7 +4,8 @@
   procedure LegacyCall(const Name: string; N: Integer);
   var A,B,C,W,H,P,Last: Integer;
       U: Cardinal;
-      Text,Other: RawByteString;
+      Text: RawByteString;
+      {$ifndef EX_RPI_BARE}Other: RawByteString;{$endif}
       OK: Boolean;
       EnvText: string;
       EnvError: Integer;
@@ -474,6 +475,7 @@
       '@intExcp','@ModelPbl': Reaction;
       '@MouseDrv': LegacyMouse;
       '@SIOmBUS': LegacySerial;
+      {$ifndef EX_RPI_BARE}
       '@Misc': begin
         B:=Pop; A:=Pop;
         if (A<B)=(N=1) then Push(A) else Push(B)
@@ -491,13 +493,16 @@
         end;
         PutText(W,H,Text)
       end;
+      {$endif}
       '@Keyboard': if Assigned(LegacyPump) then begin
         if LegacyVideo=nil then LegacyVideo:=TLegacyVideo.Create;
         A:=LegacyPump(LegacyVideo);
         if A<0 then Finished:=True else Push(A);
         Steps:=0; LocalSteps:=0
       end else Push(ReadChar);
+      {$ifndef EX_RPI_BARE}
       '@Pattern': begin Text:=PopText; Push(Ord(ExFsWalk.Matches(PopText,Text))) end;
+      {$endif}
       '@Scheduler': begin
         if Pop<>Mem[Globals[Find('@Scheduler')]+2] then Trap('unknown legacy signal');
         Task.Kernel.Delay(1)
@@ -612,6 +617,7 @@
         if N=4 then PutText(W,H,System.Copy(Text,P+1,Length(Text)));
         Push(P)
       end;
+      {$ifndef EX_RPI_BARE}
       '@Strings': begin
         if N=1 then begin Push(Length(PopText)); Exit end;
         if N=10 then begin
@@ -642,5 +648,6 @@
         end;
         PutText(W,H,Text)
       end;
+      {$endif}
     else Trap('unknown legacy service '+Name) end;
   end;
