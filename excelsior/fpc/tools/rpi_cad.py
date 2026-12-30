@@ -281,8 +281,8 @@ def user_module(source, output, slot):
 
 # These service slots have definitions in the static registry but no MX source
 # image. Keep the names and procedure ordinals used by existing .cod imports.
-USER_LEGACY = {'@Image': 5, '@Strings': 11, '@CdsHash': 4, '@Pattern': 2,
-               '@Random': 2, '@Misc': 3, '@FileNames': 4}
+USER_LEGACY = {'@Image': 5, '@Strings': 11, '@KRONOS': 6, '@CdsHash': 4, '@Pattern': 2,
+               '@Time': 10, '@Clock': 3, '@Random': 2, '@Misc': 3, '@FileNames': 4}
 
 
 def legacy_modules(dispatcher):
@@ -324,12 +324,12 @@ def legacy_module(output, slot, name):
              '    SetLength(Data,64+SizeOf(DataBytes)); Move(DataBytes,Data[64],SizeOf(DataBytes));\n'
              '  end end;\n')
     body = Path(f'runtime/exuserlegacy{adapter.lower()}.inc').read_text()
-    if name == '@CdsHash':
+    if name in ('@CdsHash', '@Time'):
         body = 'uses ExUserMath;\n' + body
     if name == '@Image':
         body = ('type TExChar = AnsiChar; TExInteger = LongInt; TExWord = Cardinal;\n\n'
                 + Path('runtime/exstringscan.inc').read_text() + '\n' + body)
-    if name not in ('@Misc', '@Random'):
+    if name not in ('@Misc', '@Random', '@KRONOS', '@Clock', '@Time'):
         body = body.replace('{$I exuserlegacytext.inc}', Path('runtime/exuserlegacytext.inc').read_text())
     if name == '@Pattern':
         body = body.replace('{$I exmatchbytes.inc}', Path('src/sys/api/exmatchbytes.inc').read_text())

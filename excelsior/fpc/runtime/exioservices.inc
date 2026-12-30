@@ -37,6 +37,9 @@
       end;
       ioImage: if Current<>846 then Trap('invalid image service');
       ioRandom: if Current<>864 then Trap('invalid random service');
+      ioSysTime: if (Current<>861) and ((Current<>863) or (A<>Ord(tuMilisec))) then
+        Trap('invalid timer service');
+      ioTime: if Current<>863 then Trap('invalid clock service');
       ioFormat,ioCheckFormat: if (Current<>38) and (Current<>41) then Trap('invalid format service');
     else Trap('invalid IO service') end;
     case Op of
@@ -86,6 +89,8 @@
         else SystemMessages.ChangeSysMsg(GuestLexicon(A));
       end;
       ioRandom: Exit(Random(High(Integer)));
+      ioSysTime: Exit(ExTime.SysTime(Task.Kernel,TimeUnitOf(A)));
+      ioTime: Exit(ExTime.Time(Task.Kernel));
       ioFormat,ioCheckFormat,ioImage: begin
         if (Op=ioFormat) and (Current=38) and (B=0) then Trap('format destination missing');
         if (A<=0) or (A>Length(Mem)-4) then Trap('format descriptor bounds');
