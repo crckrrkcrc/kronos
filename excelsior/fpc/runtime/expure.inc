@@ -9,6 +9,7 @@
     Result := -1;
   end;
 
+  {$ifndef EX_RPI_BARE}
   procedure NativeASCII;
   var N: Integer;
   begin
@@ -16,6 +17,7 @@
     if N=0 then Push(0) else ASCIICall(N);
     ReturnFrame;
   end;
+  {$endif}
 
   procedure NativeLowLevel(Version7: Boolean);
   var N: Integer;

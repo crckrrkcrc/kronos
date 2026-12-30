@@ -224,6 +224,7 @@
     ReturnFrame;
   end;
 
+  {$ifndef EX_RPI_BARE}
   procedure NativeRegExpr;
   var N,Id,W,Offset,Dest,Last,Err: Integer;
       Text,Model: RawByteString;
@@ -286,6 +287,7 @@
     else Trap('regExpr private procedure') end;
     ReturnFrame;
   end;
+  {$endif}
 
   {$ifndef EX_RPI_BARE}
   procedure NativeSorts;
