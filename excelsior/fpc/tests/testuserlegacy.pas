@@ -127,6 +127,10 @@ begin
   Assert(Value=Low(Integer));
   Call(Misc,@Run867,2,[-12,-1]);
   Assert(Value=-1);
+  Call(Misc,@Run867,2,[Low(Integer),High(Integer)]);
+  Assert(Value=High(Integer));
+  Call(Misc,@Run867,1,[-5,-5]);
+  Assert(Value=-5);
   Call(Misc,@Run867,0,[],False);
   Match('a*','abc',True);
   Match('abc','a*',False);
@@ -159,6 +163,13 @@ begin
   Put(Dest,'abcdef');
   Call(FileNames,@Run868,1,[Dest,7,Dest,6]);
   Assert(AtText(Dest)='abcdef.');
+  Put(Dest,'abc.bartxt');
+  Call(FileNames,@Run868,1,[Dest,12,Dest+1,2]);
+  Assert(AtText(Dest)='abc.bar');
+  Put(Dest,'abc.xyz');
+  Call(FileNames,@Run868,3,[Dest,3]);
+  Assert(AtText(Dest)='abc');
+  Assert(D.ReadByte(Dest,4)=Ord('x'));
   Call(FileNames,@Run868,3,[0,-2],False);
 
   Put(Src,'abcd');
@@ -201,6 +212,19 @@ begin
   Assert(AtText(Dest)='x');
   TextOp(7,[Dest,9,-1],False);
   TextOp(8,[Dest,9,2],False);
+  { An unterminated destination has four readable bytes and room for
+    three characters. Deletion sees the fourth byte before termination. }
+  Put(Dest,'abcd!');
+  TextOp(8,[Dest,3,5],False);
+  Assert(AtText(Dest)='abcd!');
+  TextOp(7,[Dest,3,1]);
+  Assert((AtText(Dest)='acd') and (D.ReadByte(Dest,4)=Ord('!')));
+  Put(Dest,'abcd!');
+  TextOp(8,[Dest,3,1]);
+  Assert((AtText(Dest)='a b') and (D.ReadByte(Dest,4)=Ord('!')));
+  Put(Dest,'a bc!');
+  TextOp(10,[Dest,3,Aux,1]);
+  Assert((AtText(Aux)='a') and (AtText(Dest)='bc'));
   Put(Dest,'  abc'#9' xy');
   TextOp(10,[Dest,20,Aux,2]);
   Assert((AtText(Aux)='ab') and (AtText(Dest)='xy'));

@@ -156,6 +156,11 @@ begin
   Put(Src,'-12!');
   Call(Image,@Run846,4,[Src,7,Src]);
   Assert((Value=3) and (Mem[Src]=-$FFDF)); { $FFFF0000 or Ord('!') }
+  { No terminator in the input span. The tail and its NUL cover the
+    first three bytes of the signed result at the same address. }
+  Put(Src,'-2147483648!q');
+  Call(Image,@Run846,4,[Src,12,Src]);
+  Assert((Value=11) and (AtText(Src)='!q') and (Mem[Src]=Low(Integer)+$7121));
   Mem[Src] := $34333231;
   Call(Image,@Run846,4,[Src,3,Aux]);
   Assert((Value=4) and (Mem[Aux]=1234) and (AtText(Src)=''));
@@ -215,6 +220,15 @@ begin
   Assert(Value=ObjectB);
   Call(Hash,@Run855,1,[0]);
   Assert((Mem[Table]=0) and (Mem[Table-1]=111) and (Mem[Table+Slots+1]=222));
+  { Both names hash to slot 990. The second probe wraps to slot zero. }
+  Put(ObjectA+11,'ddddddddddddddne');
+  Put(ObjectB+11,'nedddddddddddddd');
+  Call(Hash,@Run855,2,[ObjectA]);
+  Call(Hash,@Run855,2,[ObjectB]);
+  Assert((Mem[Table+Slots]=ObjectA) and (Mem[Table+1]=ObjectB));
+  Call(Hash,@Run855,3,[ObjectB+11,15,1]);
+  Assert(Value=ObjectB);
+  Call(Hash,@Run855,1,[0]);
   Put(Src,'12345678901234567');
   Move(Mem[Src],Mem[ObjectA+11],16);
   Call(Hash,@Run855,2,[ObjectA]);
