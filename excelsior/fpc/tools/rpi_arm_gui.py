@@ -35,7 +35,11 @@ CLI_ALIASES = {'ls', 'mv.mx'}
 FILE_UNITS = {'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
               'fnt', 'f', 'zero', 'sk', 'abc', 'lint'}
 # Direct programs keep their registered .pas launcher and the original .cod stem.
-DIRECT = {'pedgd.832': 'pedgd', 'f.194': 'f', 'f.474': 'f'}
+DIRECT = {
+    'pedgd.832': 'pedgd', 'f.194': 'f', 'f.474': 'f',
+    'genlib.768': 'diplib_pcb', 'genlib.770': 'diplib', 'genlib.772': 'diplib',
+    'genlib.791': 'pwblib',
+}
 COMMANDS = (*GUI, *OPTIONAL, *DIRECT)
 
 
@@ -64,9 +68,12 @@ def build_gui(work, compiler, rtl):
         if name in CLI_ALIASES:
             (work / (command+'.cod')).write_bytes((work / (name+'.cod')).read_bytes())
     for name in (*GUI, *sorted(set(programs.values()) - CLI_ALIASES)):
-        source = Path('apps/armgui') / ('usr'+name.removesuffix('_leo')+'.pas')
-        defines = ['-dLEO_PLOT'] if name == 'plotter_leo' else []
-        # Both plotters share a source file but use different defines.
+        # Select the source variant at build time, including for direct .cod paths.
+        unit, defines = {
+            'plotter_leo': ('plotter', ['-dLEO_PLOT']),
+            'diplib_pcb': ('diplib', ['-dDIP_PCB']),
+        }.get(name, (name, []))
+        source = Path('apps/armgui') / ('usr'+unit+'.pas')
         objects = compile_program(source, work, compiler, rtl, extra_flags=flags+defines)
         private = objects[0].parent
         elf = work / (name+'.elf')

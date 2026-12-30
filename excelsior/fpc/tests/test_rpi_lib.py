@@ -36,7 +36,8 @@ def check_dispatch(directory):
         hosted = launcher.read_text(encoding='utf-8')
         programs, _ = registry(work, direct_commands=DIRECT)
         bare = launcher.read_text(encoding='utf-8')
-        for module, slot in [('pedGD', 832), ('f', 194), ('f', 474)]:
+        for module, slot in [('pedGD', 832), ('f', 194), ('f', 474), ('genlib', 768),
+                             ('genlib', 770), ('genlib', 772), ('genlib', 791)]:
             command = f'{module.lower()}.{slot}'
             registration = f"RegisterModule('{command}.pas',[],0,nil,nil,@Launch{slot})"
             assert registration in hosted and registration in bare
