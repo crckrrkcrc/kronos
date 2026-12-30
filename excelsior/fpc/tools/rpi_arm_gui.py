@@ -32,13 +32,16 @@ OPTIONAL = {
     'abc_t.pas': 'abc', 'abc_old_t.pas': 'abc', 'lint.pas': 'lint',
 }
 CLI_ALIASES = {'ls', 'mv.mx'}
-FILE_UNITS = {'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
+FILE_UNITS = {'lookup', 'abcfilter', 'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
               'fnt', 'f', 'zero', 'sk', 'abc', 'lint'}
 # Direct programs keep their registered .pas launcher and the original .cod stem.
 DIRECT = {
     'pedgd.832': 'pedgd', 'f.194': 'f', 'f.474': 'f',
     'genlib.768': 'diplib_pcb', 'genlib.770': 'diplib', 'genlib.772': 'diplib',
     'genlib.791': 'pwblib',
+    'abcfilter.820': 'abcfilter', 'abcfilter.823': 'abcfilter',
+    'abcsem.821': 'lookup', 'abcsem.824': 'lookup',
+    'dry.291': 'dry', 'dry.485': 'dry', 'dry.451': 'dry_guest', 'dry.577': 'dry_286',
 }
 COMMANDS = (*GUI, *OPTIONAL, *DIRECT)
 
@@ -72,6 +75,9 @@ def build_gui(work, compiler, rtl):
         unit, defines = {
             'plotter_leo': ('plotter', ['-dLEO_PLOT']),
             'diplib_pcb': ('diplib', ['-dDIP_PCB']),
+            'abcfilter': ('lookup', ['-dABC_FILTER']),
+            'dry_guest': ('dry', ['-dDRY_GUEST']),
+            'dry_286': ('dry', ['-dDRY_286']),
         }.get(name, (name, []))
         source = Path('apps/armgui') / ('usr'+unit+'.pas')
         objects = compile_program(source, work, compiler, rtl, extra_flags=flags+defines)
@@ -84,7 +90,9 @@ def build_gui(work, compiler, rtl):
         if name in GUI:
             objects.append(private / 'exarmgui.o')
         if name == 'xonix':
-            objects += [private / 'xonix.o', private / 'exusermath.o']
+            objects.append(private / 'xonix.o')
+        if unit in ('xonix', 'dry'):
+            objects.append(private / 'exusermath.o')
         subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
                         '-T', 'platform/bare/app.ld', '-e', 'ArmMain', '-o', elf, *objects],
                        check=True)
