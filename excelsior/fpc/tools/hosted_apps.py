@@ -158,7 +158,7 @@ def write(path, text):
         path.write_text(text)
 
 
-def build(out, *, rpi=False, skip=(), extra=(), user_commands=()):
+def build(out, *, rpi=False, skip=(), extra=(), user_commands=(), direct_commands=()):
     out.mkdir(parents=True,exist_ok=True)
     units,procedures,registrations,rows = [],[],[],[]
     with (ROOT/'src/INDEX.csv').open() as stream:
@@ -236,7 +236,10 @@ end;''')
                 if module=='new' and number in (613,661):
                     check = f"  if Length(T.Args.Words)=0 then begin T.IO.WriteLn('usage: {name}.pas <model>'); Exit end;\n"
                 if not interactive:
-                    if rpi and graphical:
+                    if name in direct_commands:
+                        execute = f"    G.ExecuteArmCLI(T,'{name}')"
+                        number = ''
+                    elif rpi and graphical:
                         execute = f"    ExRpiCAD.RunGraph(T,G,'{module}',{number})"
                     else:
                         execute = f"    G.ExecuteStatic(T,'{module}',{number})"
