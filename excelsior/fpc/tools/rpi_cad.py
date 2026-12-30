@@ -178,7 +178,11 @@ USER_MODULES = {
     32: ('ASCII', 'ASCII', 4),
     33: ('Formats', 'Formats', 2),
     34: ('Strings', 'Strings', 19),
+    44: ('myEditor', 'MyEditor', 6),
     49: ('deBug', 'Debug', 2),
+    61: ('exMacro', 'Macros', 17),
+    62: ('exMem', 'EditorMemory', 15),
+    63: ('exTex', 'EditorText', 3),
     64: ('regExpr', 'RegExpr', 8),
     74: ('realMath', 'RealMath', 21),
     75: ('Sorts', 'Sorts', 8),
@@ -235,6 +239,20 @@ def user_module(source, output, slot):
         raise ValueError(f'Unexpected MX interface for {name}')
     if adapter == 'Definition' and meta.procs != 1:
         raise ValueError(f'Unexpected procedures in {name}')
+    # Keep the MX slots and import ordinals used by existing editor clients.
+    editor_layout = {
+        44: (23, ()),
+        61: (20, (37, 15)),
+        62: (18, (37, 15, 56, 55)),
+        63: (4, (62,)),
+    }
+    if slot in editor_layout and (meta.globals, root.imports) != editor_layout[slot]:
+        raise ValueError(f'Unexpected {name} globals or imports')
+    if slot == 61 and (meta.multi, meta.extra) != (6, 1712):
+        raise ValueError('Unexpected exMacro storage')
+    if slot == 62:
+        # Private task-local editor state, including the borrowed line buffer.
+        image = image.replace('Globals := 18;', 'Globals := 353;')
     if adapter == 'RegExpr':
         # Private task-local list head and last handle. Keep the original MX
         # interface stamp and import ordinals for existing ABI 7 clients.

@@ -1,3 +1,4 @@
+  {$ifndef EX_RPI_BARE}
   procedure NativeMacros;
   var N,Count,Dest,SizeAddr: Integer;
       Bank: TMacroBank;
@@ -167,6 +168,8 @@
     SyncEditor;
     ReturnFrame;
   end;
+
+  {$endif}
 
   procedure NativeCPD;
   var N,W,X,Y,Keys,Op,Last: Integer;

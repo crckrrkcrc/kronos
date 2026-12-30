@@ -181,6 +181,14 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             wait_for(lambda frame: shell(frame, 10), 'restore missing example', 60)
             type_line('sort.283.pas +h sortin > /sortout')
             wait_for(lambda frame: shell(frame, 11), 'heap sort with user callbacks', 45)
+            type_line('ex.pas gram')
+            wait_for(lambda frame: row(frame, 23, 72).convert('L').histogram()[0] > 72*8*12,
+                     'ex.pas status bar', 45)
+            # Record "ab" in macro x, then play it once and save the file.
+            for name in ('f2', 'shift-bracket_left', 'a', 'b', 'f2', 'shift-bracket_right',
+                         'x', 'f2', 'x', 'ctrl-e'):
+                key(name)
+            wait_for(lambda frame: shell(frame, 21), 'ex.pas save and exit', 45)
         elif mode == 'create':
             type_line('echo original > /sdtest')
             wait_for(lambda frame: shell(frame, 2), 'XD1 file creation', 45)
@@ -404,7 +412,7 @@ def check_write(command, card, bare=False):
             volume = mkxd.Volume(image.read(end - first))
             entries = volume.read_dir(volume.inode(0))
             for name, _, _ in entries:
-                if name in ('far.sym', 'sortin', 'sortout'):
+                if name in ('far.sym', 'sortin', 'sortout', 'gram'):
                     raise AssertionError(f'/{name} already exists on the template')
             data = (struct.pack('<6I', 0x4d5953ff, 5, 65540, 0, 0, 99) + bytes(65540-24)
                     + b'\x50Sample\0MX\0\x80\x00\x88' + struct.pack('<ii', 0, 42) + b'\xfd')
@@ -412,11 +420,15 @@ def check_write(command, card, bare=False):
             # sort.283 strips leading blanks via Strings.print. The remaining
             # text crosses the 128-byte boundary of the Formats writer.
             source = volume.store_file(b'z\nm\na\nm\nA\n  ' + b'x'*129 + b'\n', 0, 0)
+            document = volume.store_file(b'z\nm\na\nm\nA\n', 0, 0)
             volume.write_dir(0, entries + [('far.sym', inode, mkxd.D_FILE),
+                                           ('gram', document, mkxd.D_FILE),
                                            ('sortin', source, mkxd.D_FILE)], 0, 0)
             image.seek(first)
             image.write(volume.data)
         run(command, 'model', False)
+        assert inspect('gram')[1] == b'ababz\nm\na\nm\nA\n'
+        print('RPi 1 ex.pas: record, replay and save on XD1 OK')
         assert inspect('sortout')[1] == b'A\na\nm\nm\n' + b'x'*129 + b'\nz\n'
         assert inspect('examplelog')[1] == b'Examples ready. Use cd /graph\n'
         assert inspect('graph/sr71.objg1')[1] == b'edited\n'

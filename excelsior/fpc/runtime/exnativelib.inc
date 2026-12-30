@@ -35,7 +35,6 @@
     else Trap('deBug procedure') end;
     ReturnFrame;
   end;
-  {$endif}
 
   procedure NativeMyEditor;
   var Hooks: ExMyEditor.TCallbacks;
@@ -90,7 +89,6 @@
     ReturnFrame;
   end;
 
-  {$ifndef EX_RPI_BARE}
   procedure NativeRealMath;
   type TFloatWord = record
     case Boolean of

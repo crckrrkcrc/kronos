@@ -92,7 +92,7 @@ var OpenFiles: array of TExBIO;
       Data: TBytes;
     end;
     LocalSteps,CallbackDepth,CallbackSteps: Integer;
-    UserArea,TaskArea,ThreadArea,EditorArea: TGuestHeap;
+    UserArea,TaskArea,ThreadArea: TGuestHeap;
     ThreadLimit,MainTop: Integer;
     Collectors: array[0..15] of Integer;
     Collecting: Boolean;
@@ -100,11 +100,14 @@ var OpenFiles: array of TExBIO;
     GuestExitCode: Integer;
     Lexicons: array of TLexicon;
     SystemMessages: TLexicon;
+    {$ifndef EX_RPI_BARE}
+    EditorArea: TGuestHeap;
     Macros: TEditorMacros;
     MacroAddresses: array[TMacroBank,AnsiChar] of Integer;
     Editor: TEditorMemory;
     EditorGlobals,EditorBuffer: Integer;
     EditorBorrowed: Boolean;
+    {$endif}
     PointerDevice: TCPD;
     Mouse: TMouseQQ;
     GraphBitmap,GraphPalette,GraphCursor,GraphKey: Integer;
@@ -387,7 +390,7 @@ var OpenFiles: array of TExBIO;
         for N := High(Imports) downto 0 do
           if (Imports[N].Target>=0) and (Modules[Imports[N].Target].Name='Lexicon') then
             Prepare(Imports[N].Target);
-      end else if not NativeBody or (Name='exTex') then
+      end else if not NativeBody {$ifndef EX_RPI_BARE}or (Name='exTex'){$endif} then
       {$endif}
       for N := High(Imports) downto 0 do Prepare(Imports[N].Target);
     end;
@@ -567,6 +570,10 @@ var OpenFiles: array of TExBIO;
     if (Result+1)=ProcedureBase(Current) then Result:=Current
   end;
 
+  {$if defined(STATIC_BODY) and defined(EX_RPI_BARE)}
+  {$I exturboeditor.inc}
+  {$endif}
+
   procedure Invoke(K,ProcNo: Integer);
   var Caller: Integer;
   begin
@@ -580,7 +587,11 @@ var OpenFiles: array of TExBIO;
         ArcCall(K,8); Exit
       end
     end;
+    {$ifdef EX_RPI_BARE}
+    if TurboEditor(K) and
+    {$else}
     if (KernelIndex>=0) and (Modules[K].Name='myEditor') and
+    {$endif}
        (ProcNo in [34,35,36,38,48,49]) then begin
       HostEditorCall(ProcNo-32); Exit
     end;
@@ -634,7 +645,8 @@ var OpenFiles: array of TExBIO;
   IO := Task.IO;
   {$ifdef STATIC_BODY}
   {$ifdef EX_STATIC_UNITS}CallbackDepth := 0; CallbackSteps := 0;
-  Macros := nil; Editor := nil; PointerDevice := nil; Mouse := nil;{$endif}
+  {$ifndef EX_RPI_BARE}Macros := nil; Editor := nil;{$endif}
+  PointerDevice := nil; Mouse := nil;{$endif}
   {$ifdef EX_STATIC_UNITS}GraphBitmap:=0; GraphPalette:=0; GraphCursor:=0; GraphKey:=0;{$endif}
   InitModules;
   {$ifdef EX_RPI_BARE}
@@ -754,7 +766,8 @@ var OpenFiles: array of TExBIO;
     BindDirect;
     Services := nil; Serial := nil; ConsoleOnline := False; SerialCoder := 0;
     GuestExitCode := 0;
-    EditorArea.Init; ThreadArea.Init; ThreadLimit := 0; MainTop := 0;
+    {$ifndef EX_RPI_BARE}EditorArea.Init;{$endif}
+    ThreadArea.Init; ThreadLimit := 0; MainTop := 0;
     if (EntryIndex>=0) and (EntryName='run') then BusChannels:=Allocate(16);
     if HasPedVideo then begin
       PedVideo:=Allocate($10000);
@@ -1118,7 +1131,8 @@ var OpenFiles: array of TExBIO;
     Services.Free;
     Serial.Free;
     SystemMessages.Free;
-    PointerDevice.Free; Mouse.Free; Editor.Free; Macros.Free;
+    PointerDevice.Free; Mouse.Free;
+    {$ifndef EX_RPI_BARE}Editor.Free; Macros.Free;{$endif}
     {$endif}
     {$endif}
     GuestAPI.Free;
