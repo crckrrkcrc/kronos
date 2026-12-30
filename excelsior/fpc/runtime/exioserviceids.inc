@@ -17,3 +17,5 @@ const
   ioRandom = 15;
   ioSysTime = 16;
   ioTime = 17;
+  ioEnvData = 18;
+  ioFileDiagnostic = 19;

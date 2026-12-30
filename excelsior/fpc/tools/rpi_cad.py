@@ -281,7 +281,8 @@ def user_module(source, output, slot):
 
 # These service slots have definitions in the static registry but no MX source
 # image. Keep the names and procedure ordinals used by existing .cod imports.
-USER_LEGACY = {'@Image': 5, '@Strings': 11, '@KRONOS': 6, '@CdsHash': 4, '@Pattern': 2,
+USER_LEGACY = {'@Env286': 2, '@FsPublic': 2, '@Args': 8, '@Image': 5, '@Strings': 11,
+               '@KRONOS': 6, '@CdsHash': 4, '@Pattern': 2,
                '@Time': 10, '@Clock': 3, '@Random': 2, '@Misc': 3, '@FileNames': 4}
 
 
@@ -305,7 +306,7 @@ def legacy_module(output, slot, name):
     pool = name.encode('ascii') + bytes(4-len(name)%4)
     # Enter uses the table ordinal itself as the continuation. Prepare reserves
     # the original globals plus task-local scratch outside the import ABI.
-    extra = 992 if name == '@CdsHash' else 0
+    extra = {'@CdsHash': 992, '@Args': 1}.get(name, 0)
     data = pool + words(range(count))
     adapter = name[1:]
     unit = output/f'exaot{slot}_legacy{adapter.lower()}.pas'
@@ -329,7 +330,7 @@ def legacy_module(output, slot, name):
     if name == '@Image':
         body = ('type TExChar = AnsiChar; TExInteger = LongInt; TExWord = Cardinal;\n\n'
                 + Path('runtime/exstringscan.inc').read_text() + '\n' + body)
-    if name not in ('@Misc', '@Random', '@KRONOS', '@Clock', '@Time'):
+    if '{$I exuserlegacytext.inc}' in body:
         body = body.replace('{$I exuserlegacytext.inc}', Path('runtime/exuserlegacytext.inc').read_text())
     if name == '@Pattern':
         body = body.replace('{$I exmatchbytes.inc}', Path('src/sys/api/exmatchbytes.inc').read_text())

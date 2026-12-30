@@ -75,11 +75,12 @@ var OpenFiles: array of TExBIO;
       Handle: Integer;
       Space: TGuestHeap;
     end;
-    LegacyBase,LegacyArg,LegacyCursor,LegacyTerm: Integer;
+    LegacyBase,LegacyCursor,LegacyTerm: Integer;
     LegacyTransparent,LegacyEvent: Boolean;
     LegacyDX,LegacyDY,LegacyKey,LegacyButtons: Integer;
     LegacyVideo: TLegacyVideo;
     {$ifndef EX_RPI_BARE}
+    LegacyArg: Integer;
     IndexCount: Integer;
     IndexObjects: array[0..990] of Integer;
     {$endif}
@@ -765,10 +766,11 @@ var OpenFiles: array of TExBIO;
   Host := TMxListing.Create(Task);
   try
     {$if defined(STATIC_BODY) and defined(EX_STATIC_UNITS)}
-    LegacyArg := 0; LegacyError := K_ok;
+    LegacyError := K_ok;
     LegacyEvent:=False; LegacyButtons:=0;
     LegacyVideo:=nil; LegacyCursor:=1; LegacyTerm:=0; LegacyTransparent:=False;
     {$ifndef EX_RPI_BARE}
+    LegacyArg := 0;
     IndexCount:=0; FillDWord(IndexObjects,Length(IndexObjects),GuestNil);
     {$endif}
     BindDirect;
