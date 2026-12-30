@@ -173,7 +173,7 @@ def arm_bindings(output, slots, libraries):
 
 # MX adapters that have an image in the hosted tree and an ARM user body.
 # The count includes the initializer and any internal callbacks.
-USER_MODULES = {34: ('Strings', 19), 75: ('Sorts', 8)}
+USER_MODULES = {33: ('Formats', 2), 34: ('Strings', 19), 75: ('Sorts', 8)}
 
 
 def user_module(source, output, slot):
@@ -188,6 +188,8 @@ def user_module(source, output, slot):
               f'procedure Init{slot}(var Image: TCodeModule);\n'
               f'procedure Run{slot}(var PC: Integer; const D: TDirectContext);\n'
               'implementation\n')
+    if name == 'Formats':
+        header += 'uses ExUserMath;\n'
     if name == 'Strings':
         header += ('type TExChar = AnsiChar; TExInteger = LongInt; TExWord = Cardinal;\n\n'
                    + Path('runtime/exstringscan.inc').read_text() + '\n')
