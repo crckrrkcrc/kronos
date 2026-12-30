@@ -1,4 +1,4 @@
-{ Shared output and task-local message catalogs. }
+{ Task services shared by the ARM user library and the kernel. }
 const
   ioReadByte = 1;
   ioWriteBytes = 2;
@@ -15,3 +15,5 @@ const
   ioCheckFormat = 13;
   ioImage = 14;
   ioRandom = 15;
+  ioSysTime = 16;
+  ioTime = 17;

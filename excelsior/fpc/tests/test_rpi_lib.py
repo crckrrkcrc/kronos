@@ -15,8 +15,9 @@ from rpi_arm import arm_roots, user_source
 from rpi_cad import cad_modules, legacy_module, registry, user_module
 
 
-LEGACY = {846: ('@Image', 5), 852: ('@Strings', 11), 855: ('@CdsHash', 4), 858: ('@Pattern', 2),
-          864: ('@Random', 2), 867: ('@Misc', 3), 868: ('@FileNames', 4)}
+LEGACY = {846: ('@Image', 5), 852: ('@Strings', 11), 853: ('@KRONOS', 6), 855: ('@CdsHash', 4),
+          858: ('@Pattern', 2), 861: ('@Time', 10), 863: ('@Clock', 3), 864: ('@Random', 2),
+          867: ('@Misc', 3), 868: ('@FileNames', 4)}
 
 
 def check_dispatch(directory):
@@ -37,7 +38,7 @@ def check_dispatch(directory):
     assert len(definitions) == 29
     adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
     lib = (generated - roots.keys()) | adapters.keys() | LEGACY.keys()
-    assert len(lib) == 351
+    assert len(lib) == 354
     # @Definition is an import-only interface. The old .cod packages still
     # require the binding, but it does not supply an executable entry.
     assert 862 not in lib
@@ -169,6 +170,7 @@ if __name__ == '__main__':
     check_user_unit(args.directory, 'testturboeditor')
     check_user_unit(args.directory, 'testuserlegacy', 852, 858, 867, 868)
     check_user_unit(args.directory, 'testuserlegacydata', 846, 855, 864)
+    check_user_unit(args.directory, 'testuserlegacytime', 853, 861, 863)
     check_user_unit(args.directory, 'testuserbasic', 32, 49, 261, 460)
     check_user_unit(args.directory, 'testuserformats', 33)
     check_user_unit(args.directory, 'testuserstrings', 34, 33)

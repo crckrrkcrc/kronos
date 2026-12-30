@@ -452,9 +452,9 @@
         if Pop<>0 then PutText(W,H,EncodePath(FileDiagnostic(LegacyError,'')))
         else PutText(W,H,'');
       end;
+      {$ifndef EX_RPI_BARE}
       '@Clock': if N=1 then Push(ExTime.SysTime(Task.Kernel,tuMilisec))
                 else Push(ExTime.Time(Task.Kernel));
-      {$ifndef EX_RPI_BARE}
       '@Random': Push(Random(High(Integer)));
       {$endif}
       '@Resource': begin
@@ -511,12 +511,14 @@
         if Pop<>Mem[Globals[Find('@Scheduler')]+2] then Trap('unknown legacy signal');
         Task.Kernel.Delay(1)
       end;
+      {$ifndef EX_RPI_BARE}
       '@Time': if N=5 then Push(ExTime.SysTime(Task.Kernel,TimeUnitOf(Pop)))
         else begin
           Last:=Addr(Pop); P:=Addr(Pop); H:=Addr(Pop); C:=Addr(Pop); B:=Addr(Pop);
           A:=Addr(Mem[Addr(S-1)]);
           ExTime.Unpack(Mem[Addr(S-2)],Mem[A],Mem[B],Mem[C],Mem[H],Mem[P],Mem[Last])
         end;
+      {$endif}
       '@pedHeap','@pcSystem','@cdsHeap','@cdsHeap5': begin
         if Name='@pcSystem' then A:=N-7
         else if Name='@cdsHeap5' then A:=N-3
@@ -524,6 +526,7 @@
         U:=ResizeGuest(UserArea,A,False);
         if U<>K_ok then Trap(Name+' allocation '+IntToStr(U));
       end;
+      {$ifndef EX_RPI_BARE}
       '@KRONOS': case N of
         1: begin C:=Pop; B:=Pop; A:=Pop; ForwardWords(A,B,C) end;
         2,3: begin B:=Pop; A:=Pop;
@@ -533,6 +536,7 @@
         4: Push(Mask);
         5: Mask:=Pop;
       end;
+      {$endif}
       '@Args': case N of
         1: begin
           Buffer;
