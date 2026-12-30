@@ -58,6 +58,7 @@
   procedure StoreEnvData(var Err: Integer; At: Integer; const Bytes: RawByteString); forward;
   function IOService(Op,A,B: Integer): Integer; forward;
   function WalkService(Op,A,B: Integer): Integer; forward;
+  procedure LegacyTaskService(Op,A,B: Integer); forward;
 
   procedure RunArmRoot(var Counter: Integer; const API: TDirectContext; LibraryEntry: Pointer=nil);
   type PArmDirect = ^TArmDirect;
@@ -167,6 +168,7 @@
         aoTaskService: case Current of
           38,41,842,844,846,861,863,864: Space.R[0] := Cardinal(IOService(A,B,C));
           45,76,845: Space.R[0] := Cardinal(WalkService(A,B,C));
+          851,854,856: LegacyTaskService(A,B,C);
         else Trap('invalid AOT task service') end;
         aoReadWord: Space.R[0] := Cardinal(Mem[API.Check(V.Wide)]);
         aoWriteWord: Mem[API.Check(V.Wide)] := C;

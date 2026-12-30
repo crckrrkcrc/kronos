@@ -458,11 +458,11 @@
       '@Clock': if N=1 then Push(ExTime.SysTime(Task.Kernel,tuMilisec))
                 else Push(ExTime.Time(Task.Kernel));
       '@Random': Push(Random(High(Integer)));
-      {$endif}
       '@Resource': begin
         if Length(Finals)>=Length(Mem) then Trap('legacy finalizer count');
         SetLength(Finals,Length(Finals)+1); Finals[High(Finals)]:=Pop;
       end;
+      {$endif}
       '@fedHeap': begin
         U:=ResizeGuest(UserArea,N,False);
         if U<>K_ok then Trap('libHeap allocation '+IntToStr(U))
@@ -508,12 +508,10 @@
       end else Push(ReadChar);
       {$ifndef EX_RPI_BARE}
       '@Pattern': begin Text:=PopText; Push(Ord(ExFsWalk.Matches(PopText,Text))) end;
-      {$endif}
       '@Scheduler': begin
         if Pop<>Mem[Globals[Find('@Scheduler')]+2] then Trap('unknown legacy signal');
         Task.Kernel.Delay(1)
       end;
-      {$ifndef EX_RPI_BARE}
       '@Time': if N=5 then Push(ExTime.SysTime(Task.Kernel,TimeUnitOf(Pop)))
         else begin
           Last:=Addr(Pop); P:=Addr(Pop); H:=Addr(Pop); C:=Addr(Pop); B:=Addr(Pop);
@@ -521,7 +519,7 @@
           ExTime.Unpack(Mem[Addr(S-2)],Mem[A],Mem[B],Mem[C],Mem[H],Mem[P],Mem[Last])
         end;
       {$endif}
-      '@pedHeap','@pcSystem','@cdsHeap','@cdsHeap5': begin
+      '@pedHeap','@pcSystem',{$ifndef EX_RPI_BARE}'@cdsHeap',{$endif}'@cdsHeap5': begin
         if Name='@pcSystem' then A:=N-7
         else if Name='@cdsHeap5' then A:=N-3
         else if N=3 then A:=2 else A:=1;

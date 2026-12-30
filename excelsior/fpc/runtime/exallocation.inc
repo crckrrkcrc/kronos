@@ -61,6 +61,32 @@
     Result := K_ok;
   end;
 
+  {$ifdef EX_RPI_BARE}
+  {$I exlegacyfinal.inc}
+  procedure LegacyTaskService(Op,A,B: Integer);
+  var Err: Integer;
+  begin
+    case Op of
+      ioObtainWords,ioReleaseWords: begin
+        if Current<>854 then Trap('invalid heap service');
+        { ResizeGuest consumes the destination and size from the MX stack. }
+        Push(A); Push(B);
+        Err := ResizeGuest(UserArea,1+Ord(Op=ioReleaseWords),False);
+        if Err<>K_ok then Trap('@cdsHeap allocation '+IntToStr(Err));
+      end;
+      ioRegisterFinal: begin
+        if Current<>856 then Trap('invalid finalizer service');
+        RegisterLegacyFinal(A);
+      end;
+      ioWaitSignal: begin
+        if Current<>851 then Trap('invalid scheduler service');
+        if A<>Mem[Global(2)] then Trap('unknown legacy signal');
+        Task.Kernel.Delay(1);
+      end;
+    else Trap('invalid legacy task service') end;
+  end;
+  {$endif}
+
   procedure NativeHeap;
   var N,Err,Token,K,UsedAddr,FreeAddr,TotalAddr: Integer;
   begin

@@ -19,3 +19,7 @@ const
   ioTime = 17;
   ioEnvData = 18;
   ioFileDiagnostic = 19;
+  ioObtainWords = 20;
+  ioReleaseWords = 21;
+  ioRegisterFinal = 22;
+  ioWaitSignal = 23;
