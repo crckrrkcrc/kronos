@@ -178,6 +178,7 @@
     if not Finished and ((SP<>OldSP+Results) or (S<>OldS)) then Trap('callback stack');
   end;
 
+  {$ifndef EX_RPI_BARE}
   procedure NativeFormats;
   var Text,Fmt: RawByteString;
       Last,Arg,Writer,Param,Dest,OldS,Offset,Count: Integer;
@@ -206,6 +207,7 @@
     else Trap('Formats private procedure') end;
     ReturnFrame;
   end;
+  {$endif}
 
   procedure NativeArgs;
   var N,K: Integer;

@@ -1,8 +1,10 @@
 procedure Run34(var PC: Integer; const D: TDirectContext);
 const
   Formatted = 1000;
+  Writing = 1000;    { Run33 resumes here after its writer returns. }
   FrameWords = 4;
-  ChunkWords = 33;  { NativeFormats reserves 128 bytes and a trailing zero. }
+  ChunkWords = 33;  { Run33 reserves 128 bytes and a trailing zero. }
+  MinFormatWords = FrameWords+ChunkWords+5+2;  { State and at least one fragment. }
 type
   PChars = ^TChars;
   TChars = array[0..High(Integer) div 4] of TExChar;
@@ -243,13 +245,15 @@ var
     Upper := D.Argument();
     Chunk := D.Argument();
     Param := D.Argument();
-    { The only writer is Formats.format. Its parameter precedes the
-      Formats frame and the 33-word temporary buffer follows that frame. }
-    Caller := D.Frame-ChunkWords-FrameWords;
-    if (Caller<FrameWords+ImageWords+1) or (D.Reserve(0)<>D.Frame+FrameWords) or
+    { Run33 keeps a variable number of fragments after its chunk and
+      state. Check both return links before using the Strings image. }
+    Caller := D.ReadWord(D.Frame+1);
+    if (Caller<FrameWords+ImageWords+1) or (Caller>D.Frame-MinFormatWords) or
+       (D.Reserve(0)<>D.Frame+FrameWords) or
        (Param<>Caller-ImageWords-1) or (Chunk<>Caller+FrameWords) or
        (Start<>0) or (Size<=0) or (Size>128) or (Upper<>Size) or
-       (D.ReadWord(D.Frame+1)<>Caller) or (D.ReadWord(Caller-1)<>Param) or
+       (D.ReadWord(D.Frame+2)<>(Writing or Low(LongInt))) or
+       (D.ReadWord(Caller-1)<>Param) or
        (D.ReadWord(Caller+1)<>Param-FrameWords) or
        (D.ReadWord(Caller+2)<>(Formatted or Low(LongInt))) then D.Trap(2);
     Image := PImage(@D.MX[Param]);

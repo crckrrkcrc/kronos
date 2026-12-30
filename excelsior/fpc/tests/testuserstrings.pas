@@ -1,29 +1,29 @@
 program TestUserStrings;
 {$mode objfpc}{$H+}{$C+}
 uses SysUtils, ExCodeTypes, ExLibInit, ExUserDirect, ExAot34_Strings,
-     ExStrings, ExFormats;
+     ExAot33_Formats, ExStrings;
 
 const
   Frame = 40;
   Posn = 16;
   Value = 17;
   Done = 18;
-  Dest = 256;
-  Src = 384;
-  Fmt = 512;
-  Args = 520;
+  Dest = 1024;
+  Src = 1152;
+  Fmt = 1280;
+  Args = 1288;
   Writer = (18 shl 24) or 35;
   CrossModule = Low(LongInt);
 type
   EStringTrap = class(Exception);
   TBuffer = array[0..15] of AnsiChar;
 var
-  Image: TCodeModule;
+  Image,FormatsImage: TCodeModule;
   D: TDirectContext;
-  Mem: array[0..1023] of LongInt;
+  Mem: array[0..2047] of LongInt;
   Stack: array[0..7] of Integer;
   SP,Top: Integer;
-  Returned,Pending: Boolean;
+  Returned,Pending,Writing: Boolean;
 
 function EntryPC(N: Integer): Integer;
 begin Result := PLongInt(@Image.Data[64+4*Image.Pool])[N] end;
@@ -37,6 +37,16 @@ end;
 
 procedure Store(V: Integer); cdecl;
 begin Mem[Reserve(1)] := V end;
+
+function Take: Integer; cdecl;
+begin
+  Assert(Top>D.Frame+4);
+  Dec(Top);
+  Result := Mem[Top];
+end;
+
+procedure IndirectCall; cdecl;
+begin Writing := True end;
 
 function Pop: Integer; cdecl;
 begin
@@ -104,41 +114,45 @@ begin
   end;
 end;
 
-{ NativeFormats keeps its writer parameter below the frame and supplies a
-  NUL after each block. Test the real Run34 writer in a fresh Pascal call. }
-procedure Formats(var PC: Integer);
-var Caller,Param,Chunk,Offset,Count: Integer;
-  Text,Pattern,Arg: RawByteString;
+{ Resume the actual Formats block after each Strings writer callback. }
+procedure Formats(PC: Integer);
+var Caller,Param,Chunk,Count,Resume: Integer;
 begin
-  Assert((Pop=0) and (Pop=Args) and (Pop=1) and (Pop=Fmt) and (Pop=Writer));
-  Assert((SP=0) and (PC>0));
   Caller := Reserve(4);
-  Param := Mem[Caller-1];
   Mem[Caller+1] := Frame;
   Mem[Caller+2] := PC or CrossModule;
-  SetString(Pattern,PAnsiChar(@Mem[Fmt]),2);
-  Arg := StrPas(PAnsiChar(@Mem[Mem[Args]]));
-  Text := ExFormats.FormatBytes(Pattern,[Arg]);
-  Chunk := Reserve(33);
-  Offset := 0;
-  while Offset<Length(Text) do begin
-    Count := Length(Text)-Offset;
-    if Count>128 then Count := 128;
-    System.Move(Text[Offset+1],Mem[Chunk],Count);
-    PByte(@Mem[Chunk])[Count] := 0;
+  Resume := PLongInt(@FormatsImage.Data[64+4*FormatsImage.Pool])[1];
+  repeat
+    D.Frame := Caller;
+    Writing := False;
+    Returned := False;
+    Run33(Resume,D);
+    Assert(Returned xor Writing);
+    if Returned then Break;
+    Assert((Take=Writer) and (SP=5));
+    Count := Pop;
+    Assert((Pop=0) and (Pop=Count));
+    Chunk := Pop;
+    Param := Pop;
+    Assert((SP=0) and (Count>0) and (Count<=128) and (D.ReadByte(Chunk,Count)=0));
     D.Frame := Reserve(4);
     Mem[D.Frame+1] := Caller;
-    if Offset=0 then begin
-      Mem[Caller+2] := PC;
-      WriteBlock(Param,Chunk,Count,False);
-      Mem[Caller+2] := PC or CrossModule;
-      WriteBlock(Param+1,Chunk,Count,False);
-      WriteBlock(Param,Chunk,129,False);
-    end;
+    Mem[D.Frame+2] := Resume;
+    WriteBlock(Param,Chunk,Count,False);
+    Mem[D.Frame+2] := Resume or CrossModule;
+    Mem[D.Frame+1] := Low(LongInt);
+    WriteBlock(Param,Chunk,Count,False);
+    Mem[D.Frame+1] := High(LongInt);
+    WriteBlock(Param,Chunk,Count,False);
+    Mem[D.Frame+1] := Caller;
+    Mem[Caller+2] := PC;
+    WriteBlock(Param,Chunk,Count,False);
+    Mem[Caller+2] := PC or CrossModule;
+    WriteBlock(Param+1,Chunk,Count,False);
+    WriteBlock(Param,Chunk,129,False);
     WriteBlock(Param,Chunk,Count,True);
     Top := D.Frame;
-    Inc(Offset,Count);
-  end;
+  until False;
   D.Frame := Frame;
   Top := Caller;
   Returned := False;
@@ -301,6 +315,7 @@ end;
 
 var N: Integer;
 begin
+  Init33(FormatsImage);
   Init34(Image);
   Assert(not Image.NativeBody and (Length(Image.Imports)=2));
   Assert((Image.Imports[0].Target=35) and (Image.Imports[1].Target=33));
@@ -309,6 +324,8 @@ begin
   D.Frame := Frame;
   D.Reserve := @Reserve;
   D.Store := @Store;
+  D.Take := @Take;
+  D.IndirectCall := @IndirectCall;
   D.Argument := @Pop;
   D.ResultWord := @Push;
   D.Trap := @Trap;
