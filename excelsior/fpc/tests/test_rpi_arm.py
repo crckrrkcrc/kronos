@@ -417,9 +417,9 @@ def check_directory(directory):
     for name in session:
         verify((directory/(name+'.cod')).read_bytes(), SHELL)
     if files != programs:
-        from rpi_arm_gui import CLI_ALIASES, COMMANDS, OPTIONAL
+        from rpi_arm_gui import CLI_ALIASES, COMMANDS, DIRECT, OPTIONAL
         aliases = {source: source for source in CLI_ALIASES}
-        for command, source in OPTIONAL.items():
+        for command, source in (OPTIONAL | DIRECT).items():
             first = aliases.setdefault(source, command)
             if first != command:
                 expected = (directory/(first+'.cod')).read_bytes()
@@ -444,12 +444,17 @@ def check_directory(directory):
             entries = set(re.findall(r"RegisterModule\('([^']+)'", registry.read_text(encoding='utf-8')))
             assert migrated.isdisjoint(entries), sorted(migrated & entries)
         roots = arm_roots()
-        assert len(roots) == 192 and {194, 474, 768, 770, 772, 791, 832}.isdisjoint(roots)
-        for command in ('pedgd.832', 'f.194', 'f.474', 'genlib.768', 'genlib.770',
-                        'genlib.772', 'genlib.791'):
+        direct = {194, 291, 451, 474, 485, 577, 768, 770, 772, 791, 820, 821, 823, 824, 832}
+        assert len(roots) == 184 and direct.isdisjoint(roots)
+        assert roots[159].command == 'dry'
+        assert {int(name.split('.')[-1]) for name in DIRECT} == direct
+        for command in DIRECT:
             assert command in COMMANDS and command+'.pas' not in files
-        assert (directory/'f.194.cod').read_bytes() == (directory/'f.474.cod').read_bytes()
-        assert (directory/'genlib.770.cod').read_bytes() == (directory/'genlib.772.cod').read_bytes()
+        for a,b in [('f.194', 'f.474'), ('genlib.770', 'genlib.772'), ('dry.291', 'dry.485'),
+                    ('abcfilter.820', 'abcfilter.823'), ('abcsem.821', 'abcsem.824')]:
+            assert (directory/(a+'.cod')).read_bytes() == (directory/(b+'.cod')).read_bytes(), a
+        assert (directory/'abcfilter.820.cod').read_bytes() != (directory/'abcsem.821.cod').read_bytes()
+        assert len({(directory/f'dry.{slot}.cod').read_bytes() for slot in (291, 451, 577)}) == 3
         assert (directory/'genlib.768.cod').read_bytes() != (directory/'genlib.770.cod').read_bytes()
         assert roots[158].command == 'config' and roots[839].command == 'abc.839'
         assert files == programs | set(COMMANDS) | {root.command for root in roots.values()} | {'exuserlib'}

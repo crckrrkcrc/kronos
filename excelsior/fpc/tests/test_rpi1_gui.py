@@ -3,6 +3,7 @@ import hashlib
 import json
 from math import isqrt
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -154,7 +155,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         check_graphics(key, move, click, start, wait_for, row, boot)
         request('quit')
         return
-    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model', 'libraries'):
+    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model', 'libraries', 'dictionary', 'large-dictionary'):
         def type_line(line):
             for char in line:
                 key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot',
@@ -165,7 +166,30 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         def shell(frame, number):
             return row(frame, number).tobytes() == row(boot, 1).tobytes()
 
-        if mode == 'libraries':
+        if mode == 'large-dictionary':
+            type_line('abcsem.821.pas aaaaa > exact')
+            wait_for(lambda frame: shell(frame, 2), 'large dictionary exact lookup', 60)
+            type_line('abcfilter.823.pas *aaa > matches')
+            wait_for(lambda frame: shell(frame, 3), 'large dictionary pattern', 60)
+        elif mode == 'dictionary':
+            # The stock root has no dictionary. Compare the diagnostic with
+            # echo before changing to the directory populated by examples.
+            message = 'Missing vvv.abc'
+            type_line('echo ' + message)
+            reference = wait_for(lambda frame: shell(frame, 3), 'dictionary diagnostic reference', 20)
+            type_line('abcsem.821.pas aback')
+            wait_for(lambda frame: shell(frame, 5) and
+                     row(frame, 4, len(message)).tobytes() == row(reference, 2, len(message)).tobytes(),
+                     'missing dictionary', 30)
+            prefix = row(boot, 1, 4).tobytes()
+            lines = ('cd /graph', 'abcfilter.820.pas AbAcK.word xyzzy > f820',
+                     'abcsem.821.pas aback AbAcK > s821', 'abcfilter.823.pas AbAcK abac* > f823',
+                     'abcsem.824.pas abac* xyzzy > s824', 'dry.291.pas > d291',
+                     'dry.485.pas > d485', 'dry.451.pas > d451', 'dry.577.pas > d577')
+            for number, line in enumerate(lines, 6):
+                type_line(line)
+                wait_for(lambda frame: row(frame, number, 4).tobytes() == prefix, line, 45)
+        elif mode == 'libraries':
             # cd changes the prompt to "su /parts ! ". Match the stable prefix.
             prefix = row(boot, 1, 4).tobytes()
             lines = ('cd /parts', 'genlib.768.pas > g768', 'genlib.770.pas > g770',
@@ -412,6 +436,45 @@ def font_listing(font):
             + rows(data)).encode('ascii')
 
 
+def large_dictionary():
+    # Keep index and text on separate pages of the right-linked tree.
+    from itertools import islice, product
+    count = 20000
+    nodes = bytearray()
+    strings = bytearray()
+    for i, letters in enumerate(islice(product(b'abcdefghijklmnopqrstuvwxyz', repeat=5), count)):
+        right = (i+1)*7 if i+1<count else 0
+        key = count*7 + len(strings)//4
+        nodes.extend(struct.pack('<7I', 0, right, key, 2, key+2, 1, 0))
+        strings.extend(struct.pack('<8s4s', bytes(letters), b'x'))
+    return nodes + strings
+
+
+def check_dictionary(volume, directory):
+    import mkxd
+    files = {name: volume.read_file(volume.inode(ino))
+             for name, ino, kind in volume.read_dir(volume.inode(directory)) if kind & mkxd.D_FILE
+             and name in ('vvv.abc', 'f820', 's821', 'f823', 's824', 'd291', 'd485', 'd451', 'd577')}
+    source = Path(__file__).resolve().parents[2] / 'src/users/eugene/abc_new/vvv.abc'
+    assert files['vvv.abc'] == source.read_bytes()
+    aback = 'aback = назад; сзади; задом; taken __ пораженный, смущенный, захваченный врасплох\n'
+    assert files['f820'] == (aback + 'word = слово\nxyzzy: ?\n').encode('utf-8')
+    assert files['s821'] == (aback + 'AbAcK: ?\n').encode('utf-8')
+    assert files['f823'] == (aback * 2).encode('utf-8')
+    assert files['s824'] == (aback + 'xyzzy: ?\n').encode('utf-8')
+
+    # Only the timings and throughput vary with the speed of the emulator.
+    for slot in (291, 485):
+        assert re.fullmatch(rb'Please, wait about 60 seconds\nDhrystone time for 50000 passes = '
+                            rb'[0-9]+ secs\nThis machine benchmarks at [1-9][0-9]* dhrystones/second\n',
+                            files[f'd{slot}']), files[f'd{slot}']
+    assert re.fullmatch(rb'Drystone time for 100000 passes = [0-9]+\.[0-9]{2}\n'
+                        rb'This machine benchmarks at [1-9][0-9]* drystones/second \n',
+                        files['d451']), files['d451']
+    assert re.fullmatch(rb'begin\nThis machine benchmarks at [1-9][0-9]* drystones/second\.\n',
+                        files['d577']), files['d577']
+
+
 def check_libraries(volume, directory):
     import mkxd
     files = {name: volume.read_file(volume.inode(ino))
@@ -487,6 +550,8 @@ def check_write(command, card, bare=False):
             raise AssertionError(f'XD1 after {mode}: expected {expected!r}, got {data!r}')
     if bare:
         # The launcher gives this test a disposable copy of the SD card.
+        if inspect('vvv.abc')[1] is not None:
+            raise AssertionError('/vvv.abc already exists on the template')
         if inspect('parts')[1] is not None:
             raise AssertionError('/parts already exists on the template')
         if inspect('strip.mdl')[1] is not None:
@@ -563,14 +628,37 @@ def check_write(command, card, bare=False):
             assert 0 <= start <= len(words)-6
             assert words[start:start+6] == (index*256+2, -1, i, 0, 96*i, 0)
         print('RPi 1 cremdl.pas: four pins on XD1 OK')
-        run(command, 'libraries', False)
-        with card.open('rb') as image:
-            outside = hashlib.sha256(image.read(first))
-            volume = mkxd.Volume(image.read(end - first))
-            outside.update(image.read())
-        assert outside.digest() == baseline
-        check_libraries(volume, parts)
-        print('RPi 1 genlib: three PED libraries, 21 PWB packages and existing files OK')
+        for mode in ('libraries', 'dictionary'):
+            run(command, mode, False)
+            with card.open('rb') as image:
+                outside = hashlib.sha256(image.read(first))
+                volume = mkxd.Volume(image.read(end - first))
+                outside.update(image.read())
+            assert outside.digest() == baseline
+            if mode == 'libraries':
+                check_libraries(volume, parts)
+                print('RPi 1 genlib: three PED libraries, 21 PWB packages and existing files OK')
+            else:
+                graph = next(ino for name, ino, _ in volume.read_dir(volume.inode(0)) if name == 'graph')
+                check_dictionary(volume, graph)
+                print('RPi 1 abcfilter, abcsem and dry: dictionary lookups and benchmarks OK')
+        # Add the second dictionary only after testing the missing file in /.
+        entries = volume.read_dir(volume.inode(0))
+        assert not any(name in ('vvv.abc', 'exact', 'matches') for name, _, _ in entries)
+        words = large_dictionary()
+        entries.append(('vvv.abc', volume.store_file(words, 0, 0), mkxd.D_FILE))
+        volume.write_dir(0, entries, 0, 0)
+        with card.open('r+b') as image:
+            image.seek(first)
+            image.write(volume.data)
+        run(command, 'large-dictionary', False)
+        assert inspect('exact') == (baseline, b'aaaaa = x\n')
+        matches = b''.join(b'a%caaa = x\n' % ch for ch in b"ab")
+        assert inspect('matches') == (baseline, matches)
+        assert inspect('vvv.abc') == (baseline, words)
+        assert inspect('graph/vvv.abc')[1] == (Path(__file__).resolve().parents[2] /
+                                               'src/users/eugene/abc_new/vvv.abc').read_bytes()
+        print('RPi 1 dictionary: 20000 entries, exact lookup and two suffix matches OK')
     print('RPi 1 XD1: create, reboot, overwrite, reboot, delete and partition bounds OK')
 
 
