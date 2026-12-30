@@ -1,9 +1,9 @@
 program TestHostIO;
 {$mode objfpc}{$H+}
-uses cthreads, SysUtils, ExKronos, ExKernel, ExStdIO;
+uses {$ifdef unix}cthreads,{$endif} SysUtils, ExKronos, ExKernel, ExStdIO;
 
 var IO: TExStdIO;
-    Errors,Written,ReadFinished: Boolean;
+    Errors,Written,ReadFinished,LineInput: Boolean;
     Payload: UTF8String;
 
 procedure Notify(const S: UTF8String);
@@ -18,8 +18,14 @@ begin
 end;
 
 procedure Reader(K: TExKernel; Arg: TExWord);
-var Buf: array[0..15] of Byte;
+var Buf: array[0..0] of Byte;
 begin
+  if LineInput then begin
+    if (IO.Read(Buf) <> 1) or (Buf[0] <> 65) then raise Exception.Create('console input');
+    if (IO.Read(Buf) <> 1) or (Buf[0] <> 10) then raise Exception.Create('console line');
+    ReadFinished := True;
+    Exit;
+  end;
   if (IO.Read(Buf) <> 1) or (Buf[0] <> 65) then raise Exception.Create('input');
   if IO.Read(Buf) <> 0 then raise Exception.Create('missing EOF');
   if Written then raise Exception.Create('writer did not block');
@@ -42,6 +48,7 @@ end;
 var K: TExKernel;
     I: Integer;
 begin
+  LineInput := ParamStr(1) = 'line';
   Errors := ParamStr(1) = 'stderr';
   SetLength(Payload,1024*1024);
   for I := 1 to Length(Payload) do Payload[I] := Chr((I-1) mod 251);
@@ -49,11 +56,12 @@ begin
   IO := TExStdIO.Create(nil,Default(TRedirect));
   try
     IO.Open(K);
-    K.Spawn(@Writer);
+    if not LineInput then K.Spawn(@Writer);
     K.Spawn(@Reader);
     K.Spawn(@Timer);
     K.Run;
-    if not Written then raise Exception.Create('writer lost');
+    if not ReadFinished then raise Exception.Create('reader lost');
+    if not LineInput and not Written then raise Exception.Create('writer lost');
     IO.Commit;
   finally
     K.Free;

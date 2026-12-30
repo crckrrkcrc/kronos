@@ -189,7 +189,7 @@ implementation
 {$if defined(CPUARM) and (defined(ULTIBO) or defined(EX_RPI_BARE)) and not defined(EX_RPI_THREAD_CONTEXT)}
 {$define EX_RPI_TIMER}
 {$endif}
-uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} {$if defined(ultibo) or defined(EX_RPI_BARE)}ExTerminal{$else}BaseUnix{$endif};
+uses {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif} {$if defined(windows) or defined(ultibo) or defined(EX_RPI_BARE)}ExTerminal{$else}BaseUnix{$endif};
 
 function KernelClockMS: QWord; inline;
 begin
@@ -864,7 +864,12 @@ function TExKernel.WaitIODel(H: THandle; Event: TIOEvent; Ticks: Integer;
 var P: TExProcess;
 begin
   P := Active;
-  if H < 0 then raise EKernelError.Create('Invalid I/O handle');
+  {$ifdef windows}
+  if (H=0) or (H=High(THandle)) then
+  {$else}
+  if H < 0 then
+  {$endif}
+    raise EKernelError.Create('Invalid I/O handle');
   if FClosing then raise EKernelError.Create('Scheduler closing');
   if Also<>nil then begin
     if Also.FKernel<>Self then raise EKernelError.Create('Foreign I/O signal');
@@ -878,19 +883,23 @@ begin
 end;
 
 procedure TExKernel.PollIO(TimeoutMS: Integer);
-var {$if defined(ultibo) or defined(EX_RPI_BARE)}Started: QWord;{$else}FDs: array of TPollFD; N: Integer;{$endif}
+var {$if defined(windows) or defined(ultibo) or defined(EX_RPI_BARE)}Started: QWord;{$else}FDs: array of TPollFD; N: Integer;{$endif}
     I,Pending: Integer;
     P: TExProcess;
 begin
   if FIOWait.Count = 0 then Exit;
-  {$if defined(ultibo) or defined(EX_RPI_BARE)}
+  {$if defined(windows) or defined(ultibo) or defined(EX_RPI_BARE)}
   Started := GetTickCount64;
   repeat
     Pending := 0;
     for I := 0 to FIOWait.Count-1 do
     begin
       P := TExProcess(FIOWait[I]);
+      {$ifdef windows}
+      if HostReady(P.IOHandle,P.IOEvent=ioWritable) then begin
+      {$else}
       if TerminalReady(P.IOEvent=ioWritable) then begin
+      {$endif}
         P.WaitingIO := False;
         Wake(P,WaitOK,False);
       end

@@ -4,7 +4,6 @@ import errno
 import hashlib
 import os
 from pathlib import Path
-import pty
 import select
 import shutil
 import signal
@@ -12,9 +11,12 @@ import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import time
-import tty
+
+if os.name == 'posix':
+    import pty
+    import termios
+    import tty
 
 
 ROOT_PROMPT = b'su / ! '
@@ -273,6 +275,26 @@ def fat_volume(sd):
     return f'{sd}@@{FAT_LBA * SECTOR}'
 
 
+def empty_fat16(image):
+    """Format the 64 MiB drawing partition on a newly zeroed image."""
+    # Four sectors per cluster give 32695 clusters after the reserved
+    # sectors, two FATs and 512 root entries. Each FAT holds 32768 words.
+    start = FAT_LBA * SECTOR
+    reserved, fat_size = 4, 128
+    boot = bytearray(SECTOR)
+    boot[:11] = b'\xeb\x3c\x90EXCELSIO'
+    struct.pack_into('<HBHBHHBHHHII', boot, 11, SECTOR, 4, reserved, 2, 512, 0,
+                     0xf8, fat_size, 32, 8, FAT_LBA, FAT_SECTORS)
+    struct.pack_into('<BBBI11s8s', boot, 36, 0x80, 0, 0x29, 1, b'NO NAME    ', b'FAT16   ')
+    boot[62:64] = b'\xeb\xfe'  # The FAT VBR is not a loader.
+    boot[510:] = b'\x55\xaa'
+    image.seek(start)
+    image.write(boot)
+    for sector in (reserved, reserved+fat_size):
+        image.seek(start + sector * SECTOR)
+        image.write(b'\xf8\xff\xff\xff')
+
+
 def prepare_sd(sd, disk):
     size = disk.stat().st_size
     if not size or size % SECTOR or size > SD_SIZE - XD_LBA * SECTOR:
@@ -284,19 +306,23 @@ def prepare_sd(sd, disk):
     struct.pack_into('<B3sB3sII', mbr, PARTITION_TABLE + 16, 0, b'\xfe\xff\xff',
                      0xda, b'\xfe\xff\xff', XD_LBA, size // SECTOR)
     mbr[510:] = b'\x55\xaa'
-    with tempfile.TemporaryDirectory(dir=sd.parent) as tmp:
-        fat = Path(tmp) / 'fat.img'
-        subprocess.run(['mkfs.fat', '-C', '-F', '16', '-h', str(FAT_LBA), str(fat),
-                        str(FAT_SECTORS * SECTOR // 1024)], check=True)
-        with sd.open('xb') as image, fat.open('rb') as boot, disk.open('rb') as source:
-            image.truncate(SD_SIZE)
-            image.write(mbr)
-            image.seek(FAT_LBA * SECTOR)
-            shutil.copyfileobj(boot, image)
-            image.seek(XD_LBA * SECTOR)
-            shutil.copyfileobj(source, image)
-            if image.tell() != XD_LBA * SECTOR + size:
-                raise ValueError('XD1 size changed while preparing SD card')
+    with sd.open('xb') as image, disk.open('rb') as source:
+        image.truncate(SD_SIZE)
+        image.write(mbr)
+        if os.name == 'nt':
+            empty_fat16(image)
+        else:
+            with tempfile.TemporaryDirectory(dir=sd.parent) as tmp:
+                fat = Path(tmp) / 'fat.img'
+                subprocess.run(['mkfs.fat', '-C', '-F', '16', '-h', str(FAT_LBA), str(fat),
+                                str(FAT_SECTORS * SECTOR // 1024)], check=True)
+                image.seek(FAT_LBA * SECTOR)
+                with fat.open('rb') as boot:
+                    shutil.copyfileobj(boot, image)
+        image.seek(XD_LBA * SECTOR)
+        shutil.copyfileobj(source, image)
+        if image.tell() != XD_LBA * SECTOR + size:
+            raise ValueError('XD1 size changed while preparing SD card')
 
 
 def uart_command(kernel, sd, serial):
@@ -435,6 +461,8 @@ def main():
             prepare_sd(sd, disk)
             sd.replace(args.prepare_sd)
         return
+    if os.name != 'posix':
+        parser.error('UART tests require POSIX PTYs. Use tools/run-rpi1.ps1 for GUI tests on Windows.')
     if not args.interactive:
         if args.test_arc:
             check_arc(args.kernel, args.disk)

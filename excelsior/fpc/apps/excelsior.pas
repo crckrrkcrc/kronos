@@ -1,6 +1,6 @@
 program Excelsior;
 {$mode objfpc}{$H+}
-uses cthreads, {$ifdef EX_HOSTED_APPS}ExCode,{$endif} SysUtils, osKernel, osLoader, osBoot, osFileSystem, ExCommand, ExPrograms, ExSession;
+uses {$ifdef unix}cthreads,{$endif} {$ifdef EX_HOSTED_APPS}ExCode,{$endif} SysUtils, osKernel, osLoader, osBoot, osFileSystem, ExCommand, ExPrograms, ExSession;
 
 {$define HOST_BOOT}
 {$I shelloptions.inc}

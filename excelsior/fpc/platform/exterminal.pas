@@ -1,10 +1,10 @@
 unit ExTerminal;
 {$mode objfpc}{$H+}
 interface
-uses SysUtils{$if defined(EX_RPI_BARE)}, ExXDDriver{$elseif not defined(ultibo)}, Termio{$endif};
+uses SysUtils{$if defined(EX_RPI_BARE)}, ExXDDriver{$elseif not (defined(ultibo) or defined(windows))}, Termio{$endif};
 
 type
-  TTerminalState = {$if defined(ultibo) or defined(EX_RPI_BARE)}Boolean{$else}Termios{$endif};
+  TTerminalState = {$if defined(ultibo) or defined(EX_RPI_BARE)}Boolean{$elseif defined(windows)}Cardinal{$else}Termios{$endif};
   TInputMode = (keyInput, interruptibleInput);
 procedure BeginKeyInput(out Old: TTerminalState; Mode: TInputMode = keyInput);
 procedure EndKeyInput(const Old: TTerminalState; Flush: Boolean = False);
@@ -20,6 +20,9 @@ procedure DiscardKeySuffix;
 {$endif}
 {$endif}
 
+{$ifdef windows}
+function HostReady(H: THandle; Writing: Boolean): Boolean;
+{$endif}
 function DecodeKey(const Sequence: string): Integer;
 function TerminalHandle(H: THandle): Boolean;
 function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integer): Cardinal;
@@ -32,6 +35,7 @@ uses {$if defined(EX_RPI_BARE)}ExBCM2835, ExRpiDrivers, ExDefRequest,
        {$ifdef EX_RPI_UART}{$ifdef EX_QEMU}UART, Threads,{$endif}Serial,
        {$else}GlobalTypes, Console, Keyboard, ExRpiMouse,
          Math, Font, ExFonts, ExValues,{$endif}
+     {$elseif defined(windows)}Windows,
      {$else}BaseUnix,{$endif} ExDefErrors;
 
 { ANSI CSI/SS3 sequence following ESC. Codes from Keyboard.d. }
@@ -81,6 +85,8 @@ end;
 {$ifdef EX_RPI_BARE}
 {$I exbareterminal.inc}
 {$endif}
+{$elseif defined(windows)}
+{$I exwinterminal.inc}
 {$else}
 procedure BeginKeyInput(out Old: TTerminalState; Mode: TInputMode);
 var Settings: Termios;
@@ -165,4 +171,11 @@ function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: In
 begin
   Result := Transfer(H,@Buf,Count,True,Transferred);
 end;
+
+{$ifdef windows}
+initialization
+  SetupConsole;
+finalization
+  RestoreConsole;
+{$endif}
 end.

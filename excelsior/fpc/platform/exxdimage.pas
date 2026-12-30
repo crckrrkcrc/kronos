@@ -23,7 +23,11 @@ type
 procedure SaveNewImage(Stream: TStream; const Path: string);
 
 implementation
-{$if not defined(ultibo) and not defined(EX_RPI_BARE)}uses BaseUnix, Unix;{$endif}
+{$if defined(windows)}
+uses Windows;
+{$elseif not defined(ultibo) and not defined(EX_RPI_BARE)}
+uses BaseUnix, Unix;
+{$endif}
 
 constructor TXDImage.Create(const path: string);
 begin
@@ -95,15 +99,20 @@ begin
 end;
 {$else}
 var Temp: string;
-    Handle: cint;
+    Handle: THandle;
     Output: THandleStream;
     Guid: TGuid;
     i: Integer;
 begin
   if CreateGUID(Guid) <> 0 then raise EBlockDevice.Create('Cannot name temporary image');
   Temp := Path + '.' + GUIDToString(Guid);
+  {$ifdef windows}
+  Handle := CreateFile(PChar(Temp),GENERIC_WRITE,0,nil,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,0);
+  if Handle = INVALID_HANDLE_VALUE then RaiseLastOSError;
+  {$else}
   Handle := fpOpen(PChar(Temp), O_CREAT or O_EXCL or O_WRONLY, &600);
   if Handle < 0 then RaiseLastOSError;
+  {$endif}
   try
     try
       Output := THandleStream.Create(Handle);
@@ -115,17 +124,25 @@ begin
             Output.Position := Int64(i)*PageBytes;
             Output.WriteBuffer(overlay[i][0],PageBytes);
           end;
+        {$ifdef windows}
+        if not FlushFileBuffers(Handle) then RaiseLastOSError;
+        {$else}
         if fpFsync(Handle) <> 0 then RaiseLastOSError;
+        {$endif}
       finally
         Output.Free;
       end;
     finally
-      fpClose(Handle);
+      FileClose(Handle);
     end;
     { Atomic publish without replacing an existing path. }
+    {$ifdef windows}
+    if not MoveFile(PChar(Temp),PChar(Path)) then RaiseLastOSError;
+    {$else}
     if fpLink(PChar(Temp),PChar(Path)) <> 0 then RaiseLastOSError;
+    {$endif}
   finally
-    fpUnlink(PChar(Temp));
+    SysUtils.DeleteFile(Temp);
   end;
 end;
 

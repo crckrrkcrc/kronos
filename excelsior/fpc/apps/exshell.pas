@@ -1,6 +1,6 @@
 program ExShell;
 {$mode objfpc}{$H+}
-uses cthreads, SysUtils, ExCommand, ExPrograms, ExSession;
+uses {$ifdef unix}cthreads,{$endif} SysUtils, ExCommand, ExPrograms, ExSession;
 
 {$I shelloptions.inc}
 begin

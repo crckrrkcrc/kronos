@@ -1,3 +1,4 @@
+param([string]$Python = 'python')
 $ErrorActionPreference = 'Stop'
 $prepare = Join-Path $PSScriptRoot '..\tools\rpi1-card.ps1'
 $folder = Join-Path ([IO.Path]::GetTempPath()) ('excelsior-sd-' + [guid]::NewGuid())
@@ -140,7 +141,7 @@ try {
         [IO.File]::Copy($Source, $Target)
         Set-CardBytes $Target (63MB - 1) 0x33
     }
-    & $prepare $template $folder -GrowXD -InstallApps $install | Out-Null
+    & $prepare $template $folder -GrowXD -Python $Python -InstallApps $install | Out-Null
     $saved = @(Get-ChildItem -LiteralPath $folder -Filter 'sd-partitions.img.*.bak')
     if ($saved.Count -ne 2 -or $oldHash -notin @($saved | ForEach-Object { (Get-FileHash $_.FullName).Hash })) {
         throw 'No exact backup before growing XD1'

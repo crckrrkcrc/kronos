@@ -1,6 +1,6 @@
 program ExWM;
 {$mode objfpc}{$H+}
-uses cthreads, SysUtils, ExKernel, ExLoader, ExFileSystem, ExFiles, ExUsers, ExOptionalApps;
+uses {$ifdef unix}cthreads,{$endif} SysUtils, ExKernel, ExLoader, ExFileSystem, ExFiles, ExUsers, ExOptionalApps;
 
 var K: TExKernel; L: TExLoader; Disk: TXDFileSystem; Args: TStringArray;
     Target: string; I: Integer;

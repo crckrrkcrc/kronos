@@ -694,7 +694,8 @@ begin
     System.Delete(PendingKeys,1,1);
     Exit;
   end;
-  Change := (SingleKey or Raw or Editing) and not Task.Background and TerminalHandle(StdInputHandle);
+  Change := (SingleKey or Raw or Editing {$ifdef windows}or StaticConsole{$endif})
+    and not Task.Background and TerminalHandle(StdInputHandle);
   if Change then BeginKeyInput(Old);
   try
     if not ReadByte then raise EMxHalt.Create('EOF');

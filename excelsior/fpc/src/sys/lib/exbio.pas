@@ -767,7 +767,7 @@ begin
   if FOpen then Exit(K_busy);
   if not Assigned(Writer) then Exit(K_bad_parm);
   ConsoleWrite:=Writer;
-  FTerminal:=-1;
+  FTerminal:=THandle(-1);
   FTty:=True; FRead:=False; FWrite:=True; FOpen:=True;
   Result:=K_ok
 end;
