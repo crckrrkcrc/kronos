@@ -119,32 +119,35 @@ def inventory(output, programs):
         raise ValueError(f'Applications missing from PORT-HOSTED.csv: {sorted(entries)}')
 
 
-def registry(directory, user_commands=()):
+def registry(directory, user_commands=(), *, direct_commands=()):
     """Generate launchers and return their canonical commands, before aliases."""
     extras = [(path,cmd,index) for path,(cmd,index) in STATIC.items()]
     extras += [(path,cmd,'') for path,cmd in {**ARCHIVE,**NATIVE}.items()]
     extras += [('apps/exped.pas','ped',''),('apps/exdesktop.pas','desktop',''),
                ('platform/exrpicad.pas','examples','')]
     programs = build(directory, rpi=True, skip=COMPILERS | DEVICES, extra=extras,
-                     user_commands=user_commands)
+                     user_commands=user_commands, direct_commands=direct_commands)
     return programs, extras
 
 
 def launchers(directory, bare=False):
-    user_commands = ()
+    user_commands = direct_commands = ()
     if bare:
-        from rpi_arm_gui import OPTIONAL
+        from rpi_arm_gui import DIRECT, OPTIONAL
+        direct_commands = DIRECT
+        (directory/'exdirectcommands.inc').write_text(
+            ' or\n'.join(f"(Name='{name}')" for name in sorted(DIRECT))+'\n')
         user_commands = tuple(OPTIONAL)
         (directory/'exrequiredoptional.inc').write_text(
             ' or\n'.join(f"(Name='{name}')" for name in sorted(user_commands))+'\n')
-    programs, extras = registry(directory, user_commands)
+    programs, extras = registry(directory, user_commands, direct_commands=direct_commands)
     inventory(directory, programs)
     with (directory/'rpi-apps.csv').open(encoding='utf-8') as stream:
         aliases = [(row['source'],row['command'],'') for row in csv.DictReader(stream)
                    if row['status']=='alias']
     if aliases:
         build(directory, rpi=True, skip=COMPILERS | DEVICES, extra=extras+aliases,
-              user_commands=user_commands)
+              user_commands=user_commands, direct_commands=direct_commands)
     return programs
 
 

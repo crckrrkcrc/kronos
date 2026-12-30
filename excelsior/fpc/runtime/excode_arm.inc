@@ -16,6 +16,13 @@ begin
             or ({$I exrequiredoptional.inc}){$endif};
 end;
 
+{ Registered commands select their own package even with an alias for its .cod file. }
+procedure TCodeGraph.ExecuteArmCLI(Context: TObject; const Name: string);
+begin
+  if not OpenArm(Name,ArmCLI,True) then raise ECommandError.Create('invalid ARM command: '+Name);
+  Execute(Context);
+end;
+
 class procedure TCodeGraph.RunShellArm(Context: TObject; const Name: string; const Args: TStringArray;
                                       Overrides: TExEnvironment; const LastError: string; Monitor: TShellMonitor);
 var Graph: TCodeGraph;
@@ -51,6 +58,10 @@ begin
     if Required then raise ECommandError.Create('not a command: /bin/arm/exuserlib.cod');
     Exit;
   end;
+  {$ifdef EX_BARE_GUI}
+  { Keep the unqualified stem available to the original BIN search. }
+  if not Required and (Kind=ArmCLI) and ({$I exdirectcommands.inc}) then Exit;
+  {$endif}
   if ArmImage<>nil then raise ECommandError.Create('duplicate ARM root');
   Status := TFileLookup.open_program(Files,['/bin/arm'],Name+'.cod',Path,H);
   if Status=K_no_entry then

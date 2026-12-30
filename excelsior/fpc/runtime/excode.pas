@@ -41,6 +41,7 @@ type
     constructor Create(FS: TExFiles; Env,Overrides: TExEnvironment; Base: TCodeGraph);
     destructor Destroy; override;
     {$ifdef EX_RPI_BARE}
+    procedure ExecuteArmCLI(Context: TObject; const Name: string);
     class procedure RunShellArm(Context: TObject; const Name: string; const Args: TStringArray;
                                 Overrides: TExEnvironment; const LastError: string; Monitor: TShellMonitor); static;
     procedure ReleaseUserSpace;

@@ -11,7 +11,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_app_sections import check_library
+from hosted_apps import build
 from rpi_arm import arm_roots, user_source
+from rpi_arm_gui import DIRECT
 from rpi_cad import cad_modules, legacy_module, registry, user_module
 
 
@@ -28,7 +30,14 @@ LEGACY = {842: ('@Env286', 2), 843: ('@BIO', 18), 844: ('@FsPublic', 2), 845: ('
 def check_dispatch(directory):
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        programs, _ = registry(work)
+        # The same launcher keeps the translated program on the host.
+        build(work)
+        launcher = work/'exoptionalapps.pas'
+        assert "G.ExecuteStatic(T,'pedGD',832)" in launcher.read_text(encoding='utf-8')
+        programs, _ = registry(work, direct_commands=DIRECT)
+        bare = launcher.read_text(encoding='utf-8')
+        assert "RegisterModule('pedgd.832.pas',[],0,nil,nil,@Launch832)" in bare
+        assert "G.ExecuteArmCLI(T,'pedgd.832')" in bare
         cad_modules(work, programs)
         original = (work/'exstatic.inc').read_text()
         roots = arm_roots(programs)

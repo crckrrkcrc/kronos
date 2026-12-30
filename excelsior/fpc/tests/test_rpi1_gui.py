@@ -1,6 +1,7 @@
 """Exercise the Windows launcher through a private QMP pipe. Requires Pillow."""
 import hashlib
 import json
+from math import isqrt
 from pathlib import Path
 import struct
 import subprocess
@@ -189,6 +190,14 @@ def check_gui(vm, filename, mode='gui', reopen=False):
                          'x', 'f2', 'x', 'ctrl-e'):
                 key(name)
             wait_for(lambda frame: shell(frame, 21), 'ex.pas save and exit', 45)
+            type_line('pedgd.832.pas > /roots')
+            wait_for(lambda frame: shell(frame, 22), 'pedgd.832.pas table', 30)
+            type_line('pedgd.832.pas -h > /rootshelp')
+            wait_for(lambda frame: shell(frame, 23), 'pedgd.832.pas help', 30)
+            # The stock card has no BIN entry for the unqualified stem.
+            # A CLI launch would print 21 rows instead of one diagnostic.
+            type_line('pedgd.832')
+            wait_for(lambda frame: shell(frame, 25), 'pedgd.832 module lookup', 30)
         elif mode == 'create':
             type_line('echo original > /sdtest')
             wait_for(lambda frame: shell(frame, 2), 'XD1 file creation', 45)
@@ -412,7 +421,7 @@ def check_write(command, card, bare=False):
             volume = mkxd.Volume(image.read(end - first))
             entries = volume.read_dir(volume.inode(0))
             for name, _, _ in entries:
-                if name in ('far.sym', 'sortin', 'sortout', 'gram'):
+                if name in ('far.sym', 'sortin', 'sortout', 'gram', 'roots', 'rootshelp'):
                     raise AssertionError(f'/{name} already exists on the template')
             data = (struct.pack('<6I', 0x4d5953ff, 5, 65540, 0, 0, 99) + bytes(65540-24)
                     + b'\x50Sample\0MX\0\x80\x00\x88' + struct.pack('<ii', 0, 42) + b'\xfd')
@@ -427,6 +436,12 @@ def check_write(command, card, bare=False):
             image.seek(first)
             image.write(volume.data)
         run(command, 'model', False)
+        # The original %10g drops trailing zeroes after truncating to hundredths.
+        expected = ''.join(f'{i:4d} {isqrt(i):4d} {isqrt(i * 10000) / 100:10g}\n'
+                           for i in range(21)).encode('ascii')
+        assert inspect('roots')[1] == expected
+        assert inspect('rootshelp')[1] == b'usage: pedgd.832.pas  Compare integer and real square roots.\n'
+        print('RPi 1 pedgd.832.pas: square roots and help OK')
         assert inspect('gram')[1] == b'ababz\nm\na\nm\nA\n'
         print('RPi 1 ex.pas: record, replay and save on XD1 OK')
         assert inspect('sortout')[1] == b'A\na\nm\nm\n' + b'x'*129 + b'\nz\n'

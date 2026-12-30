@@ -81,8 +81,9 @@ def arm_roots(programs=None):
     # registry from source instead of consulting files left by a prior build.
     from rpi_cad import STATIC, registry
     if programs is None:
+        from rpi_arm_gui import DIRECT
         with tempfile.TemporaryDirectory() as directory:
-            programs, _ = registry(Path(directory))
+            programs, _ = registry(Path(directory), direct_commands=DIRECT)
     entries = [(cmd, n) for _, cmd, n in programs if n != ''] + list(STATIC.values())
     commands = {n: cmd.removesuffix('.pas') for cmd, n in entries}
     if not commands or len(commands) != len(entries) or len(set(commands.values())) != len(commands):

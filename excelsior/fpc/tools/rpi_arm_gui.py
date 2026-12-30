@@ -34,7 +34,9 @@ OPTIONAL = {
 CLI_ALIASES = {'ls', 'mv.mx'}
 FILE_UNITS = {'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
               'fnt', 'zero', 'sk', 'abc', 'lint'}
-COMMANDS = (*GUI, *OPTIONAL)
+# Direct programs keep their registered .pas launcher and the original .cod stem.
+DIRECT = {'pedgd.832': 'pedgd'}
+COMMANDS = (*GUI, *OPTIONAL, *DIRECT)
 
 
 def resources(work):
@@ -57,10 +59,11 @@ def resources(work):
 def build_gui(work, compiler, rtl):
     resources(work)
     flags = ['-dEX_BARE_GUI', '-Fusrc/users/leo/game', '-Fuapps/armgui', f'-Fi{work}']
-    for command, name in OPTIONAL.items():
+    programs = OPTIONAL | DIRECT
+    for command, name in programs.items():
         if name in CLI_ALIASES:
             (work / (command+'.cod')).write_bytes((work / (name+'.cod')).read_bytes())
-    for name in (*GUI, *sorted(set(OPTIONAL.values()) - CLI_ALIASES)):
+    for name in (*GUI, *sorted(set(programs.values()) - CLI_ALIASES)):
         source = Path('apps/armgui') / ('usr'+name.removesuffix('_leo')+'.pas')
         defines = ['-dLEO_PLOT'] if name == 'plotter_leo' else []
         # Both plotters share a source file but use different defines.
@@ -82,6 +85,6 @@ def build_gui(work, compiler, rtl):
         if name in GUI:
             (work / (name+'.cod')).write_bytes(image)
         else:
-            for command, unit in OPTIONAL.items():
+            for command, unit in programs.items():
                 if unit == name:
                     (work / (command+'.cod')).write_bytes(image)
