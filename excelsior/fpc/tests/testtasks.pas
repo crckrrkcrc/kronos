@@ -1,6 +1,6 @@
 program TestTasks;
 {$mode objfpc}{$H+}
-uses cthreads, ExKronos, osKernel, osLoader, Classes, ExTerminal, ExProgramEnvironmentProbe, ExTskArgs, ExTskEnv, ExProgramImports, ExProgramServicesProbe, ExProgramFilesProbe, ExProgramTaskProbe, ExProgramThreadProbe, ExBMG, ExFonts, ExPmWnd, ExScreen, ExProgramPmInput, ExProgramPmEdge, ExProgramDrawEdge, ExProgramWindowEdge, ExProgramGraphEdge, ExProgramTextEdge, ExProgramIoEdge, ExProgramExecEdge, ExProgramFsEdge, ExProgramFileRef, ExProgramSchedRef, ExValues, SysUtils, ExKernel, ExLoader, ExFileSystem, ExStdIO, ExUsers, ExFiles, ExDefErrors;
+uses {$ifdef unix}cthreads,{$endif} ExKronos, osKernel, osLoader, Classes, ExTerminal, ExProgramEnvironmentProbe, ExTskArgs, ExTskEnv, ExProgramImports, ExProgramServicesProbe, ExProgramFilesProbe, ExProgramTaskProbe, ExProgramThreadProbe, ExBMG, ExFonts, ExPmWnd, ExScreen, ExProgramPmInput, ExProgramPmEdge, ExProgramDrawEdge, ExProgramWindowEdge, ExProgramGraphEdge, ExProgramTextEdge, ExProgramIoEdge, ExProgramExecEdge, ExProgramFsEdge, ExProgramFileRef, ExProgramSchedRef, ExValues, SysUtils, ExKernel, ExLoader, ExFileSystem, ExStdIO, ExUsers, ExFiles, ExDefErrors;
 
 var ParentId,LastChild,Finished: Integer;
 
@@ -330,12 +330,22 @@ end;
 procedure FileReference(T: TExTask);
 var Services: TImports;
     Data: TBytes;
+    I,N: Integer;
 begin
   with TFileStream.Create('tests/guest/LoadCount.m',fmOpenRead) do
   try
     SetLength(Data,Size);
     ReadBuffer(Data[0],Size);
   finally Free end;
+  { FileRef probes the final period two bytes before EOF, including
+    when Git checked out this source fixture with CRLF endings. }
+  N:=0;
+  for I:=0 to High(Data) do begin
+    if (Data[I]=13) and (I<High(Data)) and (Data[I+1]=10) then Continue;
+    Data[N]:=Data[I];
+    Inc(N);
+  end;
+  SetLength(Data,N);
   Check(T.Files.CreateData('/usr1/LoadCount.m',Data,Length(Data))=K_ok,'fileref input');
   Services := TaskServices(T);
   try

@@ -8,21 +8,30 @@ param(
     [switch]$TestGraphics,
     [switch]$TestWrite,
     [switch]$Bare,
-    [switch]$UpdateApps
+    [switch]$UpdateApps,
+    [switch]$UpdateOnly,
+    [string]$Python = 'python',
+    [ValidateSet('QEMURPIA', 'QEMURPIA-bare-gui', 'windows-bare-gui')]
+    [string]$Profile,
+    [string]$CardFolder
 )
 
 $ErrorActionPreference = 'Stop'
-$profileDir = if ($Bare) { 'QEMURPIA-bare-gui' } else { 'QEMURPIA' }
+$profileDir = if ($Profile) { $Profile } elseif ($Bare) { 'QEMURPIA-bare-gui' } else { 'QEMURPIA' }
+if (($profileDir -ne 'QEMURPIA') -ne $Bare.IsPresent) { throw 'Choose the matching -Bare profile.' }
+if ($UpdateOnly -and -not $UpdateApps) { throw 'Use -UpdateOnly with -Bare -UpdateApps.' }
 $target = if ($Bare) { 'rpi1-bare-gui' } else { 'rpi1-gui' }
 $build = Join-Path $PSScriptRoot "..\build\rpi1\$profileDir"
 $kernel = Join-Path $build 'kernel.qimg'
 $sd = Join-Path $build 'sd.img'
+$buildHint = if ($profileDir -eq 'windows-bare-gui') { 'python tools/build_windows.py arm' }
+             else { "make $target" }
 foreach ($file in $kernel, $sd) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-        throw "Missing $file. Run make -C excelsior/fpc $target first."
+        throw "Missing $file. Run $buildHint from excelsior/fpc first."
     }
 }
-if (-not $Qemu) {
+if (-not $UpdateOnly -and -not $Qemu) {
     $Qemu = Join-Path $PSScriptRoot '..\..\..\..\.tmp\q82\qemu-system-arm.exe'
     if (-not (Test-Path -LiteralPath $Qemu -PathType Leaf)) {
         $command = Get-Command qemu-system-arm.exe -CommandType Application -ErrorAction SilentlyContinue
@@ -31,7 +40,7 @@ if (-not $Qemu) {
         }
     }
 }
-if (-not (Test-Path -LiteralPath $Qemu -PathType Leaf)) {
+if (-not $UpdateOnly -and -not (Test-Path -LiteralPath $Qemu -PathType Leaf)) {
     throw 'Specify -Qemu with the path to qemu-system-arm.exe.'
 }
 $checks = @('TestGui', 'TestCad', 'TestApps', 'TestEditor', 'TestGraphics', 'TestWrite' |
@@ -47,13 +56,13 @@ if ($testing) {
 } else {
     $folder = if ($Bare) { Join-Path $PSScriptRoot '..\drawings\rpi1-bare' }
               else { Join-Path $PSScriptRoot '..\drawings\rpi1' }
+    if ($CardFolder) { $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CardFolder) }
     $prepare = Join-Path $PSScriptRoot 'rpi1-card.ps1'
     if ($UpdateApps) {
-        $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-        $installer = './build/rpi1/install/rpi_install'
-        $apps = "./build/rpi1/$profileDir/bin-arm"
-        if (-not (Test-Path -LiteralPath (Join-Path $root $installer) -PathType Leaf)) {
-            throw 'Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first.'
+        $installer = Join-Path $PSScriptRoot '..\build\windows\rpi_install\rpi_install.exe'
+        $apps = Join-Path $build 'bin-arm'
+        if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw 'Run python tools/build_windows.py arm from excelsior/fpc first.'
         }
         $required = @(
             'pwd','shell','login','version','delay','mem','his','ps','wait','stop','kill','mount','unmount','load'
@@ -63,24 +72,23 @@ if ($testing) {
             'sk.pas','lrk.pas','excal.pas','abc_t.pas','abc_old_t.pas','lint.pas'
         )
         foreach ($app in $required) {
-            if (-not (Test-Path -LiteralPath (Join-Path $root "$apps/$app.cod") -PathType Leaf)) {
-                throw "Missing $app.cod. Run make -C excelsior/fpc rpi1-bare-apps in Ubuntu first."
+            if (-not (Test-Path -LiteralPath (Join-Path $apps "$app.cod") -PathType Leaf)) {
+                throw "Missing $app.cod. Run $buildHint from excelsior/fpc first."
             }
         }
-        $card = & $prepare $sd $folder -GrowXD -InstallApps {
+        $card = & $prepare $sd $folder -GrowXD -Python $Python -InstallApps {
             param($Before, $After)
-            $source = './drawings/rpi1-bare/' + [IO.Path]::GetFileName($Before)
-            $updated = './drawings/rpi1-bare/' + [IO.Path]::GetFileName($After)
-            & wsl.exe -d Ubuntu --cd $root --exec $installer $source $updated $apps
+            & $installer $Before $After $apps
             if ($LASTEXITCODE -ne 0) { throw "rpi_install failed ($LASTEXITCODE)." }
         }
     } else {
         if ($Bare -and (Test-Path -LiteralPath (Join-Path $folder 'sd-partitions.img'))) {
-            Write-Host 'If /bin/arm/*.cod is missing on an older card, close QEMU and run with -Bare -UpdateApps.'
+            Write-Host "If /bin/arm/*.cod is missing, close QEMU and run with -Bare -Profile $profileDir -CardFolder `"$folder`" -UpdateApps."
         }
         $card = & $prepare $sd $folder
     }
 }
+if ($UpdateOnly) { return $card }
 try {
     $drive = 'if=sd,format=raw,file=' + $card.Replace(',', ',,')
     $display = if ($testing -and -not $TestGui) { 'none' } else { 'gtk' }
@@ -100,7 +108,7 @@ try {
         elseif ($Bare -and $TestWrite) { $options += '--bare-write' }
         elseif (-not $TestGui) { $options += '--' + $checks[0].Substring(4).ToLowerInvariant() }
         if ($TestWrite) { $options += $card }
-        & python $test @options $Qemu @vmArgs
+        & $Python $test @options $Qemu @vmArgs
     } else {
         & $Qemu @vmArgs
     }

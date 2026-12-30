@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Template,
     [Parameter(Mandatory)][string]$Folder,
     [scriptblock]$InstallApps,
-    [switch]$GrowXD
+    [switch]$GrowXD,
+    [string]$Python = 'python'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -103,7 +104,7 @@ function Update-Programs {
         if ($GrowXD -and $size -lt 63MB) {
             # XD1 is the last partition. Refuse to overwrite any other data.
             Confirm-FreeSpace $original (63MB - $size)
-            & python (Join-Path $PSScriptRoot 'rpi_grow.py') $before $grown
+            & $Python (Join-Path $PSScriptRoot 'rpi_grow.py') $before $grown
             if ($LASTEXITCODE -ne 0 -or [IO.FileInfo]::new($grown).Length -ne 63MB) {
                 throw 'Failed to grow XD1 to 63 MiB.'
             }

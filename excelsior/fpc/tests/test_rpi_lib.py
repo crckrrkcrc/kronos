@@ -79,6 +79,11 @@ def check_dispatch(directory):
     return lib
 
 
+def host_fpc():
+    flags = ['-Px86_64', '-Twin64'] if os.name == 'nt' else []
+    return [os.environ.get('FPC','fpc'), *flags]
+
+
 def check_layout():
     check_library({}, {})
     for sections, symbols in (({'.exuserlib': (0, 4, 0)}, {}),
@@ -126,7 +131,7 @@ begin
   {$endif}
 end.
 """)
-        subprocess.run([os.environ.get('FPC','fpc'), '-B', '-Cr', '-Co', '-Ci',
+        subprocess.run([*host_fpc(), '-B', '-Cr', '-Co', '-Ci',
                         '-dEX_RPI_BARE', '-Furuntime', '-FU'+tmp, '-FE'+tmp,
                         source], check=True)
         subprocess.run([work/'testarmcontext'], check=True, timeout=30)
@@ -145,7 +150,7 @@ def check_user_unit(directory, program, *slots):
                 source, = Path('src').rglob(f'exaot{number}_*.pas')
                 unit = user_module(source, work, number)
             unit.write_text(user_source(unit.read_text()))
-        subprocess.run([os.environ.get('FPC','fpc'), '-B', '-Cr', '-Co', '-Ci',
+        subprocess.run([*host_fpc(), '-B', '-Cr', '-Co', '-Ci',
                         '-Furuntime', '-Fu'+tmp, '-Futools', '-Fusrc/sys/pure', '-Fusrc/sys/api',
                         '-Fusrc/sys/util/ex', '-FU'+tmp, '-FE'+tmp,
                         f'tests/{program}.pas'], check=True)
@@ -159,7 +164,7 @@ def check_loader(directory):
         work = Path(tmp)
         for name in ('exarmbindings.pas', 'exlibexports.inc'):
             (work/name).write_bytes((directory/name).read_bytes())
-        subprocess.run([os.environ.get('FPC','fpc'), '-B', '-Cr', '-Co', '-Ci', '-Furuntime', '-Fusrc/sys/def',
+        subprocess.run([*host_fpc(), '-B', '-Cr', '-Co', '-Ci', '-Furuntime', '-Fusrc/sys/def',
                         '-Fusrc/sys/pure', '-Fuplatform/bare', '-Fu'+tmp,
                         '-Fi'+tmp, '-FU'+tmp, '-FE'+tmp,
                         'tests/testrpilibformat.pas'], check=True)

@@ -1,12 +1,16 @@
-"""Exercise the archived editor through the shell and a real pseudo-terminal."""
+"""Exercise the archived editor through the shell and an interactive terminal."""
 import os
 from pathlib import Path
-import pty
-import select
 import subprocess
 import sys
-import termios
 from tempfile import TemporaryDirectory
+
+if os.name == 'nt':
+    from winconsole import console, isolated_console, pipe_ready
+else:
+    import pty
+    import select
+    import termios
 
 from testoptional import interact, mkxd
 
@@ -71,25 +75,34 @@ def terminal(folder):
         src = folder/'wm.dsk'
         original = documents(src)['wm.doc']
         command = [folder/'exwm',src,out,'wm.doc','-b']
-        master,slave = pty.openpty()
-        try:
-            old = termios.tcgetattr(slave)
-            with subprocess.Popen(command,stdin=slave,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
-                try:
-                    assert select.select([proc.stdout],[],[],10)[0]
-                    assert not termios.tcgetattr(slave)[3] & termios.ICANON
-                    os.write(master,'Рус\x1b[DX'.encode()+SAVE)
-                    log,err = proc.communicate(timeout=10)
-                    assert not proc.returncode and not err and b'Edited.' in log,err
-                finally:
-                    if proc.poll() is None:
-                        proc.kill()
-            now = termios.tcgetattr(slave)
-            flags = termios.ECHO | termios.ICANON | termios.ISIG | termios.IEXTEN
-            assert old[0]==now[0] and old[3]&flags==now[3]&flags and old[6]==now[6]
-        finally:
-            os.close(master)
-            os.close(slave)
+        keys = 'Рус\x1b[DX'.encode()+SAVE
+        if os.name == 'nt':
+            with console(command, pipe=True) as tty:
+                assert pipe_ready(tty.child.stdout, 10)
+                assert tty.raw()
+                tty.send(keys.decode())
+                log, err = tty.child.communicate(timeout=10)
+                assert not tty.child.returncode and not err and b'Edited.' in log,err
+        else:
+            master,slave = pty.openpty()
+            try:
+                old = termios.tcgetattr(slave)
+                with subprocess.Popen(command,stdin=slave,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+                    try:
+                        assert select.select([proc.stdout],[],[],10)[0]
+                        assert not termios.tcgetattr(slave)[3] & termios.ICANON
+                        os.write(master,keys)
+                        log,err = proc.communicate(timeout=10)
+                        assert not proc.returncode and not err and b'Edited.' in log,err
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+                now = termios.tcgetattr(slave)
+                flags = termios.ECHO | termios.ICANON | termios.ISIG | termios.IEXTEN
+                assert old[0]==now[0] and old[3]&flags==now[3]&flags and old[6]==now[6]
+            finally:
+                os.close(master)
+                os.close(slave)
         result = documents(out)
         assert result['wm.doc']=='РуXс'.encode('koi8-r')+original and result['wm.doc.b']==original
         assert subprocess.run(command,input=b'',capture_output=True,timeout=5).returncode
@@ -101,10 +114,12 @@ def terminal(folder):
         fail = subprocess.run([folder/'exwm',bad,rejected,'oversize'],input=SAVE,
                               capture_output=True,timeout=5)
         assert fail.returncode and b'longer than 255' in fail.stdout and not rejected.exists()
-    print('WordMaker PTY OK')
+    print('WordMaker terminal OK')
 
 
 if __name__=='__main__':
+    if os.name == 'nt':
+        isolated_console()
     directory = Path(sys.argv[1]).resolve()
     check(directory)
     terminal(directory)

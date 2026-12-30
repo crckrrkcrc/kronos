@@ -1,14 +1,26 @@
 """Drive the translated editor through a terminal and check the next line."""
 import os
-import pty
-import select
 import subprocess
 import sys
-import termios
 import time
+
+if os.name == 'nt':
+    from winconsole import console, isolated_console
+else:
+    import pty
+    import select
+    import termios
 
 
 def probe(binary, disk):
+    if os.name == 'nt':
+        with console([binary, disk, 'textedge']) as tty:
+            tty.wait('TXREF done', raw=True)
+            tty.send('abc\x1b[D\x7fZ\r')
+            tty.line_probe()
+        print('Translated strEditor keyboard input and console restoration OK')
+        return
+
     master, slave = pty.openpty()
     try:
         before = termios.tcgetattr(slave)
@@ -44,4 +56,6 @@ def probe(binary, disk):
 
 
 if __name__ == '__main__':
+    if os.name == 'nt':
+        isolated_console()
     probe(*sys.argv[1:])

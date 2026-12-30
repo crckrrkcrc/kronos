@@ -3,7 +3,6 @@ import csv
 import hashlib
 import os
 import re
-import select
 import struct
 import time
 from pathlib import Path
@@ -11,6 +10,15 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from collections import Counter
+
+if os.name == 'nt':
+    from winconsole import pipe_ready
+else:
+    import select
+
+    def pipe_ready(stream, timeout):
+        return bool(select.select([stream], [], [], timeout)[0])
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parents[1]/'tools'))
@@ -106,7 +114,7 @@ def ped(binary,run):
                     deadline = time.monotonic()+12
                     while b'?' not in output:
                         remaining = deadline-time.monotonic()
-                        assert remaining>0 and select.select([proc.stdout],[],[],remaining)[0], tl
+                        assert remaining>0 and pipe_ready(proc.stdout,remaining), tl
                         data = os.read(proc.stdout.fileno(),4096)
                         assert data, (tl,output)
                         output+=data
@@ -187,7 +195,7 @@ def floppy(binary,folder):
                 deadline = time.monotonic()+10
                 while b'HELLO' not in output:
                     remaining = deadline-time.monotonic()
-                    assert remaining>0 and select.select([proc.stdout],[],[],remaining)[0], name
+                    assert remaining>0 and pipe_ready(proc.stdout,remaining), name
                     chunk = os.read(proc.stdout.fileno(),4096)
                     assert chunk, (name,output[-100:])
                     output += chunk
@@ -230,7 +238,7 @@ def logical_disk(binary,folder,run):
             deadline = time.monotonic()+10
             while marker not in data:
                 remaining = deadline-time.monotonic()
-                assert remaining>0 and select.select([proc.stdout],[],[],remaining)[0], data
+                assert remaining>0 and pipe_ready(proc.stdout,remaining), data
                 chunk = os.read(proc.stdout.fileno(),4096)
                 assert chunk, data
                 data += chunk
@@ -496,7 +504,7 @@ def reply_to_prompt(args,command,prompt,reply):
             deadline = time.monotonic()+10
             while prompt not in text:
                 left = deadline-time.monotonic()
-                assert left>0 and select.select([proc.stdout],[],[],left)[0], text[-100:]
+                assert left>0 and pipe_ready(proc.stdout,left), text[-100:]
                 block = os.read(proc.stdout.fileno(),4096)
                 assert block, text[-100:]
                 text += block
@@ -687,7 +695,7 @@ def utility_sessions(binary,folder,run):
             deadline = time.monotonic()+10
             while b'pc: E3' not in out:
                 remaining = deadline-time.monotonic()
-                assert remaining>0 and select.select([proc.stdout],[],[],remaining)[0], out[-150:]
+                assert remaining>0 and pipe_ready(proc.stdout,remaining), out[-150:]
                 block = os.read(proc.stdout.fileno(),4096)
                 assert block, out[-150:]
                 out += block
