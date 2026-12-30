@@ -92,7 +92,7 @@
       T := Mem[S-1];
       if (T=SourceReader) or (T=StreamWriter) then Exit;
       Slot := ProcedureModule(T);
-      CheckProc(Slot,Cardinal(T) shr 24);
+      if not TurboHook(Slot,T) then CheckProc(Slot,Cardinal(T) shr 24);
       { A library may call back into a prepared importer. Native services
         without globals still require an explicit import by the caller. }
       if (Slot=Current) or ((Slot<LegacyBase) and (Globals[Slot]<>0)) then Exit;
@@ -296,7 +296,11 @@
           API.Invoke(K,B);
           Exit
         end;
-        aoReturnFrame: begin API.ReturnFrame(); Exit end;
+        aoReturnFrame: begin
+          if (L=0) and TurboEditor(Current) then InstallTurboHooks;
+          API.ReturnFrame();
+          Exit
+        end;
         aoIndirectCall: begin
           CheckIndirect;
           SavePC;
