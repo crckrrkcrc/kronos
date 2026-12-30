@@ -13,3 +13,5 @@ const
   ioFormat = 11;
   ioPublish = 12;
   ioCheckFormat = 13;
+  ioImage = 14;
+  ioRandom = 15;

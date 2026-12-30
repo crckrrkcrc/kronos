@@ -163,7 +163,7 @@
       C := Integer(Space.R[2]);
       case Operation of
         aoTaskService: case Current of
-          38,41: Space.R[0] := Cardinal(IOService(A,B,C));
+          38,41,846,864: Space.R[0] := Cardinal(IOService(A,B,C));
           45,76: Space.R[0] := Cardinal(WalkService(A,B,C));
         else Trap('invalid AOT task service') end;
         aoReadWord: Space.R[0] := Cardinal(Mem[API.Check(V.Wide)]);

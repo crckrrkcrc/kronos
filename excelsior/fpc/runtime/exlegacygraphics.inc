@@ -1,3 +1,4 @@
+    {$ifndef EX_RPI_BARE}
     procedure ModelIndex;
     var Obj,Tag,Slot,J,Sum: Integer;
         Key: RawByteString;
@@ -26,6 +27,7 @@
         IndexObjects[Slot]:=Obj
       end else Push(IndexObjects[Slot])
     end;
+    {$endif}
 
     procedure Video;
     var X,Y,Ux,V,Base,Size,Layer,J,MM: Integer;
