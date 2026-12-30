@@ -207,8 +207,6 @@
     else Trap('Formats private procedure') end;
     ReturnFrame;
   end;
-  {$endif}
-
   procedure NativeArgs;
   var N,K: Integer;
   begin
@@ -224,7 +222,6 @@
     ReturnFrame;
   end;
 
-  {$ifndef EX_RPI_BARE}
   procedure NativeRegExpr;
   var N,Id,W,Offset,Dest,Last,Err: Integer;
       Text,Model: RawByteString;
@@ -364,8 +361,6 @@
     else Trap('Sorts private procedure') end;
     ReturnFrame;
   end;
-  {$endif}
-
   procedure NativeFsWalk;
   var N,Id,Dest,Last,W,Posn: Integer;
       FilesOnly,Found: Boolean;
@@ -431,3 +426,6 @@
     Mem[Global(5)] := Integer(Code);
     ReturnFrame;
   end;
+  {$else}
+  {$I exwalkservices.inc}
+  {$endif}

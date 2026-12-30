@@ -3,6 +3,9 @@ unit ExUserDirect;
 {$modeswitch advancedrecords}
 interface
 
+{$I exioserviceids.inc}
+{$I exwalkserviceids.inc}
+
 { AOT ABI follows ExArmFormat.ArmABI. Stubs holds the SVC entry addresses. MX points into the
   task's writable guest memory. Limit bounds direct access in guest words.
   The dispatcher refreshes Frame, the fast-path bounds and the continuation
@@ -17,8 +20,12 @@ type
     aoReadMask,aoReadProcessBase,aoWriteMask,aoReadPort,aoWritePort,
     aoGraphics,aoInterrupt,aoTransferProcess,aoIdle,aoStaticDisk,
     aoTestResetByte,aoResetPorts,aoBoxesIntersect,aoBitTransfer,aoBitField,
-    aoTrapValue
+    aoTrapValue,aoTaskService
   );
+  {$if Ord(aoTaskService)<>45}
+    {$error Unexpected ARM task service number}
+  {$endif}
+  TTaskService = function(Op,A,B: Integer): Integer; cdecl;
   {$ifdef EX_RPI_BARE}
   TArmDirect = record
   {$else}
@@ -61,9 +68,12 @@ type
         TrapValue: procedure(Kind,Value: Integer); cdecl;
       );
       True: (
-        Stubs: array[TArmOperation] of Pointer;
+        { ABI 7 clients use these fixed offsets even when a new service
+          is appended to the task context. }
+        Stubs: array[aoReadWord..aoTrapValue] of Pointer;
         MX: PLongInt;
-        Limit,VideoPoll,GlobalBase,GlobalLimit,PoolBase: Integer
+        Limit,VideoPoll,GlobalBase,GlobalLimit,PoolBase: Integer;
+        Service: TTaskService;
       );
   end;
 function RealValue(Bits: LongInt): Single; inline;

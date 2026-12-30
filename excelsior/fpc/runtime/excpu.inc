@@ -385,12 +385,14 @@ var OpenFiles: array of TExBIO;
       Pools[K] := S-Ord(Diagnostic);
       Inc(S,Pool);
       Inc(S,Globals-Length(Imports)-1+Extra);
-      {$ifdef EX_STATIC_UNITS}
+      {$if defined(EX_STATIC_UNITS) and not defined(EX_RPI_BARE)}
       if NativeBody and (Name='StdIO') then begin
         for N := High(Imports) downto 0 do
           if (Imports[N].Target>=0) and (Modules[Imports[N].Target].Name='Lexicon') then
             Prepare(Imports[N].Target);
-      end else if not NativeBody {$ifndef EX_RPI_BARE}or (Name='exTex'){$endif} then
+      end else if not NativeBody or (Name='exTex') then
+      {$elseif defined(EX_STATIC_UNITS)}
+      if not NativeBody then
       {$endif}
       for N := High(Imports) downto 0 do Prepare(Imports[N].Target);
     end;
@@ -1122,6 +1124,11 @@ var OpenFiles: array of TExBIO;
     LegacyVideo.Free;
     for I := 0 to High(LegacyFiles) do LegacyFiles[I].Stream.Free;
     for I := 0 to High(Lexicons) do Lexicons[I].Free;
+    {$ifdef EX_RPI_BARE}
+    for I := 0 to High(Walks) do
+      if Walks[I].Handle<>nil then
+        ImportsAPI.Call('BIO.close',[Walks[I].Handle]);
+    {$endif}
     try
       RestoreTaskConsole(Services);
       if WrapDisabled then IO.Write(#27'[?7h');

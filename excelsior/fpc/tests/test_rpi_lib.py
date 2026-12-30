@@ -25,14 +25,15 @@ def check_dispatch(directory):
     generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', original)))
     # Hosted keeps native adapters for these user library modules.
     adapters = {32: 'NativeASCII', 33: 'NativeFormats', 34: 'NativeStrings',
-                44: 'NativeMyEditor', 49: 'NativeDebug', 61: 'NativeMacros',
+                38: 'NativeLexicon', 41: 'NativeStdIO', 44: 'NativeMyEditor',
+                45: 'NativeArgs', 49: 'NativeDebug', 61: 'NativeMacros',
                 62: 'NativeEditorMemory', 63: 'NativeEditorText', 64: 'NativeRegExpr',
-                74: 'NativeRealMath', 75: 'NativeSorts'}
+                74: 'NativeRealMath', 75: 'NativeSorts', 76: 'NativeFsWalk'}
     definitions = re.findall(r'^      (\d+): NativeDefinition;$', original, re.M)
     assert len(definitions) == 29
     adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
     lib = (generated - roots.keys()) | adapters.keys()
-    assert len(lib) == 340
+    assert len(lib) == 344
     dispatch = (directory/'exstatic.inc').read_text()
     assert not re.search(r'\bRun\d+\(', dispatch)
     assert set(map(int, re.findall(r'ArmLibraryEntry\((\d+)\)', dispatch))) == lib
@@ -72,10 +73,37 @@ def check_image(directory):
     check_library({}, symbols)
     assert 'NATIVESORTS' not in listing and 'EXSORTS_' not in listing
     for name in ('ASCII', 'DEBUG', 'REALMATH', 'REGEXPR', 'DEFINITION', 'STRINGS', 'FORMATS',
-                 'MYEDITOR', 'MACROS', 'EDITORMEMORY', 'EDITORTEXT'):
+                 'MYEDITOR', 'MACROS', 'EDITORMEMORY', 'EDITORTEXT',
+                 'LEXICON', 'STDIO', 'ARGS', 'FSWALK'):
         assert 'NATIVE'+name not in listing, name
     for name in ('EXMYEDITOR_', 'EXEXMACRO_', 'EXEXMEM_', 'EXEXTEX_'):
         assert name not in listing, name
+
+
+def check_context():
+    # ABI 7 applications keep their precompiled offsets, including when
+    # the dynamically loaded library requests the new task service.
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        source = work/'testarmcontext.pas'
+        source.write_text("""program TestArmContext;
+{$mode objfpc}{$C+}
+uses ExUserDirect;
+var D: TArmDirect;
+begin
+  Assert(Ord(aoTrapValue)=44);
+  Assert(Ord(aoTaskService)=45);
+  Assert(PtrUInt(@D.MX)-PtrUInt(@D)=46*SizeOf(Pointer));
+  Assert(PtrUInt(@D.PoolBase)-PtrUInt(@D.MX)=SizeOf(Pointer)+16);
+  {$if SizeOf(Pointer)=4}
+  Assert(SizeOf(TArmDirect)=212);
+  {$endif}
+end.
+""")
+        subprocess.run([os.environ.get('FPC','fpc'), '-B', '-Cr', '-Co', '-Ci',
+                        '-dEX_RPI_BARE', '-Furuntime', '-FU'+tmp, '-FE'+tmp,
+                        source], check=True)
+        subprocess.run([work/'testarmcontext'], check=True, timeout=30)
 
 
 def check_user_unit(directory, program, *slots):
@@ -118,10 +146,13 @@ if __name__ == '__main__':
     slots = check_dispatch(args.directory)
     check_image(args.directory)
     check_loader(args.directory)
+    check_context()
     check_user_unit(args.directory, 'testturboeditor')
     check_user_unit(args.directory, 'testuserbasic', 32, 49, 261, 460)
     check_user_unit(args.directory, 'testuserformats', 33)
     check_user_unit(args.directory, 'testuserstrings', 34, 33)
+    check_user_unit(args.directory, 'testuserio', 38, 41, 34, 33)
+    check_user_unit(args.directory, 'testuserwalk', 45, 76)
     check_user_unit(args.directory, 'testusermacros', 44, 61)
     check_user_unit(args.directory, 'testusereditor', 62, 63)
     check_user_unit(args.directory, 'testuserregexpr', 64)

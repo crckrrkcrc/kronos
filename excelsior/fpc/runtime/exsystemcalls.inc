@@ -17,6 +17,9 @@
     Result := Lexicons[Id-1];
   end;
 
+  {$ifdef EX_RPI_BARE}
+  {$I exioservices.inc}
+  {$else}
   procedure NativeLexicon;
   var N,Dest,Last,W,Id,Code,Arg,Limit: Integer;
       Lex: TLexicon;
@@ -168,3 +171,4 @@
     else Trap('StdIO private procedure') end;
     ReturnFrame;
   end;
+  {$endif}
