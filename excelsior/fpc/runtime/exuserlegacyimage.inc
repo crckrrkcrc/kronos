@@ -1,9 +1,19 @@
 {$I exuserlegacytext.inc}
 
-procedure RunLegacy(var PC: Integer; const D: TDirectContext);
 type
   PChars = ^TChars;
   TChars = array[0..High(Integer) div 4] of TExChar;
+
+function ScanNumber(const Text: TGuestText; Start: Integer; out Value: Cardinal): Integer;
+var Done: Boolean;
+begin
+  if (Start<0) or (Start>=Text.Size) then Exit(-1);
+  Value := 0;
+  IScan(Value,Slice(PChars(Text.Data)^,Text.Size),Start,Done);
+  if Done then Result := Start else Result := -1;
+end;
+
+procedure RunLegacy(var PC: Integer; const D: TDirectContext);
 
   { ByteIndex validates the address even for an empty TextAt. The process
     cell at word zero is valid only for word operations. }
@@ -42,7 +52,6 @@ type
   var Dest,Pos,Last,Source,I,Rest: Integer;
       Text: TGuestText;
       Value: Cardinal;
-      Done: Boolean;
   begin
     Dest := D.Check(D.Argument());
     if PC=3 then Pos := D.Argument() else Pos := 0;
@@ -50,10 +59,8 @@ type
     Source := D.Argument();
     if Last=-1 then CheckEmpty(Source);
     Text := Contents(D,GuestText(D,Source,Last,True));
-    if (Pos<0) or (Pos>=Text.Size) then begin D.ResultWord(-1); Exit end;
-    Value := 0;
-    IScan(Value,Slice(PChars(Text.Data)^,Text.Size),Pos,Done);
-    if not Done then begin D.ResultWord(-1); Exit end;
+    Pos := ScanNumber(Text,Pos,Value);
+    if Pos<0 then begin D.ResultWord(-1); Exit end;
     if PC=3 then D.WriteWord(Dest,LongInt(Value))
     else begin
       { The original stores the number before publishing a snapshot of

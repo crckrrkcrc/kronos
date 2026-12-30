@@ -164,6 +164,7 @@ begin
   for I := 1 to 9 do if I<>5 then Compare(I,Low(Integer));
   for I := 0 to High(Integer) div 86400 do Compare(9,I*86400);
   Compare(9,86399);
+  Compare(1,Trunc(EncodeDate(2000,3,1)-Base)*86400-1); { End of leap day. }
   Compare(9,High(Integer));
   Mem[Frame-2] := 3723; { 01:02:03. Seconds must win when outputs alias. }
   Mem[Frame-1] := Frame-2;

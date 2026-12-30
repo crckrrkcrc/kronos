@@ -1,11 +1,30 @@
 {$I exuserlegacytext.inc}
 
+const Slots = 991;
+
+function NameSlot(const Key: TGuestText): Integer;
+var Sum,J: Integer;
+begin
+  Sum := 0;
+  for J := 0 to Key.Size-1 do
+    Inc(Sum,Ord(Key.Data[J])+Ord(Odd(Ord(Key.Data[J])*J)));
+  Result := KronosDivide((Sum shl 3) xor (Sum shr 5),Slots,kdMod);
+end;
+
+function SameName(const Key,Other: TGuestText): Boolean;
+var I: Integer;
+begin
+  if Key.Size<>Other.Size then Exit(False);
+  for I := 0 to Key.Size-1 do
+    if Key.Data[I]<>Other.Data[I] then Exit(False);
+  Result := True;
+end;
+
 procedure RunLegacy(var PC: Integer; const D: TDirectContext);
 const
   GuestNil = $7FFFFF80;
-  Slots = 991;
   Capacity = 742;
-var Base,Obj,Tag,Slot,J,Sum,Probe,Candidate,Count: Integer;
+var Base,Obj,Tag,Slot,J,Probe,Candidate,Count: Integer;
     Key,Other: TGuestText;
 
   { The four Model.d variants store the tag in the low byte of Info
@@ -14,16 +33,6 @@ var Base,Obj,Tag,Slot,J,Sum,Probe,Candidate,Count: Integer;
   begin
     if (Address<=0) or (Address>D.Limit-15) then D.Trap(2);
     Result := GuestText(D,Address+11,15,False);
-  end;
-
-  function SameName(Address: Integer): Boolean;
-  var I: Integer;
-  begin
-    Other := ObjectName(Address);
-    if (D.MX[Address] and 255<>Tag) or (Key.Size<>Other.Size) then Exit(False);
-    for I := 0 to Key.Size-1 do
-      if Key.Data[I]<>Other.Data[I] then Exit(False);
-    Result := True;
   end;
 
 begin
@@ -54,14 +63,12 @@ begin
     end;
   end else D.Trap(1);
 
-  Sum := 0;
-  for J := 0 to Key.Size-1 do
-    Inc(Sum,Ord(Key.Data[J])+Ord(Odd(Ord(Key.Data[J])*J)));
-  Slot := KronosDivide((Sum shl 3) xor (Sum shr 5),Slots,kdMod);
+  Slot := NameSlot(Key);
   { A task may have overwritten its table. Stop after one complete probe. }
   for Probe := 1 to Slots do begin
     Candidate := D.MX[Base+1+Slot];
-    if (Candidate=0) or SameName(Candidate) then begin
+    if Candidate<>0 then Other := ObjectName(Candidate);
+    if (Candidate=0) or ((D.MX[Candidate] and 255=Tag) and SameName(Key,Other)) then begin
       if PC=2 then begin
         if Candidate=0 then Inc(D.MX[Base]);
         D.MX[Base+1+Slot] := Obj;
