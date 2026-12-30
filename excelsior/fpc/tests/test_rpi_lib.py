@@ -15,11 +15,14 @@ from rpi_arm import arm_roots, user_source
 from rpi_cad import cad_modules, legacy_module, registry, user_module
 
 
-LEGACY = {842: ('@Env286', 2), 844: ('@FsPublic', 2), 845: ('@Args', 8),
-          846: ('@Image', 5), 851: ('@Scheduler', 2), 852: ('@Strings', 11), 853: ('@KRONOS', 6),
-          854: ('@cdsHeap', 4), 855: ('@CdsHash', 4), 856: ('@Resource', 2),
-          858: ('@Pattern', 2), 861: ('@Time', 10), 863: ('@Clock', 3), 864: ('@Random', 2),
-          867: ('@Misc', 3), 868: ('@FileNames', 4)}
+LEGACY = {842: ('@Env286', 2), 843: ('@BIO', 18), 844: ('@FsPublic', 2), 845: ('@Args', 8),
+          846: ('@Image', 5), 847: ('@Terminal', 27), 848: ('@Edit', 2), 849: ('@StdIO', 42),
+          850: ('@ModelPbl', 5), 851: ('@Scheduler', 2), 852: ('@Strings', 11), 853: ('@KRONOS', 6),
+          854: ('@cdsHeap', 4), 855: ('@CdsHash', 4), 856: ('@Resource', 2), 857: ('@Video', 17),
+          858: ('@Pattern', 2), 859: ('@Keyboard', 2), 860: ('@Terminal286', 6), 861: ('@Time', 10),
+          863: ('@Clock', 3), 864: ('@Random', 2), 865: ('@intExcp', 5), 866: ('@GameHost', 3),
+          867: ('@Misc', 3), 868: ('@FileNames', 4), 869: ('@MouseDrv', 5), 870: ('@SIOmBUS', 4),
+          871: ('@Toshiba', 2), 872: ('@WMHost', 9)}
 
 
 def check_dispatch(directory):
@@ -40,12 +43,15 @@ def check_dispatch(directory):
     assert len(definitions) == 29
     adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
     lib = (generated - roots.keys()) | adapters.keys() | LEGACY.keys()
-    assert len(lib) == 360
+    assert len(lib) == 374
     # @Definition is an import-only interface. The old .cod packages still
     # require the binding, but it does not supply an executable entry.
+    declared = set(map(int, re.findall(r"Modules\[(\d+)\]\.Name := '@", original)))
+    assert declared == LEGACY.keys() | {862}
     assert 862 not in lib
     assert "Modules[862].Name := '@Definition'; Modules[862].Procs := 1;" in original
     dispatch = (directory/'exstatic.inc').read_text()
+    assert re.findall(r"Modules\[\d+\]\.Name := '(@\w+)'", dispatch) == ['@Definition']
     assert not re.search(r'\bRun\d+\(', dispatch)
     assert set(map(int, re.findall(r'ArmLibraryEntry\((\d+)\)', dispatch))) == lib
     assert set(map(int, re.findall(r'LoadArmRoot\((\d+),', dispatch))) == roots.keys()
@@ -58,8 +64,9 @@ def check_dispatch(directory):
                                     f'      {slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));')
     arms = []
     for slot, (name, count) in sorted(LEGACY.items()):
+        size = {850: 25, 857: 19}.get(slot, 12)
         declaration = (f"Modules[{slot}].Name := '{name}'; Modules[{slot}].Procs := {count}; "
-                       f"Modules[{slot}].Globals := 12;")
+                       f"Modules[{slot}].Globals := {size};")
         assert declaration in original and declaration not in dispatch
         assert dispatch.count(f'    Init{slot}(Modules[{slot}]);') == 1
         arms.append(f'      {slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));\n')
@@ -175,6 +182,9 @@ if __name__ == '__main__':
     check_user_unit(args.directory, 'testuserlegacytime', 853, 861, 863)
     check_user_unit(args.directory, 'testuserlegacyenv', 842, 844, 845)
     check_user_unit(args.directory, 'testuserlegacytasks', 851, 854, 856)
+    check_user_unit(args.directory, 'testuserlegacyreactions', 850, 865)
+    check_user_unit(args.directory, 'testuserlegacyfiles', 843, 847, 848, 849, 860, 872)
+    check_user_unit(args.directory, 'testuserlegacydevices', 857, 859, 866, 869, 870, 871)
     check_user_unit(args.directory, 'testuserbasic', 32, 49, 261, 460)
     check_user_unit(args.directory, 'testuserformats', 33)
     check_user_unit(args.directory, 'testuserstrings', 34, 33)

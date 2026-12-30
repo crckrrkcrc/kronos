@@ -5,6 +5,13 @@ interface
 
 {$I exioserviceids.inc}
 {$I exwalkserviceids.inc}
+{$I exfiletermids.inc}
+{$I exdeviceids.inc}
+
+const
+  ioInstallReaction = 220;
+  ioRemoveReaction = 221;
+  ioRaiseReaction = 222;
 
 { AOT ABI follows ExArmFormat.ArmABI. Stubs holds the SVC entry addresses. MX points into the
   task's writable guest memory. Limit bounds direct access in guest words.

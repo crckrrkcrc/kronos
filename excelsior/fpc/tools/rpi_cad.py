@@ -281,10 +281,13 @@ def user_module(source, output, slot):
 
 # These service slots have definitions in the static registry but no MX source
 # image. Keep the names and procedure ordinals used by existing .cod imports.
-USER_LEGACY = {'@Env286': 2, '@FsPublic': 2, '@Args': 8, '@Image': 5, '@Strings': 11,
-               '@Scheduler': 2, '@KRONOS': 6, '@cdsHeap': 4, '@CdsHash': 4,
-               '@Resource': 2, '@Pattern': 2,
-               '@Time': 10, '@Clock': 3, '@Random': 2, '@Misc': 3, '@FileNames': 4}
+USER_LEGACY = {'@Env286': 2, '@BIO': 18, '@FsPublic': 2, '@Args': 8, '@Image': 5, '@Terminal': 27,
+               '@Edit': 2, '@StdIO': 42, '@ModelPbl': 5, '@Scheduler': 2, '@Strings': 11,
+               '@KRONOS': 6, '@cdsHeap': 4, '@CdsHash': 4, '@Resource': 2, '@Video': 17,
+               '@Pattern': 2, '@Keyboard': 2, '@Terminal286': 6, '@Time': 10, '@Clock': 3,
+               '@Random': 2, '@intExcp': 5, '@GameHost': 3, '@Misc': 3, '@FileNames': 4,
+               '@MouseDrv': 5, '@SIOmBUS': 4, '@Toshiba': 2, '@WMHost': 9}
+LEGACY_GLOBALS = {'@ModelPbl': 25, '@Video': 19}
 
 
 def legacy_modules(dispatcher):
@@ -293,12 +296,18 @@ def legacy_modules(dispatcher):
             r"Modules\[(\d+)\]\.Name := '(@\w+)'; Modules\[\1\]\.Procs := (\d+); Modules\[\1\]\.Globals := (\d+);",
             dispatcher):
         if name in USER_LEGACY:
-            if int(count) != USER_LEGACY[name] or int(size) != 12:
+            if int(count) != USER_LEGACY[name] or int(size) != LEGACY_GLOBALS.get(name, 12):
                 raise ValueError(f'Unexpected legacy interface for {name}')
             modules[int(number)] = name
     if len(modules) != len(USER_LEGACY) or set(modules.values()) != USER_LEGACY.keys():
         raise ValueError('Missing or duplicate ARM legacy module')
     return modules
+
+
+def legacy_source(filename):
+    # The packer compiles a private copy of the unit and its shared helpers.
+    body = (Path('runtime')/filename).read_text()
+    return re.sub(r'\{\$I (exuserlegacy\w+\.inc)\}', lambda m: legacy_source(m[1]), body)
 
 
 def legacy_module(output, slot, name):
@@ -322,17 +331,15 @@ def legacy_module(output, slot, name):
              f"begin with Image do begin\n    Name := '{name}'; Path := Name+'.pas';\n"
              f'    Pool := {len(pool)//4}; Procs := {count}; Code := Procs;\n'
              f'    Multi := 0; Extra := {extra};\n'
-             '    Globals := 12; SetLength(Imports,0);\n'
+             f'    Globals := {LEGACY_GLOBALS.get(name, 12)}; SetLength(Imports,0);\n'
              '    SetLength(Data,64+SizeOf(DataBytes)); Move(DataBytes,Data[64],SizeOf(DataBytes));\n'
              '  end end;\n')
-    body = Path(f'runtime/exuserlegacy{adapter.lower()}.inc').read_text()
+    body = legacy_source(f'exuserlegacy{adapter.lower()}.inc')
     if name in ('@CdsHash', '@Time'):
         body = 'uses ExUserMath;\n' + body
     if name == '@Image':
         body = ('type TExChar = AnsiChar; TExInteger = LongInt; TExWord = Cardinal;\n\n'
                 + Path('runtime/exstringscan.inc').read_text() + '\n' + body)
-    if '{$I exuserlegacytext.inc}' in body:
-        body = body.replace('{$I exuserlegacytext.inc}', Path('runtime/exuserlegacytext.inc').read_text())
     if name == '@Pattern':
         body = body.replace('{$I exmatchbytes.inc}', Path('src/sys/api/exmatchbytes.inc').read_text())
     helpers, main = body.split('procedure RunLegacy(', 1)

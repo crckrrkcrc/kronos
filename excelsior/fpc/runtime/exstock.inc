@@ -132,13 +132,13 @@
     case N of
       0: begin Mem[Global(2)]:=1; Push(0) end;
       1: begin
-        LegacyCall('@MouseDrv',1);
+        LegacyMouse(1);
         Push(Ord(not LegacyEvent))
       end;
-      2,3: LegacyCall('@MouseDrv',N);
+      2,3: LegacyMouse(N);
       4,5: begin
         repeat
-          LegacyCall('@MouseDrv',4);
+          LegacyMouse(4);
           if Finished then Exit;
           if not LegacyEvent then ExCheckpoint
         until LegacyEvent;
@@ -160,10 +160,11 @@
   { A guest writer can itself format data. Use the saved frame as the
     return boundary and keep nested calls within a shared execution budget. }
   procedure GuestCallback(Token,ArgCount,Results: Integer);
-  var Frame,OldS,OldSP,OldStart: Integer;
+  var Frame,OldS,OldSP,OldStart,OldDepth: Integer;
   begin
     Frame := L; OldSP := SP-ArgCount; OldS := S; OldStart := Start;
     if CallbackDepth>=32 then Trap('callback nesting');
+    OldDepth := CallbackDepth;
     Inc(CallbackDepth);
     Invoke((Token and $FFFFFF)-1,Cardinal(Token) shr 24);
     while (L<>Frame) and not Finished do begin
@@ -173,7 +174,8 @@
       Start := PC;
       DispatchBlock;
     end;
-    Dec(CallbackDepth);
+    { A reaction may already have restored the caller depth. }
+    CallbackDepth := OldDepth;
     Start := OldStart;
     if not Finished and ((SP<>OldSP+Results) or (S<>OldS)) then Trap('callback stack');
   end;

@@ -59,6 +59,11 @@
   function IOService(Op,A,B: Integer): Integer; forward;
   function WalkService(Op,A,B: Integer): Integer; forward;
   procedure LegacyTaskService(Op,A,B: Integer); forward;
+  function FileTermService(Op,A,B: Integer): Integer; forward;
+  function DeviceService(Op,A,B: Integer): Integer; forward;
+  procedure InstallReaction(R: Integer); forward;
+  procedure RemoveReaction(R: Integer); forward;
+  procedure RaiseReaction(Reason: Integer); forward;
 
   procedure RunArmRoot(var Counter: Integer; const API: TDirectContext; LibraryEntry: Pointer=nil);
   type PArmDirect = ^TArmDirect;
@@ -169,6 +174,22 @@
           38,41,842,844,846,861,863,864: Space.R[0] := Cardinal(IOService(A,B,C));
           45,76,845: Space.R[0] := Cardinal(WalkService(A,B,C));
           851,854,856: LegacyTaskService(A,B,C);
+          843,847,848,849,860,872: Space.R[0] := Cardinal(FileTermService(A,B,C));
+          857,859,866,869,870,871: Space.R[0] := Cardinal(DeviceService(A,B,C));
+          850,865: begin
+            { The reaction saves or replaces the caller's continuation. End
+              the adapter first and never resume its suspended ARM frame. }
+            if (L<Floor) or (L>S-4) or (S<>L+4) or
+               (Mem[L+2] and CrossModule=0) or (C<>0) then Trap('invalid reaction frame');
+            if (A<ioInstallReaction) or (A>ioRaiseReaction) then Trap('invalid reaction operation');
+            API.ReturnFrame();
+            case A of
+              ioInstallReaction: InstallReaction(B);
+              ioRemoveReaction: RemoveReaction(B);
+              ioRaiseReaction: RaiseReaction(B);
+            end;
+            Exit
+          end;
         else Trap('invalid AOT task service') end;
         aoReadWord: Space.R[0] := Cardinal(Mem[API.Check(V.Wide)]);
         aoWriteWord: Mem[API.Check(V.Wide)] := C;

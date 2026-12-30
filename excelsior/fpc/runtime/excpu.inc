@@ -79,6 +79,10 @@ var OpenFiles: array of TExBIO;
     LegacyTransparent,LegacyEvent: Boolean;
     LegacyDX,LegacyDY,LegacyKey,LegacyButtons: Integer;
     LegacyVideo: TLegacyVideo;
+    {$ifdef EX_RPI_BARE}
+    RasterInput,RasterOutput,LegacyLine: TBytes;
+    RasterStem: RawByteString;
+    {$endif}
     {$ifndef EX_RPI_BARE}
     LegacyArg: Integer;
     IndexCount: Integer;
@@ -87,7 +91,7 @@ var OpenFiles: array of TExBIO;
     LegacyError: Cardinal;
     LegacyDirs: array of string;
     Reactions: array of record
-      Address,ModuleID,Frame,Top,Resume,SavedMask: Integer;
+      Address,ModuleID,Frame,Top,Resume,SavedMask,SavedDepth: Integer;
       Values: array of LongInt;
     end;
     LegacyFiles: array of record
@@ -557,6 +561,8 @@ var OpenFiles: array of TExBIO;
   {$I exhosteditor.inc}
   procedure ArcCall(K,N: Integer); forward;
   procedure LegacyCall(const Name: string; N: Integer); forward;
+  procedure LegacyMouse(N: Integer); forward;
+  procedure Reaction(N: Integer); forward;
   {$endif}
 
   { LPC normally uses the hosted module index. A standalone diagnostic
@@ -616,14 +622,18 @@ var OpenFiles: array of TExBIO;
     if (KernelIndex>=0) and (Modules[K].Name='ModelPbl') and (ProcNo in [1..4]) then begin
       if (ProcNo=4) and (Length(Reactions)=0) then
         Trap(DecodePath(TextAt(Mem[ExternalAddress(K,2)],81)));
-      LegacyCall('@ModelPbl',ProcNo);
+      Reaction(ProcNo);
       Exit
     end;
-    { Only legacy modules with a generated procedure table use Enter. }
-    if (K>=LegacyBase) {$ifdef EX_RPI_BARE}and (Modules[K].Code=0){$endif} then begin
+    {$ifdef EX_RPI_BARE}
+    { The only declaration without an ARM image is the import-only @Definition. }
+    if (K>=LegacyBase) and (Modules[K].Code=0) then Trap('non-executable legacy interface');
+    {$else}
+    if K>=LegacyBase then begin
       LegacyCall(Modules[K].Name,ProcNo);
       Exit
     end;
+    {$endif}
     {$endif}
     if Globals[K] = 0 then Call(K,ProcNo)
     else
