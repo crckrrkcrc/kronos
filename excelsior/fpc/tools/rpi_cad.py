@@ -279,6 +279,60 @@ def user_module(source, output, slot):
     return unit
 
 
+# These service slots have definitions in the static registry but no MX source
+# image. Keep the names and procedure ordinals used by existing .cod imports.
+USER_LEGACY = {'@Strings': 11, '@Pattern': 2, '@Misc': 3, '@FileNames': 4}
+
+
+def legacy_modules(dispatcher):
+    modules = {}
+    for number, name, count, size in re.findall(
+            r"Modules\[(\d+)\]\.Name := '(@\w+)'; Modules\[\1\]\.Procs := (\d+); Modules\[\1\]\.Globals := (\d+);",
+            dispatcher):
+        if name in USER_LEGACY:
+            if int(count) != USER_LEGACY[name] or int(size) != 12:
+                raise ValueError(f'Unexpected legacy interface for {name}')
+            modules[int(number)] = name
+    if len(modules) != len(USER_LEGACY) or set(modules.values()) != USER_LEGACY.keys():
+        raise ValueError('Missing or duplicate ARM legacy module')
+    return modules
+
+
+def legacy_module(output, slot, name):
+    from rpi_arm import parse_root, words
+    count = USER_LEGACY[name]
+    pool = name.encode('ascii') + bytes(4-len(name)%4)
+    # Enter uses the table ordinal itself as the continuation. Prepare reserves
+    # only the original globals for these stateless adapters, with no MX pool.
+    data = pool + words(range(count))
+    adapter = name[1:]
+    unit = output/f'exaot{slot}_legacy{adapter.lower()}.pas'
+    run = f'procedure Run{slot}(var PC: Integer; const D: TDirectContext);'
+    header = (f'unit ExAot{slot}_Legacy{adapter};\n'
+              '{$mode objfpc}{$H+}{$B-}{$J-}\ninterface\n'
+              'uses ExCodeTypes, ExDirectApi;\n'
+              f'procedure Init{slot}(var Image: TCodeModule);\n{run}\nimplementation\n')
+    image = (f'procedure Init{slot}(var Image: TCodeModule);\n'
+             f'const DataBytes: array[0..{len(data)-1}] of Byte = ('
+             + ','.join(map(str, data)) + ');\n'
+             f"begin with Image do begin\n    Name := '{name}'; Path := Name+'.pas';\n"
+             f'    Pool := {len(pool)//4}; Procs := {count}; Code := Procs;\n'
+             '    Multi := 0; Extra := 0;\n'
+             '    Globals := 12; SetLength(Imports,0);\n'
+             '    SetLength(Data,64+SizeOf(DataBytes)); Move(DataBytes,Data[64],SizeOf(DataBytes));\n'
+             '  end end;\n')
+    body = Path(f'runtime/exuserlegacy{adapter.lower()}.inc').read_text()
+    if name != '@Misc':
+        body = body.replace('{$I exuserlegacytext.inc}', Path('runtime/exuserlegacytext.inc').read_text())
+    if name == '@Pattern':
+        body = body.replace('{$I exmatchbytes.inc}', Path('src/sys/api/exmatchbytes.inc').read_text())
+    helpers, main = body.split('procedure RunLegacy(', 1)
+    unit.write_text(header + helpers + image + f'procedure Run{slot}(' + main + '\nend.\n')
+    if parse_root(slot, unit, '').name != name:
+        raise ValueError(f'Unexpected legacy name for {slot}')
+    return unit
+
+
 def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
     # Keep module IDs: generated Run procedures refer to the original slot numbers.
     static = Path('runtime/static')
@@ -333,8 +387,17 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
             dispatcher = dispatcher.replace(native, f'      {slot}: Run{slot}(PC, Direct);\n')
         generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', dispatcher)))
         libraries = {n: sources[units[n].lower()] for n in (generated & used) - external.keys()}
-        arm_bindings(output, used | services, libraries)
+        legacy = legacy_modules(dispatcher)
+        used.update(legacy)
+        for slot in legacy:
+            dispatcher = re.sub(rf'^    Modules\[{slot}\]\.Name := .*$', f'    Init{slot}(Modules[{slot}]);',
+                                dispatcher, flags=re.M)
+        arms = ''.join(f'      {slot}: Run{slot}(PC, Direct);\n' for slot in sorted(legacy))
+        dispatcher = dispatcher.replace("    else Trap('static module')", arms+"    else Trap('static module')")
         with TemporaryDirectory(dir=output) as temp:
+            for slot, name in legacy.items():
+                libraries[slot] = legacy_module(Path(temp), slot, name)
+            arm_bindings(output, used | services, libraries)
             for slot in adapters:
                 libraries[slot] = user_module(libraries[slot], Path(temp), slot)
             build_library(output, compiler, rtl, sources, libraries)

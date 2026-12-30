@@ -12,7 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_app_sections import check_library
 from rpi_arm import arm_roots, user_source
-from rpi_cad import cad_modules, registry, user_module
+from rpi_cad import cad_modules, legacy_module, registry, user_module
+
+
+LEGACY = {852: ('@Strings', 11), 858: ('@Pattern', 2), 867: ('@Misc', 3), 868: ('@FileNames', 4)}
 
 
 def check_dispatch(directory):
@@ -32,8 +35,8 @@ def check_dispatch(directory):
     definitions = re.findall(r'^      (\d+): NativeDefinition;$', original, re.M)
     assert len(definitions) == 29
     adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
-    lib = (generated - roots.keys()) | adapters.keys()
-    assert len(lib) == 344
+    lib = (generated - roots.keys()) | adapters.keys() | LEGACY.keys()
+    assert len(lib) == 348
     dispatch = (directory/'exstatic.inc').read_text()
     assert not re.search(r'\bRun\d+\(', dispatch)
     assert set(map(int, re.findall(r'ArmLibraryEntry\((\d+)\)', dispatch))) == lib
@@ -45,6 +48,14 @@ def check_dispatch(directory):
         assert original.count(f'      {slot}: {handler};') == 1
         expected = expected.replace(f'      {slot}: {handler};',
                                     f'      {slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));')
+    arms = []
+    for slot, (name, count) in LEGACY.items():
+        declaration = (f"Modules[{slot}].Name := '{name}'; Modules[{slot}].Procs := {count}; "
+                       f"Modules[{slot}].Globals := 12;")
+        assert declaration in original and declaration not in dispatch
+        assert dispatch.count(f'    Init{slot}(Modules[{slot}]);') == 1
+        arms.append(f'      {slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));\n')
+    expected = expected.replace("    else Trap('static module')", ''.join(arms)+"    else Trap('static module')")
     # Include the two nested case statements that select native CAD services.
     assert dispatch.split('  procedure RunBlock;', 1)[1] == expected.split('  procedure RunBlock;', 1)[1]
     metadata = (directory/'exlibinit.pas').read_text()
@@ -113,8 +124,11 @@ def check_user_unit(directory, program, *slots):
         work = Path(tmp)
         (work/'exlibinit.pas').write_bytes((directory/'exlibinit.pas').read_bytes())
         for number in slots:
-            source, = Path('src').rglob(f'exaot{number}_*.pas')
-            unit = user_module(source, work, number)
+            if number in LEGACY:
+                unit = legacy_module(work, number, LEGACY[number][0])
+            else:
+                source, = Path('src').rglob(f'exaot{number}_*.pas')
+                unit = user_module(source, work, number)
             unit.write_text(user_source(unit.read_text()))
         subprocess.run([os.environ.get('FPC','fpc'), '-B', '-Cr', '-Co', '-Ci',
                         '-Furuntime', '-Fu'+tmp, '-Futools', '-Fusrc/sys/pure', '-Fusrc/sys/api',
@@ -148,6 +162,7 @@ if __name__ == '__main__':
     check_loader(args.directory)
     check_context()
     check_user_unit(args.directory, 'testturboeditor')
+    check_user_unit(args.directory, 'testuserlegacy', *LEGACY)
     check_user_unit(args.directory, 'testuserbasic', 32, 49, 261, 460)
     check_user_unit(args.directory, 'testuserformats', 33)
     check_user_unit(args.directory, 'testuserstrings', 34, 33)

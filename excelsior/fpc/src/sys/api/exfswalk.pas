@@ -82,51 +82,11 @@ begin
   Result := UTF8Encode(UnicodeString(S));
 end;
 
+{$I exmatchbytes.inc}
+
 function Matches(const Patt,Name: RawByteString): Boolean;
-var I,J,Star,Resume: Integer;
-    Hit: Boolean;
-    C: AnsiChar;
 begin
-  I := 1; J := 1; Star := 0; Resume := 0;
-  while J <= Length(Name) do
-  begin
-    Hit := False;
-    if I <= Length(Patt) then
-      case Patt[I] of
-        '*': begin
-          Inc(I); Star := I; Resume := J;
-          Continue;
-        end;
-        '?': begin Hit := True; Inc(I) end;
-        '[': begin
-          Inc(I);
-          while (I <= Length(Patt)) and (Patt[I] <> ']') do
-          begin
-            C := Patt[I]; Inc(I);
-            if (I < Length(Patt)) and (Patt[I] = '-') and (Patt[I+1] <> ']') then
-            begin
-              if (Name[J] >= C) and (Name[J] <= Patt[I+1]) then Hit := True;
-              Inc(I,2);
-            end
-            else if C = Name[J] then Hit := True;
-          end;
-          Inc(I);
-        end;
-      else
-        Hit := Patt[I] = Name[J];
-        Inc(I);
-      end;
-    if Hit then Inc(J)
-    else if Star <> 0 then
-    begin
-      Inc(Resume);
-      J := Resume;
-      I := Star;
-    end
-    else Exit(False);
-  end;
-  while (I <= Length(Patt)) and (Patt[I] = '*') do Inc(I);
-  Result := I > Length(Patt);
+  Result := MatchBytes(PAnsiChar(Patt),PAnsiChar(Name),Length(Patt),Length(Name));
 end;
 
 procedure TWalkTree.Push(const Path: RawByteString; Level: Integer; const Parent: TPendingDir;
