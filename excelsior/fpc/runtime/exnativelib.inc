@@ -1,9 +1,11 @@
+  {$ifndef EX_RPI_BARE}
   procedure NativeDefinition;
   begin
     if NativeEntry<>0 then Trap('definition entry');
     Push(0);
     ReturnFrame;
   end;
+  {$endif}
 
   procedure NativeStatistics;
   begin
@@ -14,6 +16,7 @@
     ReturnFrame;
   end;
 
+  {$ifndef EX_RPI_BARE}
   procedure NativeDebug;
   var Last,Source: Integer;
   begin
@@ -32,6 +35,7 @@
     else Trap('deBug procedure') end;
     ReturnFrame;
   end;
+  {$endif}
 
   procedure NativeMyEditor;
   var Hooks: ExMyEditor.TCallbacks;
@@ -86,6 +90,7 @@
     ReturnFrame;
   end;
 
+  {$ifndef EX_RPI_BARE}
   procedure NativeRealMath;
   type TFloatWord = record
     case Boolean of
@@ -149,3 +154,4 @@
     end;
     ReturnFrame;
   end;
+  {$endif}

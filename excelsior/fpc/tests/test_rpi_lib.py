@@ -24,9 +24,13 @@ def check_dispatch(directory):
         roots = arm_roots(programs)
     generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', original)))
     # Hosted keeps native adapters for these user library modules.
-    adapters = {33: 'NativeFormats', 34: 'NativeStrings', 75: 'NativeSorts'}
+    adapters = {32: 'NativeASCII', 33: 'NativeFormats', 34: 'NativeStrings',
+                49: 'NativeDebug', 64: 'NativeRegExpr', 74: 'NativeRealMath', 75: 'NativeSorts'}
+    definitions = re.findall(r'^      (\d+): NativeDefinition;$', original, re.M)
+    assert len(definitions) == 29
+    adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
     lib = (generated - roots.keys()) | adapters.keys()
-    assert len(lib) == 303
+    assert len(lib) == 336
     dispatch = (directory/'exstatic.inc').read_text()
     assert not re.search(r'\bRun\d+\(', dispatch)
     assert set(map(int, re.findall(r'ArmLibraryEntry\((\d+)\)', dispatch))) == lib
@@ -36,8 +40,8 @@ def check_dispatch(directory):
                                  else f'RunArmRoot(PC, Direct, ArmLibraryEntry({m[1]}));'), original)
     for slot, handler in adapters.items():
         assert original.count(f'      {slot}: {handler};') == 1
-        expected = expected.replace(f'{slot}: {handler};',
-                                    f'{slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));')
+        expected = expected.replace(f'      {slot}: {handler};',
+                                    f'      {slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));')
     # Include the two nested case statements that select native CAD services.
     assert dispatch.split('  procedure RunBlock;', 1)[1] == expected.split('  procedure RunBlock;', 1)[1]
     metadata = (directory/'exlibinit.pas').read_text()
@@ -65,24 +69,23 @@ def check_image(directory):
         r'^([a-fA-F0-9]+) [tTD] (\S+)$', listing, re.M)}
     check_library({}, symbols)
     assert 'NATIVESORTS' not in listing and 'EXSORTS_' not in listing
-    assert 'NATIVESTRINGS' not in listing
-    assert 'NATIVEFORMATS' not in listing
+    for name in ('ASCII', 'DEBUG', 'REALMATH', 'REGEXPR', 'DEFINITION', 'STRINGS', 'FORMATS'):
+        assert 'NATIVE'+name not in listing, name
 
 
-def check_user_unit(directory, slot, source, program):
+def check_user_unit(directory, program, *slots):
     # Compile the same units as the ARM packer. Read entry PCs and data pools
     # independently from the kernel's generated initializer.
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work/'exlibinit.pas').write_bytes((directory/'exlibinit.pas').read_bytes())
-        modules = [(slot, source)]
-        if slot == 34:
-            modules.append((33, 'src/sys/pure/exaot33_formats.pas'))
-        for number, path in modules:
-            unit = user_module(Path(path), work, number)
+        for number in slots:
+            source, = Path('src').rglob(f'exaot{number}_*.pas')
+            unit = user_module(source, work, number)
             unit.write_text(user_source(unit.read_text()))
         subprocess.run([os.environ.get('FPC','fpc'), '-B', '-Cr', '-Co', '-Ci',
-                        '-Furuntime', '-Fu'+tmp, '-Futools', '-Fusrc/sys/pure', '-FU'+tmp, '-FE'+tmp,
+                        '-Furuntime', '-Fu'+tmp, '-Futools', '-Fusrc/sys/pure', '-Fusrc/sys/api',
+                        '-FU'+tmp, '-FE'+tmp,
                         f'tests/{program}.pas'], check=True)
         subprocess.run([work/program], check=True, timeout=30)
 
@@ -110,7 +113,10 @@ if __name__ == '__main__':
     slots = check_dispatch(args.directory)
     check_image(args.directory)
     check_loader(args.directory)
-    check_user_unit(args.directory, 33, 'src/sys/pure/exaot33_formats.pas', 'testuserformats')
-    check_user_unit(args.directory, 34, 'src/sys/pure/exaot34_strings.pas', 'testuserstrings')
-    check_user_unit(args.directory, 75, 'src/sys/api/exaot75_sorts.pas', 'testusersorts')
+    check_user_unit(args.directory, 'testuserbasic', 32, 49, 261, 460)
+    check_user_unit(args.directory, 'testuserformats', 33)
+    check_user_unit(args.directory, 'testuserstrings', 34, 33)
+    check_user_unit(args.directory, 'testuserregexpr', 64)
+    check_user_unit(args.directory, 'testuserrealmath', 74)
+    check_user_unit(args.directory, 'testusersorts', 75)
     print(f'{len(slots)} named AOT exports loaded from exuserlib.cod OK')

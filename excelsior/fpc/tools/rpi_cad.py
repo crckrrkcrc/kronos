@@ -173,14 +173,30 @@ def arm_bindings(output, slots, libraries):
 
 # MX adapters that have an image in the hosted tree and an ARM user body.
 # The count includes the initializer and any internal callbacks.
-USER_MODULES = {33: ('Formats', 2), 34: ('Strings', 19), 75: ('Sorts', 8)}
+USER_MODULES = {
+    # MX name, hosted adapter suffix, number of supported entries
+    32: ('ASCII', 'ASCII', 4),
+    33: ('Formats', 'Formats', 2),
+    34: ('Strings', 'Strings', 19),
+    49: ('deBug', 'Debug', 2),
+    64: ('regExpr', 'RegExpr', 8),
+    74: ('realMath', 'RealMath', 21),
+    75: ('Sorts', 'Sorts', 8),
+}
 
 
 def user_module(source, output, slot):
     """Keep the original MX image and supply the ARM user implementation."""
     from rpi_arm import parse_root
-    name, count = USER_MODULES[slot]
-    image = source.read_text().split('implementation\n', 1)[1]
+    text = source.read_text()
+    image = text.split('implementation\n', 1)[1]
+    if slot in USER_MODULES:
+        name, adapter, count = USER_MODULES[slot]
+    else:
+        if 'calls NativeDefinition via the native adapter.' not in text:
+            raise ValueError(f'Expected a definition-only module in {source}')
+        name = re.search(r"Name := '(\w+)';", image)[1]
+        adapter, count = 'Definition', 1
     image = image.removesuffix('end.\n').replace('    NativeBody := True;\n', '')
     header = (f'unit ExAot{slot}_{name};\n'
               '{$mode objfpc}{$H+}{$B-}{$J-}{$goto on}\ninterface\n'
@@ -188,13 +204,28 @@ def user_module(source, output, slot):
               f'procedure Init{slot}(var Image: TCodeModule);\n'
               f'procedure Run{slot}(var PC: Integer; const D: TDirectContext);\n'
               'implementation\n')
-    if name == 'Formats':
+    if adapter in ('Formats', 'RealMath'):
         header += 'uses ExUserMath;\n'
-    if name == 'Strings':
+    if adapter == 'ASCII':
+        # Reuse the pure classification and case conversions without pulling
+        # ExKronos's thread-local checkpoint hook into the read-only library.
+        public, functions = Path('src/sys/pure/exascii.pas').read_text().split('implementation\n')
+        constants = public.split('uses ExKronos;')[1].split('function Kind(')[0]
+        header += ('type TExChar = AnsiChar; TExBits = Cardinal;\n'
+                   + constants + functions.removesuffix('end.\n'))
+    if adapter == 'Strings':
         header += ('type TExChar = AnsiChar; TExInteger = LongInt; TExWord = Cardinal;\n\n'
                    + Path('runtime/exstringscan.inc').read_text() + '\n')
     unit = output/source.name
-    body = Path(f'runtime/exuser{name.lower()}.inc').read_text()
+    if adapter == 'Definition':
+        body = (f'procedure Run{slot}(var PC: Integer; const D: TDirectContext);\n'
+                'begin\n'
+                '  if PC<>DefinitionEntry[0] then D.Trap(1);\n'
+                '  D.ResultWord(0);\n'
+                '  D.ReturnFrame();\n'
+                'end;\n')
+    else:
+        body = Path(f'runtime/exuser{adapter.lower()}.inc').read_text()
     unit.write_text(header + image + body + '\nend.\n')
     # Only the pool is mapped into guest memory. Read the procedure addresses
     # from the following MX table while the image is available.
@@ -202,8 +233,17 @@ def user_module(source, output, slot):
     meta = root.metadata
     if root.name != name or meta.procs < count:
         raise ValueError(f'Unexpected MX interface for {name}')
+    if adapter == 'Definition' and meta.procs != 1:
+        raise ValueError(f'Unexpected procedures in {name}')
+    if adapter == 'RegExpr':
+        # Private task-local list head and last handle. Keep the original MX
+        # interface stamp and import ordinals for existing ABI 7 clients.
+        if meta.globals != 9 or root.imports != (56, 37):
+            raise ValueError('Unexpected regExpr globals or imports')
+        image = image.replace('Globals := 9;', 'Globals := 11;')
     entries = struct.unpack_from(f'<{count}I', meta.data, meta.pool*4)
-    table = (f'const {name[:-1]}Entry: array[0..{count-1}] of Integer = ('
+    prefix = adapter.removesuffix('s')
+    table = (f'const {prefix}Entry: array[0..{count-1}] of Integer = ('
              + ','.join(map(str, entries)) + ');\n')
     unit.write_text(header + table + image + body + '\nend.\n')
     return unit
@@ -252,16 +292,20 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
                 raise ValueError(f'Custom dispatcher for ARM slot {n}')
         # A slot can have a native service, a generated body or both. The
         # bCad dispatcher handles selected PCs natively, including in USR builds.
-        for slot, (name, _) in USER_MODULES.items():
-            native = f'      {slot}: Native{name};\n'
+        adapters = {slot: adapter for slot, (_, adapter, _) in USER_MODULES.items()}
+        for number in re.findall(r'^      (\d+): NativeDefinition;$', dispatcher, re.M):
+            if int(number) in used:
+                adapters[int(number)] = 'Definition'
+        for slot, adapter in adapters.items():
+            native = f'      {slot}: Native{adapter};\n'
             if dispatcher.count(native) != 1:
-                raise ValueError(f'Expected the hosted {name} dispatcher')
+                raise ValueError(f'Expected the hosted {adapter} dispatcher')
             dispatcher = dispatcher.replace(native, f'      {slot}: Run{slot}(PC, Direct);\n')
         generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', dispatcher)))
         libraries = {n: sources[units[n].lower()] for n in (generated & used) - external.keys()}
         arm_bindings(output, used | services, libraries)
         with TemporaryDirectory(dir=output) as temp:
-            for slot in USER_MODULES:
+            for slot in adapters:
                 libraries[slot] = user_module(libraries[slot], Path(temp), slot)
             build_library(output, compiler, rtl, sources, libraries)
     linked = sorted(used - external.keys() - libraries.keys())
