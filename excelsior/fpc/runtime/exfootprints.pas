@@ -34,8 +34,12 @@ type
     procedure ReadTools;
     procedure AppendSegment;
     function ReadModel(const Name: string): ICell;
-    procedure WriteModel(const Root: ICell);
+    procedure WriteModel(const Root: ICell; CreateOnly: Boolean=False);
   public
+    function LoadFile(const Path: string): ICell;
+    procedure CopyModel(const Root: ICell);
+    procedure CurrentSlot(out A,B,Flags: Cardinal; out Count: Integer);
+    procedure ReplaceSlot(A,B,Flags: Cardinal);
     property CircleMask: Boolean read Circle write Circle;
     property SegmentWord: Integer read Segment;
     procedure MovePad(const Net: ICell; Offset,X,Y: Integer);
@@ -229,6 +233,26 @@ begin
   end
 end;
 
+procedure TFootprints.CurrentSlot(out A,B,Flags: Cardinal; out Count: Integer);
+begin
+  if (Current=0) or (Segment<3) or (Segment+2>=Length(Objects[Current-1].Words)) then
+    raise EMxFault.Create('no current segment');
+  with Objects[Current-1] do begin
+    A:=Cardinal(Words[Segment]); B:=Cardinal(Words[Segment+1]);
+    Flags:=Cardinal(Words[Segment+2]); Count:=Words[2]
+  end
+end;
+
+procedure TFootprints.ReplaceSlot(A,B,Flags: Cardinal);
+begin
+  if (Current=0) or (Segment<3) or (Segment+2>=Length(Objects[Current-1].Words)) then
+    raise EMxFault.Create('no current segment');
+  with Objects[Current-1] do begin
+    Words[Segment]:=LongInt(A); Words[Segment+1]:=LongInt(B);
+    Words[Segment+2]:=LongInt(Flags)
+  end
+end;
+
 procedure TFootprints.NextSegment;
 var A,B,Flags: Cardinal; R,Y1,Y2: Integer;
 begin
@@ -327,8 +351,8 @@ end;
 
 { ModelIO.m format 22. Validate the contiguous list and object layout
   emitted by WrList/WriteModel before following any graph edges. }
-function TFootprints.ReadModel(const Name: string): ICell;
-var F: TExBIO; Path,Key: string; Data: TBytes;
+function TFootprints.LoadFile(const Path: string): ICell;
+var F: TExBIO; Key: string; Data: TBytes;
     Count,First,I,J,K,L,N,Base,Cursor,Tag,Size: Integer;
     O,V: ICell;
   procedure Invalid;
@@ -345,7 +369,6 @@ var F: TExBIO; Path,Key: string; Data: TBytes;
     Result:=First+Index+1
   end;
 begin
-  Path:=ModelPath(Name);
   F:=TExBIO.Create(Files);
   try
     Check(F.Open(Path,'r'),Path);
@@ -402,14 +425,26 @@ begin
       if (Key<>'') and (Key[1]='*') then
         Obj.V.Field(Copy(Key,2,MaxInt)).V.Put(Address(Link(Words[J])))
     end;
-  { bad writes to the embedded name. A renamed or corrupt file must
-    never redirect an in-place repair to another model on the volume. }
-  if ModelPath(Objects[First].Obj.V.Field('Name').V.AsText)<>Path then
-    raise EMxFault.Create('model name mismatch: '+Path);
   Result:=Address(First+1)
 end;
 
-procedure TFootprints.WriteModel(const Root: ICell);
+function TFootprints.ReadModel(const Name: string): ICell;
+var Path: string;
+begin
+  Path:=ModelPath(Name);
+  Result:=LoadFile(Path);
+  { bad writes to the embedded name. A renamed or corrupt file must
+    never redirect an in-place repair to another model on the volume. }
+  if ModelPath(Result.V.Deref.V.Field('Name').V.AsText)<>Path then
+    raise EMxFault.Create('model name mismatch: '+Path)
+end;
+
+procedure TFootprints.CopyModel(const Root: ICell);
+begin
+  WriteModel(Root.V.Deref,True)
+end;
+
+procedure TFootprints.WriteModel(const Root: ICell; CreateOnly: Boolean);
 var Order: TIndices; Data: TBytes; Path,Key: string; F: TExBIO;
     Used,Cursor,I,J,K,L,Base,Id: Integer;
     V: ICell;
@@ -480,7 +515,8 @@ begin
   end;
   F:=TExBIO.Create(Files);
   try
-    Check(F.OpenRedirect(Path,'w'),Path);
+    if CreateOnly then Check(F.Open(Path,'w',True),Path)
+    else Check(F.OpenRedirect(Path,'w'),Path);
     Check(F.Write(Data,Length(Data)),Path);
     Check(F.Close,Path)
   finally F.Free end

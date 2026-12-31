@@ -66,8 +66,8 @@ begin
   Y:=Integer(Call.Space.R[2]);
   Address:=Call.Space.R[3];
   Call.Space.R[0]:=0;
-  if (Op<guiGame) or (Op>guiShowTone) then BadRequest;
-  if Op in [guiGame,guiWindow,guiBoard] then begin
+  if (Op<guiGame) or (Op>guiGameResources) then BadRequest;
+  if Op in [guiGame,guiWindow,guiBoard,guiGameResources] then begin
     if Call.Gui<>nil then BadRequest;
     CheckForeground(Call.Task);
     Call.Gui:=TGuiSession.Create;
@@ -76,6 +76,17 @@ begin
         guiGame: begin
           if not IndexedSize and ((X<>GameWidth) or (Y<>GameHeight)) then BadRequest;
           Graph:=TRpiGraph.CreatePanel(X,Y)
+        end;
+        guiGameResources: begin
+          { Never let a user program choose a directory or a module number. }
+          if (Y<>0) or (Address<>0) then BadRequest;
+          case X of
+            tilesRobot: PrepareResources(Call.Task,'',700);
+            tilesCave: PrepareResources(Call.Task,'',804);
+            tilesUdav: PrepareResources(Call.Task,'',805);
+            else BadRequest
+          end;
+          Graph:=TRpiGraph.CreatePanel(800,300)
         end;
         guiBoard: begin
           Model:='mbus';

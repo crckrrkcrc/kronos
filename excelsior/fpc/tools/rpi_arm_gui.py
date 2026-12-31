@@ -33,7 +33,9 @@ OPTIONAL = {
 }
 CLI_ALIASES = {'ls', 'mv.mx'}
 FILE_UNITS = {'lookup', 'abcfilter', 'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
-              'fnt', 'f', 'zero', 'sk', 'abc', 'lint'}
+              'fnt', 'f', 'zero', 'sk', 'abc', 'lint',
+              'udav', 'cave', 'robot', 'r2', 'sk86', 'sk86_286', 'sk86_old',
+              'l86', 'l86_old', 'lvme'}
 # Direct programs keep their registered .pas launcher and the original .cod stem.
 DIRECT = {
     'pedgd.832': 'pedgd', 'f.194': 'f', 'f.474': 'f',
@@ -47,6 +49,17 @@ DIRECT = {
     'piano.799': 'piano', 'piano.801': 'piano', 'piano.803': 'piano',
     'perc.798': 'perc', 'perc.800': 'perc', 'perc.802': 'perc',
     't.477': 'bands', 't.482': 'bands', 'testgraphics0.840': 'bands',
+    'udav.805': 'udav', 'udav.807': 'udav', 'udav.809': 'udav',
+    'cave.804': 'cave', 'cave.806': 'cave', 'cave.808': 'cave',
+    'robot.700': 'robot', 'robot.702': 'robot', 'robot.712': 'robot',
+    'r2.699': 'r2', 'r2.701': 'r2', 'r2.711': 'r2',
+    'sk86.230': 'sk86', 'sk86.330': 'sk86', 'sk86.360': 'sk86',
+    'sk86.578': 'sk86_286', 'sk86.593': 'sk86_old',
+    'l86.217': 'l86', 'l86.317': 'l86', 'l86.592': 'l86_old',
+    'lvme.218': 'lvme', 'lvme.319': 'lvme',
+    'link.304': 'link86', 'link.318': 'link86', 'link.350': 'link86',
+    'vs.751': 'vs', 'vs.761': 'vs', 'shift.614': 'shift', 'shift.662': 'shift',
+    'sig.601': 'sigboard', 'sig.615': 'sigboard', 'sig.663': 'sigboard',
 }
 COMMANDS = (*GUI, *OPTIONAL, *DIRECT)
 
@@ -83,6 +96,11 @@ def build_gui(work, compiler, rtl):
             'abcfilter': ('lookup', ['-dABC_FILTER']),
             'dry_guest': ('dry', ['-dDRY_GUEST']),
             'dry_286': ('dry', ['-dDRY_286']),
+            'r2': ('robot', ['-dROBOT_PAIR']),
+            'sk86_286': ('sk86', ['-dSK286']),
+            'sk86_old': ('sk86', ['-dSKOLD']),
+            'l86_old': ('l86', ['-dL86_OLD']),
+            'lvme': ('l86', ['-dL86_VME']),
         }.get(name, (name, []))
         source = Path('apps/armgui') / ('usr'+unit+'.pas')
         objects = compile_program(source, work, compiler, rtl, extra_flags=flags+defines)
@@ -92,7 +110,7 @@ def build_gui(work, compiler, rtl):
             objects.append(private / 'usrfileio.o')
         if name in ('cremdl', 'genlib'):
             objects.append(private / 'usrfootprint.o')
-        if name in GUI or name in ('piano', 'perc', 'bands'):
+        if name in GUI or unit in ('piano', 'perc', 'bands', 'robot', 'udav', 'cave'):
             objects.append(private / 'exarmgui.o')
         if name == 'xonix':
             objects.append(private / 'xonix.o')

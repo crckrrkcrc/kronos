@@ -28,6 +28,12 @@ const
     in top-to-bottom scan order. guiShowTone takes the period in R1. }
   guiIndexedFrame = 20;
   guiShowTone = 21;
+  { Open an 800 x 300 Labtam panel with one archive resource group.
+    R1 selects the group. R2 and R3 must be zero. }
+  guiGameResources = 22;
+  tilesRobot = 1;
+  tilesCave = 2;
+  tilesUdav = 3;
   boardView = 506;
 
 type

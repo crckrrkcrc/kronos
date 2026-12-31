@@ -1,5 +1,7 @@
 """Check the Ultibo graphics adapters through native Windows QEMU."""
 
+from hashlib import sha256
+import struct
 import time
 
 from PIL import Image, ImageChops
@@ -147,3 +149,76 @@ def check_graphics(key, move, click, start, wait_for, row, boot):
     start('perc.798.pas $0', matches)
     back(34)
     print('RPi graphics: Xonix, desktop, chess, PED, Perc, Piano, colour bands, input and F12 OK')
+
+
+def check_games(key, start, wait_for):
+    # Reference frames from the translated programs before the first move.
+    # Compare only the 800 x 300 Labtam panel in RGB scan order.
+    panel = (0, 150, 800, 450)
+    dark = (16, 24, 32)
+
+    def launch(command, digest):
+        def initial(frame):
+            return sha256(frame.crop(panel).tobytes()).hexdigest() == digest
+        start(command, initial)
+        return initial
+
+    def close_game():
+        # Scores and the prompt share a line. Once the console has scrolled
+        # there is no fixed line for the prompt after F12.
+        key('f12')
+        wait_for(lambda frame: frame.getpixel((0, 0)) == (255, 255, 255),
+                 'console after leaving the game', 15)
+
+    for command, digest in (
+        ('cave.804.pas 1', 'a2f440057079389cfc567c5049681e9c02a425be5c134e2239fcf99ff9cdd173'),
+        ('/bin/arm/udav.805.cod 6', '1c30958091f917d4be595a9ffbe68b13344c7a70aae09138bba5d444286c4b9b'),
+    ):
+        initial = launch(command, digest)
+        key('right', 0.5)
+        wait_for(lambda frame: not initial(frame), command + ' first move')
+        key('right', 0.5)
+        # Udav writes its score only when the player acknowledges the result.
+        key('spc')
+        wait_for(initial, command + ' restart', 15)
+        close_game()
+
+    for command, digest in (
+        ('robot.700.pas 1', '314057bfc47197a240ffe106a480db8d7f9dc2623286412aeb7a75de10556076'),
+        ('r2.699.pas 1', '644af14a5078258868f9e04c2a16c353a3f4b7cba5b89a7fc542ad795734c26d'),
+    ):
+        launch(command, digest)
+        # Change the two horizontal turn rules and run the four-step solution.
+        for button in ('right', 'right', '5', 'left', 'left', 'left', 'left', '5'):
+            key(button, 0.5)
+        # The editor retains the modified rules. Only the board resets.
+        field = (0, 150, 512, 406)
+        before = wait_for(lambda frame: frame.getpixel((0, 150)) == dark,
+                          command + ' editing').crop(field)
+        key('spc', 0)
+        wait_for(lambda frame: frame.crop(field) != before, command + ' first step', 5)
+        wait_for(lambda frame: frame.crop(field) == before, command + ' return to editor', 15)
+        close_game()
+    print('RPi graphics: Cave, Udav, Robot and R2 initial frames, keys and F12 OK')
+
+
+def check_scores(card):
+    from test_rpi1_arm import Volume
+    with card.open('rb') as image:
+        first, blocks = struct.unpack_from('<II', image.read(512), 470)
+        image.seek(first*512)
+        volume = Volume(image.read(blocks*512))
+
+    def children(node):
+        return {name: inode for name, inode, _ in volume.read_dir(volume.inode(node))}
+
+    files = children(children(0)['graph'])
+    for game, level, width, count, steps in [('cave', 1, 24, 60, 2), ('udav', 6, 20, 60, 2),
+                                             ('robot', 1, 84, 60, 4), ('r2', 1, 148, 30, 4)]:
+        scores = volume.read_file(volume.inode(files[f'.{game}.best']))
+        assert len(scores) == width*count, game
+        record = scores[level*width:(level+1)*width]
+        assert record[:7] == b'Player\0' and struct.unpack_from('<i', record, 16) == (steps,), game
+        if game in ('robot', 'r2'):
+            assert record[57:59] == b'\1\2', game
+    print('RPi games: all four native score files and recorded rules OK')

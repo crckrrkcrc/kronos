@@ -28,17 +28,26 @@ var
 
   function FindFile: Integer;
   var Paths: TExPaths;
+      Status: Cardinal;
       Key,Found: string;
   begin
     if Store.Source<>nil then InvalidBuffer;
     Store.Name:=ReadText(Call.Space,PtrUInt(Request.Path));
     Key:=ReadText(Call.Space,Address);
-    if (Key<>'SYM') and (Key<>'REF') then InvalidBuffer;
+    if (Key<>'SYM') and (Key<>'REF') and
+       ((Op<>agTryFind) or (Key<>'BIN')) then InvalidBuffer;
     Paths:=TExPaths.Create(Call.Task.Files);
     try
       if Paths.GetPaths(Call.Task.Env,Key)<>K_ok then Paths.OpenPaths('.');
       Store.Source:=TExBIO.Create(Call.Task.Files);
-      Check(Paths.Lookup(Store.Source,Store.Name,'r',Found),Store.Name);
+      Status:=Paths.Lookup(Store.Source,Store.Name,'r',Found);
+      if Op=agTryFind then begin
+        if (Status=K_ok) and Store.Source.IsDirectory then Status:=K_is_dir;
+        if Status<>K_ok then begin
+          FreeAndNil(Store.Source);
+          Exit(-LongInt(Status))
+        end
+      end else Check(Status,Store.Name);
       if Store.Source.IsDirectory then Exit(-1);
       Result:=Store.Source.Eof
     finally Paths.Free end
@@ -59,7 +68,7 @@ begin
   CheckWords(Call.Space,Call.Space.R[3],SizeOf(Request));
   Request:=PArmFileRequest(Call.Space.R[3])^;
   Address:=PtrUInt(Request.Buffer);
-  if Op=agFind then begin
+  if Op in [agFind,agTryFind] then begin
     Call.Space.R[0]:=Cardinal(FindFile);
     Exit
   end;

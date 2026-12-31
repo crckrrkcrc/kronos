@@ -104,7 +104,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
 
     def start(command, predicate, timeout=125):
         for char in command:
-            key({'.': 'dot', ' ': 'spc', '$': 'shift-4'}.get(char, char))
+            key({'.': 'dot', ' ': 'spc', '$': 'shift-4', '/': 'slash'}.get(char, char))
         started = time.monotonic()
         key('ret', 0)
         frame = wait_for(predicate, command + ' frame', timeout, 0.12)
@@ -150,12 +150,15 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         move(340, 275)
         wait_for(lambda frame: row(frame, 1, 8).tobytes() == row(boot, 1, 8).tobytes(),
                  'shell caret after pointer movement')
-    if mode == 'graphics':
-        from test_rpi_graphics import check_graphics
+    if mode in ('graphics', 'bare-graphics'):
+        from test_rpi_graphics import check_graphics, check_games
         check_graphics(key, move, click, start, wait_for, row, boot)
+        if mode == 'bare-graphics':
+            check_games(key, start, wait_for)
         request('quit')
         return
-    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model', 'libraries', 'dictionary', 'large-dictionary'):
+    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model', 'libraries', 'dictionary',
+                'large-dictionary', 'pascal'):
         def type_line(line):
             for char in line:
                 key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot',
@@ -166,7 +169,13 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         def shell(frame, number):
             return row(frame, number).tobytes() == row(boot, 1).tobytes()
 
-        if mode == 'large-dictionary':
+        if mode == 'pascal':
+            from test_rpi_pascal import COMMANDS
+            prefix = row(boot, 1, 4).tobytes()
+            for number, line in enumerate(COMMANDS, 2):
+                type_line(line)
+                wait_for(lambda frame: row(frame, number, 4).tobytes() == prefix, line, 60)
+        elif mode == 'large-dictionary':
             lines = ('abcsem.821.pas aaaaa > exact', 'abcfilter.823.pas *aaa > matches',
                      'crc.pas > table', 'xxx.pas > equations', 'parity.pas rom b=63',
                      'sort.283.pas sortin > quick', 'speed.747.pas 1 > speed747',
@@ -690,13 +699,30 @@ def check_write(command, card, bare=False):
         check_dry_guest(inspect('timing')[1])
         assert inspect('phelp') == (baseline, b'usage: piano.803.pas [arguments]  F12 exits\n')
         print('RPi 1 crc, xxx, parity, sort, both Speed variants, dry and Piano help OK')
+
+        # Start from the guest's latest filesystem, including the previous reboot.
+        from test_rpi_pascal import prepare, check
+        with card.open('r+b') as image:
+            image.seek(first)
+            volume = mkxd.Volume(image.read(end - first))
+            originals = prepare(volume)
+            image.seek(first)
+            image.write(volume.data)
+        run(command, 'pascal', False)
+        with card.open('rb') as image:
+            outside = hashlib.sha256(image.read(first))
+            volume = mkxd.Volume(image.read(end - first))
+            outside.update(image.read())
+        assert outside.digest() == baseline
+        check(volume, originals)
+        print('RPi 1 sk86, l86, lvme, link, vs, shift and sig: listings and output files OK')
     print('RPi 1 XD1: create, reboot, overwrite, reboot, delete and partition bounds OK')
 
 
 if __name__ == '__main__':
-    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--bare-cad', '--graphics', '--editor', '--apps', '--write', '--bare-write') else 'gui'
+    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--bare-cad', '--graphics', '--bare-graphics', '--editor', '--apps', '--write', '--bare-write') else 'gui'
     args = sys.argv[2:] if mode != 'gui' else sys.argv[1:]
-    if mode in ('write', 'bare-write'):
+    if mode in ('write', 'bare-write', 'bare-graphics'):
         card = Path(args[0])
         args = args[1:]
     command = [str(Path(args[0]).resolve()), *args[1:], '-qmp', 'stdio']
@@ -704,7 +730,10 @@ if __name__ == '__main__':
         check_write(command, card, mode == 'bare-write')
         sys.exit(0)
     line = run(command, mode, False)
-    if mode in ('cad', 'bare-cad'):
+    if mode == 'bare-graphics':
+        from test_rpi_graphics import check_scores
+        check_scores(card)
+    elif mode in ('cad', 'bare-cad'):
         # Reopen the drawing in a new VM with the same private SD card.
         run(command, mode, line)
         print('RPi 1 bCad: draw, save, reopen after reboot, F12 and pwd OK')

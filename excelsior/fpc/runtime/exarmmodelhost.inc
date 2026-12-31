@@ -5,7 +5,7 @@ type
     Model: TFootprints;
     Root: ICell;
     Refs: TCells;
-    Watching,Editing,Saved: Boolean;
+    Watching,Editing,Saved,ViewOnly,CreateOnly: Boolean;
     Growth: Integer;
     destructor Destroy; override;
     function Remember(const Ref: ICell): Integer;
@@ -57,7 +57,7 @@ begin
   if Id=0 then Exit;
   Obj:=ObjectAt(Id);
   Node.Tag:=Obj.V.Field('Tag').V.N;
-  if Node.Tag in [mtSignal,mtChip] then begin
+  if Node.Tag in [mtSignal,mtChip,mtChipType,mtPicture] then begin
     Name:=Obj.V.Field('Name').V.AsText;
     if Length(Name)>16 then InvalidBuffer;
     if Name<>'' then System.Move(Name[1],Node.Name[0],Length(Name))
@@ -75,7 +75,10 @@ begin
       Node.Chip:=Remember(Obj.V.Field('Chip'));
       Node.Signal:=Remember(Obj.V.Field('Signal'))
     end;
-    mtExternalPin: Node.No:=Obj.V.Field('EPinNo').V.N
+    mtExternalPin: begin
+      Node.No:=Obj.V.Field('EPinNo').V.N;
+      Node.ChipType:=Remember(Obj.V.Field('Host'))
+    end
   end
 end;
 
@@ -96,6 +99,7 @@ var Board: TArmBoard;
     Ref,List,X,Y: ICell;
     Node: TModelNode;
     Segment: TModelSegment;
+    Slot: TModelSlot;
     S: RawByteString;
 
   function Setting(const Key: string): ICell;
@@ -134,7 +138,8 @@ begin
     if Call.ModelState<>nil then InvalidBuffer;
     Board:=TArmBoard.Create;
     Call.ModelState:=Board;
-    Board.Editing:=Id<>0;
+    Board.Editing:=Id=1;
+    Board.ViewOnly:=Id=modelView;
     Board.Model:=TFootprints.Create(Call.Task.Files)
   end else if Call.ModelState=nil then InvalidBuffer
   else Board:=TArmBoard(Call.ModelState);
@@ -144,21 +149,37 @@ begin
       moOpen: begin
         S:=EncodePath(ReadText(Call.Space,Address));
         if Length(S)>255 then InvalidBuffer;
-        Board.Root:=Board.Model.Invoke('ModelIO.ReadModel',[TextValue(S)]);
+        if Board.ViewOnly then Board.Root:=Board.Model.LoadFile(DecodePath(S))
+        else if Id=modelCopy then begin
+          if (S='') or (Pos('/',S)<>0) then InvalidBuffer;
+          Board.Root:=Board.Model.LoadFile(DecodePath(S)+'.mdl');
+          { The writer uses the embedded name. A case difference such as
+            dip18 / DIP18 may create a new file, never replace a sibling. }
+          if Board.Root.V.Deref.V.Field('Name').V.AsText<>S then begin
+            if UpperCase(Board.Root.V.Deref.V.Field('Name').V.AsText)<>UpperCase(S) then
+              raise EMxFault.Create('model name mismatch: '+S);
+            Board.CreateOnly:=True
+          end
+        end else Board.Root:=Board.Model.Invoke('ModelIO.ReadModel',[TextValue(S)]);
         if Board.Remember(Board.Root)<>1 then InvalidBuffer
       end;
       moSave: begin
+        if Board.ViewOnly then InvalidBuffer;
         Board.Saved:=True;
-        Board.Model.Invoke('ModelIO.WriteModel',[Board.Root])
+        if Board.CreateOnly then Board.Model.CopyModel(Board.Root)
+        else Board.Model.Invoke('ModelIO.WriteModel',[Board.Root])
       end;
       moFetch: begin
         CheckWords(Call.Space,Address,SizeOf(Node));
         Fetch(Id)
       end;
-      moNext,moPinAt: begin
+      moNext,moPinAt,moPads,moObjects: begin
         GetNode;
         I:=Node.No;
-        List:=Board.ListAt(Id);
+        case Op of
+          moPads: List:=Board.ObjectAt(Id,mtChipType).V.Field('ExternalPins');
+          moObjects: List:=Board.ObjectAt(Id,mtChipType).V.Field('All');
+        else List:=Board.ListAt(Id) end;
         if Op=moPinAt then begin
           Board.ObjectAt(Id,mtChip);
           Fetch(Board.Remember(Board.Model.Invoke('Model.Lget',[List,Num(I)])))
@@ -190,7 +211,7 @@ begin
         Board.ObjectAt(Node.Id);
         List:=Board.ListAt(Id);
         if Op=moTie then begin
-          if Id<>1 then InvalidBuffer;
+          if Id<>1 then Board.ObjectAt(Id,mtSignal);
           Board.ObjectAt(Node.Id,mtPin);
           Board.Charge(16);
           Board.Model.Invoke('Model.Tie',[List,Board.Refs[Node.Id]])
@@ -224,6 +245,7 @@ begin
         Ref.V.Field('sType').V.N:=Node.Bits;
         Ref.V.Field('Name').V.Put(TextValue(PAnsiChar(@Node.Name[0])))
       end;
+      moClearSignal: Board.ObjectAt(Id,mtPin).V.Field('Signal').V.Put(Num(0));
       moLocation: begin
         CheckWords(Call.Space,Address,SizeOf(Node));
         Board.ObjectAt(Id,mtPin);
@@ -236,14 +258,28 @@ begin
       moStart,moAdvance: begin
         CheckWords(Call.Space,Address,SizeOf(Segment));
         if Op=moStart then begin
-          Board.ObjectAt(Id,mtSignal);
-          Board.Model.Invoke('ModelMisc.StartConductor',[Board.Refs[Id]]);
+          case Board.ObjectAt(Id).V.Field('Tag').V.N of
+            mtSignal: Board.Model.Invoke('ModelMisc.StartConductor',[Board.Refs[Id]]);
+            mtExternalPin: Board.Model.Invoke('ModelMisc.StartConductor',[Board.Refs[Id],Num(1)]);
+          else InvalidBuffer end;
           Board.Watching:=True
         end else begin
           if not Board.Watching then InvalidBuffer;
           Board.Model.Invoke('ModelMisc.NextConductor',[])
         end;
         SendSegment
+      end;
+      moInspect,moReplace: begin
+        if not Board.Watching or Setting('Empty').V.Truth then InvalidBuffer;
+        CheckWords(Call.Space,Address,SizeOf(Slot));
+        if Op=moInspect then begin
+          Board.Model.CurrentSlot(Slot.First,Slot.Last,Slot.Flags,Slot.Count);
+          Slot.Index:=Board.Model.SegmentWord div 3-1;
+          System.Move(Slot,Pointer(Address)^,SizeOf(Slot))
+        end else begin
+          System.Move(Pointer(Address)^,Slot,SizeOf(Slot));
+          Board.Model.ReplaceSlot(Slot.First,Slot.Last,Slot.Flags)
+        end
       end;
       moRemove: begin
         if not Board.Watching or Setting('Empty').V.Truth then InvalidBuffer;

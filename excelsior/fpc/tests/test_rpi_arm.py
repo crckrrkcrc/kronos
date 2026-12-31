@@ -97,7 +97,7 @@ def verify(data, expected=CLI, root=None):
         assert data[64:start]+data[meta:reloc]+data[start+size:start+size+8*header[10]] == root.metadata.data
     elif kind == LIBRARY:
         assert name == 'exuserlib' and extra >= 4
-        assert struct.unpack_from('<I', data, meta)[0] == 373
+        assert struct.unpack_from('<I', data, meta)[0] == 361
     else:
         assert header[8:11] == (1, 0, 0) and extra == 0 and end == start
     code = bytearray(data[start:start+size])
@@ -418,7 +418,7 @@ def check_directory(directory):
         verify((directory/(name+'.cod')).read_bytes(), SHELL)
     if files != programs:
         from rpi_arm_gui import CLI_ALIASES, COMMANDS, DIRECT, OPTIONAL
-        assert len(OPTIONAL) == 45 and len(DIRECT) == 31
+        assert len(OPTIONAL) == 45 and len(DIRECT) == 63
         aliases = {source: source for source in CLI_ALIASES}
         for command, source in (OPTIONAL | DIRECT).items():
             first = aliases.setdefault(source, command)
@@ -446,9 +446,12 @@ def check_directory(directory):
             assert migrated.isdisjoint(entries), sorted(migrated & entries)
         roots = arm_roots()
         direct = {159, 194, 283, 291, 451, 474, 477, 482, 485, 577, 594, 679, 704, 747, 757,
-                  768, 770, 772, 791, 798, 799, 800, 801, 802, 803, 820, 821, 823, 824, 832, 840}
-        assert len(roots) == 168 and direct.isdisjoint(roots)
-        assert sum(dependency(root.source) is not None for root in roots.values()) == 57
+                  768, 770, 772, 791, 798, 799, 800, 801, 802, 803, 820, 821, 823, 824, 832, 840,
+                  217, 218, 230, 304, 317, 318, 319, 330, 350, 360, 578, 592, 593,
+                  601, 614, 615, 662, 663, 751, 761,
+                  699, 700, 701, 702, 711, 712, 804, 805, 806, 807, 808, 809}
+        assert len(roots) == 136 and direct.isdisjoint(roots)
+        assert sum(dependency(root.source) is not None for root in roots.values()) == 39
         assert {name for name in DIRECT if '.' not in name} == {'dry', 'crc', 'parity', 'xxx'}
         assert {int(name.split('.')[-1]) for name in DIRECT if '.' in name} == direct - {159, 594, 679, 704}
         for command in DIRECT:
@@ -463,6 +466,16 @@ def check_directory(directory):
         assert (directory/'abcfilter.820.cod').read_bytes() != (directory/'abcsem.821.cod').read_bytes()
         assert len({(directory/f'dry.{slot}.cod').read_bytes() for slot in (291, 451, 577)}) == 3
         assert (directory/'genlib.768.cod').read_bytes() != (directory/'genlib.770.cod').read_bytes()
+        for family, slots in [('udav', (805, 807, 809)), ('cave', (804, 806, 808)),
+                              ('robot', (700, 702, 712)), ('r2', (699, 701, 711)),
+                              ('sk86', (230, 330, 360)), ('l86', (217, 317)), ('lvme', (218, 319)),
+                              ('link', (304, 318, 350)), ('vs', (751, 761)),
+                              ('shift', (614, 662)), ('sig', (601, 615, 663))]:
+            assert len({(directory/f'{family}.{slot}.cod').read_bytes() for slot in slots}) == 1, family
+        for variants in [('robot.700', 'r2.699'), ('cave.804', 'udav.805'),
+                         ('sk86.230', 'sk86.578', 'sk86.593'), ('l86.217', 'l86.592', 'lvme.218'),
+                         ('vs.751', 'shift.614', 'sig.601')]:
+            assert len({(directory/(cmd+'.cod')).read_bytes() for cmd in variants}) == len(variants), variants
         assert roots[158].command == 'config' and roots[839].command == 'abc.839'
         assert files == programs | set(COMMANDS) | {root.command for root in roots.values()} | {'exuserlib'}
         assert len(files) == 302
