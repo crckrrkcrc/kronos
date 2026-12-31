@@ -20,6 +20,7 @@ def gui(op, x, y):
 game = gui(1, 800, 300)
 screen = gui(1, 480, 360)
 frame = gui(20, 800, 300)
+close_panel = 'mov r3, #0\n' + gui(23, 0, 0)
 bad = 'invalid graphics operation'
 buffer = 'invalid user buffer'
 cases = [
@@ -34,11 +35,16 @@ cases = [
     (game + gui(21, 0, 0), bad),
     (game + gui(21, 65536, 0), bad),
     (game + gui(21, 1, 0) + gui(21, 65535, 0), None),
-    # Only the three fixed game data sets are exposed. A user-supplied
+    # A user-supplied
     # module number, extra argument or path pointer must not select files.
     ('mov r3, #0\n' + gui(22, 700, 0), bad),
     ('mov r3, #0\n' + gui(22, 1, 1), bad),
     ('mov r3, #1\n' + gui(22, 1, 0), bad),
+    (game + close_panel + screen + close_panel, None),
+    (game + close_panel + close_panel, bad),
+    (game + 'mov r3, #0\n' + gui(23, 1, 0), bad),
+    (game + 'mov r3, #0\n' + gui(23, 0, 1), bad),
+    (game + 'mov r3, #1\n' + gui(23, 0, 0), bad),
 ]
 
 
@@ -71,10 +77,10 @@ def check_probes(key, move, click, start, wait_for, row, boot):
         frame = start('echo ' + message, lambda f: row(f, line+2).tobytes() == prompt, 30)
         expected[message] = row(frame, line+1, len(message)).tobytes()
         line += 2
-    for i, (_, message) in enumerate(cases):
+    for i, (body, message) in enumerate(cases):
         # CheckForeground prints the F12 hint before opening a panel.
         # The console scrolls once its final 16-pixel row is reached.
-        line = min(line + (3 if message else 2), (boot.height - 8)//16 - 1)
+        line = min(line + (3 if message else 2) + int(screen + close_panel in body), (boot.height - 8)//16 - 1)
         name = 'gui' + chr(97+i)
         # On the last line the old prompt remains visible while 'gui...'
         # is still being processed. Include the first letter past the caret.
@@ -83,7 +89,7 @@ def check_probes(key, move, click, start, wait_for, row, boot):
             offset = len('exshell: ')*8
             actual = row(frame, line-1, 60).crop((offset, 0, offset+len(message)*8, 16))
             assert actual.tobytes() == expected[message], name
-    print('RPi 1 GUI: panel sizes, palette, user buffers, tone bounds and resource groups OK')
+    print('RPi 1 GUI: panel sizes, palette, user buffers, tone bounds, resources and panel lifetime OK')
 
 
 def main(build, qemu):

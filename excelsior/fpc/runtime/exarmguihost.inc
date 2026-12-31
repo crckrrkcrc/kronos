@@ -22,6 +22,7 @@ type
   PFrame = ^TFrame;
   PGuiPalette = ^TGuiPalette;
 var
+  Closing: TGuiSession;
   Op,Address: Cardinal;
   X,Y: Integer;
   Event: TGuiInput;
@@ -66,7 +67,15 @@ begin
   Y:=Integer(Call.Space.R[2]);
   Address:=Call.Space.R[3];
   Call.Space.R[0]:=0;
-  if (Op<guiGame) or (Op>guiGameResources) then BadRequest;
+  if (Op<guiGame) or (Op>guiClosePanel) then BadRequest;
+  if Op=guiClosePanel then begin
+    if (Call.Gui=nil) or (X<>0) or (Y<>0) or (Address<>0) then BadRequest;
+    if (Call.Gui.Desktop<>nil) or (Call.Gui.Board<>nil) then BadRequest;
+    Closing:=Call.Gui;
+    Call.Gui:=nil;
+    Closing.Free;
+    Exit
+  end;
   if Op in [guiGame,guiWindow,guiBoard,guiGameResources] then begin
     if Call.Gui<>nil then BadRequest;
     CheckForeground(Call.Task);
@@ -84,9 +93,19 @@ begin
             tilesRobot: PrepareResources(Call.Task,'',700);
             tilesCave: PrepareResources(Call.Task,'',804);
             tilesUdav: PrepareResources(Call.Task,'',805);
+            tilesChess: PrepareResources(Call.Task,'',268);
+            tilesLR: PrepareResources(Call.Task,'',810);
+            tilesTetris: PrepareResources(Call.Task,'',811);
+            tilesPed: PrepareResources(Call.Task,'ped',731);
+            tilesCds: PrepareResources(Call.Task,'',794);
+            tilesVector: PrepareResources(Call.Task,'ped',749);
+            tilesEarlyPed: PrepareResources(Call.Task,'ped',726);
             else BadRequest
           end;
-          Graph:=TRpiGraph.CreatePanel(800,300)
+          if X in [tilesCds,tilesEarlyPed] then Graph:=TRpiGraph.CreatePanel(480,360)
+          else Graph:=TRpiGraph.CreatePanel(800,300);
+          Graph.Vector:=X=tilesVector;
+          Graph.OriginAtZero:=X=tilesEarlyPed
         end;
         guiBoard: begin
           Model:='mbus';

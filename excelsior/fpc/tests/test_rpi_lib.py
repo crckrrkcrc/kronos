@@ -15,6 +15,7 @@ from rpi_app_sections import check_library
 from hosted_apps import build
 from rpi_arm import arm_roots, user_source
 from rpi_arm_gui import DIRECT
+from rpi_lib import write_initializers
 from rpi_cad import aot_commands, cad_modules, legacy_module, registry, static_programs, user_module
 
 
@@ -52,6 +53,22 @@ def check_dispatch(directory):
                               ('lvme', (218, 319)), ('link', (304, 318, 350)), ('vs', (751, 761)),
                               ('shift', (614, 662)), ('sig', (601, 615, 663))]:
             commands.extend((family, slot) for slot in slots)
+        # Check the public command and launcher for every migrated slot.
+        batch = {21, 180, 268, 386, 447, 450, 479, 505, 571, 596, 602, 613,
+                 616, 617, 648, 660, 661, 664, 665, 726, 727, 728, 731, 734,
+                 738, 742, 746, 748, 749, 753, 754, 755, 756, 758, 759, 763,
+                 764, 765, 766, 767, 769, 771, 774, 775, 776, 778, 779, 780,
+                 794, 797, 810, 811, 812, 813, 814, 815, 817, 818, 819, 826,
+                 827, 833, 834, 835}
+        rows = {int(slot): name for name, slot in
+                re.findall(r"RegisterModule\('([\w.]+)\.pas',\[\],0,nil,nil,@Launch(\d+)\)", bare)
+                if int(slot) in batch}
+        assert rows.keys() == batch
+        for slot, cmd in rows.items():
+            assert cmd in DIRECT
+            assert f"G.ExecuteArmCLI(T,'{cmd}')" in bare
+            assert re.search(fr"G.ExecuteStatic\(T,'\w+',{slot}\)", hosted)
+            assert f"RegisterModule('{cmd}.pas',[],0,nil,nil,@Launch{slot})" in bare
         for module, slot in commands:
             command = 'dry' if slot == 159 else f'{module.lower()}.{slot}'
             registration = f"RegisterModule('{command}.pas',[],0,nil,nil,@Launch{slot})"
@@ -62,8 +79,7 @@ def check_dispatch(directory):
                 help_text = f"usage: {command}.pas [arguments]  F12 exits"
                 assert bare.index(help_text) < bare.index(f"G.ExecuteArmCLI(T,'{command}')")
         # ExPrograms registers three unnumbered commands outside the launcher.
-        # Regenerate the hosted reference with precisely the bare roots so
-        # that private dependencies such as Poly disappear transitively.
+        # Restrict the hosted reference to the bare roots and their dependencies.
         removed = set(aot_commands(programs, False)) - set(aot_commands(programs, True))
         assert removed == {('xxx.pas', 704), ('crc.pas', 594), ('parity.pas', 679)}
         with patch('rpi_cad.STATIC', static_programs(True)):
@@ -74,18 +90,18 @@ def check_dispatch(directory):
     # Hosted keeps native adapters for these user library modules.
     adapters = {32: 'NativeASCII', 33: 'NativeFormats', 34: 'NativeStrings',
                 38: 'NativeLexicon', 41: 'NativeStdIO', 44: 'NativeMyEditor',
-                45: 'NativeArgs', 49: 'NativeDebug', 61: 'NativeMacros',
-                62: 'NativeEditorMemory', 63: 'NativeEditorText', 64: 'NativeRegExpr',
+                45: 'NativeArgs', 49: 'NativeDebug', 64: 'NativeRegExpr',
                 74: 'NativeRealMath', 75: 'NativeSorts', 76: 'NativeFsWalk'}
     definitions = re.findall(r'^      (\d+): NativeDefinition;$', original, re.M)
-    assert len(definitions) == 21
+    assert len(definitions) == 18
     adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
     lib = (generated - roots.keys()) | adapters.keys() | LEGACY.keys()
     # The m86 readers and VisModel are now confined to the hosted registry.
     retired = {233, 235, 327, 331, 333, 334, 335, 363, 365, 579, 717, 750, 760}
-    assert len(lib) == 361 and lib.isdisjoint(retired)
-    # @Definition is an import-only interface. The old .cod packages still
-    # require the binding, but it does not supply an executable entry.
+    # The AOT editor is only used on the host. Keep its three private
+    # adapters out of the production library, even when testing their ABI.
+    assert len(lib) == 164 and lib.isdisjoint(retired | {61, 62, 63})
+    # @Definition remains an import-only interface for the legacy library.
     declared = set(map(int, re.findall(r"Modules\[(\d+)\]\.Name := '@", original)))
     assert declared == LEGACY.keys() | {862}
     assert 862 not in lib
@@ -182,13 +198,22 @@ def check_user_unit(directory, program, *slots):
     # independently from the kernel's generated initializer.
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        (work/'exlibinit.pas').write_bytes((directory/'exlibinit.pas').read_bytes())
+        isolated = program in ('testusermacros', 'testusereditor')
+        inputs = {}
         for number in slots:
             if number in LEGACY:
                 unit = legacy_module(work, number, LEGACY[number][0])
             else:
                 source, = Path('src').rglob(f'exaot{number}_*.pas')
                 unit = user_module(source, work, number)
+            inputs[number] = unit
+        if isolated:
+            # Exercise archived Ex adapters without forcing the editor's
+            # private entries back into the installed ARM export directory.
+            write_initializers(work, inputs)
+        else:
+            (work/'exlibinit.pas').write_bytes((directory/'exlibinit.pas').read_bytes())
+        for unit in inputs.values():
             unit.write_text(user_source(unit.read_text()))
         subprocess.run([*host_fpc(), '-B', '-Cr', '-Co', '-Ci',
                         '-Furuntime', '-Fu'+tmp, '-Futools', '-Fusrc/sys/pure', '-Fusrc/sys/api',

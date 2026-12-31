@@ -27,21 +27,21 @@ end;
 
 { dicFile.m uses word offsets into a binary tree of seven-word nodes.
   Keep a bounded, iterative walk for user-supplied trees. }
-function TextAt(const Data: TBytes; Pos,Words: Integer): RawByteString;
+function TextLength(const Data: TBytes; Pos,Words: Integer): Integer;
 var N: Integer;
 begin
   if (Words<0) or (Words>64) or (Pos<0) or (Pos>Length(Data) div 4-Words) then BadData;
   N:=0;
   while (N<Words*4) and (Data[Pos*4+N]<>0) do Inc(N);
   if N=Words*4 then BadData;
-  SetString(Result,PAnsiChar(@Data[Pos*4]),N)
+  Result:=N
 end;
 
 type
   TEntry = record Key,Value: RawByteString end;
   TEntries = array of TEntry;
 
-const DictionaryBudget=16*1024*1024;
+{$I exrpidictbudget.inc}
 
 procedure Reserve(var Budget: Integer; Amount: Integer);
 begin
@@ -53,7 +53,7 @@ function Entries(T: TExTask; const Name: string; Legacy: Boolean; Budget: Intege
 const Roots = 117;  { vocVoc.dummy = 164b }
 var Index,Keys,Translations,Seen: TBytes;
     Pending: array of Integer;
-    N,I,Node,Count: Integer;
+    N,I,Node,Count,KeyPos,ValuePos,KeyLen,ValueLen: Integer;
     Item: TEntry;
 
   function Load(const Ext: string): TBytes;
@@ -100,7 +100,7 @@ begin
   end else Index:=Load('.abc');
   if Length(Index) mod 4<>0 then BadData;
   { Reserve space for the visit map and a growing stack, including relocation. }
-  Reserve(Budget,Length(Index) div 4+Length(Index)*3+256);
+  Reserve(Budget,DictionaryIndexCost(Length(Index))-Length(Index));
   SetLength(Seen,Length(Index) div 4);
   if Legacy then begin
     for I:=Roots-1 downto 0 do Push(Field(Index,I*4))
@@ -119,17 +119,21 @@ begin
     end;
     Dec(N);
     Push(Field(Index,Node+4));
-    { Even a repeated reference to one legacy string creates a fresh copy.
-      Include string headers, entry storage and the array growth peak. }
-    Reserve(Budget,2*256+128+4*SizeOf(TEntry));
     if Legacy then begin
+      Reserve(Budget,2*256+128+4*SizeOf(TEntry));
       if Field(Index,Node+12)<0 then Continue;
       Item.Key:=LegacyText(Keys,Field(Index,Node+8),79);
       Item.Value:=LegacyText(Translations,Field(Index,Node+12),255)
     end else begin
       if Field(Index,Node+20)=0 then Continue;
-      Item.Key:=TextAt(Index,Field(Index,Node+8),Field(Index,Node+12));
-      Item.Value:=TextAt(Index,Field(Index,Node+16),Field(Index,Node+20));
+      KeyPos:=Field(Index,Node+8);
+      ValuePos:=Field(Index,Node+16);
+      KeyLen:=TextLength(Index,KeyPos,Field(Index,Node+12));
+      ValueLen:=TextLength(Index,ValuePos,Field(Index,Node+20));
+      { Shared offsets still allocate a separate copy for each entry. }
+      Reserve(Budget,DictionaryEntryCost(KeyLen,ValueLen));
+      SetString(Item.Key,PAnsiChar(@Index[KeyPos*4]),KeyLen);
+      SetString(Item.Value,PAnsiChar(@Index[ValuePos*4]),ValueLen)
     end;
     if (Item.Key='') or ((not Legacy) and (Count>0) and (Item.Key<=Result[Count-1].Key)) then BadData;
     if Count=Length(Result) then SetLength(Result,Count*2+32);

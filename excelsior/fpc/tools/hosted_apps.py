@@ -214,13 +214,18 @@ def build(out, *, rpi=False, skip=(), extra=(), user_commands=(), direct_command
                 interactive = module in ('wm','abc','abcOld','logic')
                 if interactive:
                     if 'ExWMTerminal' not in units: units.append('ExWMTerminal')
+                    if name in direct_commands:
+                        execute = f"G.ExecuteArmCLI(T,'{name}')"
+                        number = ''
+                    else:
+                        execute = f"G.ExecuteStatic(T,'{module}',{number})"
                     procedures.append(f'''procedure {entry}(T: TExTask);
 var G: TCodeGraph; State: TWMTerminal;
 begin
 {check}  EnterEditor(T,State);
   try
     G:=TCodeGraph.Create(T.Files,T.Env,nil,nil);
-    try G.ExecuteStatic(T,'{module}',{number}) finally G.Free end
+    try {execute} finally G.Free end
   finally LeaveEditor(T,State) end
 end;''')
                 if name=='ex':

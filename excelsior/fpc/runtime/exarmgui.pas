@@ -28,12 +28,21 @@ const
     in top-to-bottom scan order. guiShowTone takes the period in R1. }
   guiIndexedFrame = 20;
   guiShowTone = 21;
-  { Open an 800 x 300 Labtam panel with one archive resource group.
+  { Open an 800 x 300 Labtam panel (480 x 360 for CDS and early PED) with fixed resources.
     R1 selects the group. R2 and R3 must be zero. }
   guiGameResources = 22;
+  { Finish a panel and resume the console within the same invocation. }
+  guiClosePanel = 23;
   tilesRobot = 1;
   tilesCave = 2;
   tilesUdav = 3;
+  tilesChess = 4;
+  tilesLR = 5;
+  tilesTetris = 6;
+  tilesPed = 7;
+  tilesCds = 9;
+  tilesVector = 10;
+  tilesEarlyPed = 11;
   boardView = 506;
 
 type
