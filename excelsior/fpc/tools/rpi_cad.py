@@ -410,7 +410,7 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
                 raise ValueError(f'Custom dispatcher for ARM slot {n}')
         # A slot can have a native service, a generated body or both. The
         # bCad dispatcher handles selected PCs natively, including in USR builds.
-        adapters = {slot: adapter for slot, (_, adapter, _) in USER_MODULES.items()}
+        adapters = {slot: adapter for slot, (_, adapter, _) in USER_MODULES.items() if slot in used}
         for number in re.findall(r'^      (\d+): NativeDefinition;$', dispatcher, re.M):
             if int(number) in used:
                 adapters[int(number)] = 'Definition'

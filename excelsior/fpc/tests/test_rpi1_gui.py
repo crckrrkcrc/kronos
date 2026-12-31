@@ -104,7 +104,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
 
     def start(command, predicate, timeout=125):
         for char in command:
-            key({'.': 'dot', ' ': 'spc', '$': 'shift-4', '/': 'slash'}.get(char, char))
+            key({'.': 'dot', ' ': 'spc', '$': 'shift-4', '-': 'minus', '/': 'slash'}.get(char, char))
         started = time.monotonic()
         key('ret', 0)
         frame = wait_for(predicate, command + ' frame', timeout, 0.12)
@@ -158,7 +158,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         request('quit')
         return
     if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model', 'libraries', 'dictionary',
-                'large-dictionary', 'pascal'):
+                'large-dictionary', 'pascal', 'more', 'ped-cli'):
         def type_line(line):
             for char in line:
                 key({' ': 'spc', '.': 'dot', '/': 'slash', '*': 'shift-8', '>': 'shift-dot',
@@ -169,11 +169,49 @@ def check_gui(vm, filename, mode='gui', reopen=False):
         def shell(frame, number):
             return row(frame, number).tobytes() == row(boot, 1).tobytes()
 
-        if mode == 'pascal':
-            from test_rpi_pascal import COMMANDS
+        if mode in ('pascal', 'more', 'ped-cli'):
+            if mode == 'pascal':
+                from test_rpi_pascal import COMMANDS
+            elif mode == 'more':
+                from test_rpi_more import COMMANDS, add_word, program_chip
+            else:
+                from test_rpi_ped import COMMANDS
             prefix = row(boot, 1, 4).tobytes()
             for number, line in enumerate(COMMANDS, 2):
                 type_line(line)
+                if mode == 'more' and line.startswith('ex.pas '):
+                    wait_for(lambda frame: row(frame, 23, 72).convert('L').histogram()[0] > 72*8*12,
+                             'ex.pas status bar', 45)
+                    events = ('right', 'a', 'ret', 'b', 'down', 'right', 'backspace',
+                              'f3', 'c', 'f7', 'ctrl-e')
+                    if line.endswith(' boundary'):
+                        events = ('down', 'a', 'ctrl-e')
+                    elif line.endswith(' spaces'):
+                        events = ('right', 'a', 'ctrl-e')
+                    elif line.endswith(' macroline'):
+                        events = ('f2', 'shift-bracket_left', 'left', 'a', 'f2',
+                                  'shift-bracket_right', 'x', 'left', 'f2', 'x', 'ctrl-e')
+                    for name in events:
+                        key(name)
+                    wait_for(lambda frame: row(frame, 21, 4).tobytes() == prefix,
+                             'ex.pas split and duplicate', 45)
+                    continue
+                if mode == 'more' and line.startswith('prom.'):
+                    time.sleep(2)
+                    program_chip(key)
+                elif mode == 'more' and line.startswith('tl.'):
+                    time.sleep(2)
+                    key('y')
+                elif mode == 'more' and line.endswith('> editlog'):
+                    time.sleep(2)
+                    add_word(key)
+                if mode == 'more' and line.endswith('> overbudget'):
+                    # Only the 36 cells of "exshell: dictionary too largevvv.abc".
+                    expected = '5d68d7f0525fa4560e60b799a00f1d4037e323e4765dfe19fd16c7b966015304'
+                    wait_for(lambda frame: hashlib.sha256(
+                        row(frame, number, 36).convert('RGB').tobytes()).hexdigest() == expected,
+                        'dictionary too large', 60)
+                    number += 1
                 wait_for(lambda frame: row(frame, number, 4).tobytes() == prefix, line, 60)
         elif mode == 'large-dictionary':
             lines = ('abcsem.821.pas aaaaa > exact', 'abcfilter.823.pas *aaa > matches',
@@ -701,21 +739,25 @@ def check_write(command, card, bare=False):
         print('RPi 1 crc, xxx, parity, sort, both Speed variants, dry and Piano help OK')
 
         # Start from the guest's latest filesystem, including the previous reboot.
-        from test_rpi_pascal import prepare, check
-        with card.open('r+b') as image:
-            image.seek(first)
-            volume = mkxd.Volume(image.read(end - first))
-            originals = prepare(volume)
-            image.seek(first)
-            image.write(volume.data)
-        run(command, 'pascal', False)
-        with card.open('rb') as image:
-            outside = hashlib.sha256(image.read(first))
-            volume = mkxd.Volume(image.read(end - first))
-            outside.update(image.read())
-        assert outside.digest() == baseline
-        check(volume, originals)
-        print('RPi 1 sk86, l86, lvme, link, vs, shift and sig: listings and output files OK')
+        import test_rpi_pascal
+        import test_rpi_more
+        import test_rpi_ped
+
+        for mode, suite in (('pascal', test_rpi_pascal), ('more', test_rpi_more), ('ped-cli', test_rpi_ped)):
+            with card.open('r+b') as image:
+                image.seek(first)
+                volume = mkxd.Volume(image.read(end - first))
+                originals = suite.prepare(volume)
+                image.seek(first)
+                image.write(volume.data)
+            run(command, mode, False)
+            with card.open('rb') as image:
+                outside = hashlib.sha256(image.read(first))
+                volume = mkxd.Volume(image.read(end - first))
+                outside.update(image.read())
+            assert outside.digest() == baseline
+            suite.check(volume, originals)
+            print(f'RPi 1 {mode}: listings and output files OK')
     print('RPi 1 XD1: create, reboot, overwrite, reboot, delete and partition bounds OK')
 
 

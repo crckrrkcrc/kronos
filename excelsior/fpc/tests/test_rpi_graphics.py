@@ -7,6 +7,57 @@ import time
 from PIL import Image, ImageChops
 
 
+def ped_prompt(frame):
+    # The console can scroll to a different row in each graphics run.
+    return any(sha256(frame.crop((4, y, 36, y+16)).tobytes()).hexdigest() ==
+               '17996397a9027b5edc43e6befcd30feb39efad7530964a54700132a8694d2572'
+               for y in range(4, frame.height-15, 16))
+
+
+def check_ped_files(key, start, wait_for):
+    def send(keys):
+        for char in keys:
+            key({' ': 'spc', '\n': 'ret'}.get(char, char), 0.35)
+
+    # The translated early PED also implements New using the sheet defaults.
+    def menu(frame):
+        return frame.getpixel((288, 220)) == (221, 221, 221)
+
+    start('ped.728.pas', menu)
+    for buttons, source, copy in ((('down',)*3, 'demo', 'demo2'), (('up',), 'mbus', 'mbus2')):
+        for button in buttons:
+            key(button)
+        send('\n' + source + '\n')
+        wait_for(lambda frame: not menu(frame), 'PED board ' + source, 15)
+        send('ey' + copy + '\n')
+        wait_for(menu, 'PED saved ' + copy, 15)
+    key('f12')
+    wait_for(lambda frame: frame.getpixel((0, 0)) == (255, 255, 255), 'PED menu exits', 15)
+
+    # A refused Save As must not rename the board later saved by e.
+    start('ped.731.pas mbus.mdl', ped_prompt)
+    send('w reject\nne\n')
+    time.sleep(1)
+
+
+def check_ped_models(volume, ped):
+    assert 'reject' not in ped
+    blank = volume.read_file(volume.inode(ped['demo2.mdl']))
+    revision, nodes, root = struct.unpack_from('<3i', blank)
+    assert (revision, nodes) == (22, 1) and len(blank) % 4096 == 0
+    assert struct.unpack_from('<i', blank, root*4)[0] == 4
+    assert struct.unpack_from('<ii', blank, (root+5)*4) == (4800, 9600)
+    assert blank[(root+11)*4:].startswith(b'demo2\0')
+    source = volume.read_file(volume.inode(ped['mbus.mdl']))
+    assert volume.read_file(volume.inode(ped['mbus'])) == source
+    copied = volume.read_file(volume.inode(ped['mbus2.mdl']))
+    assert len(copied) % 4096 == 0
+    assert struct.unpack_from('<ii', copied) == struct.unpack_from('<ii', source)
+    for data, name in ((source, b'mbus'), (copied, b'mbus2')):
+        offset, = struct.unpack_from('<I', data, 8)
+        assert data[4*(offset+11):].startswith(name+b'\0')
+
+
 def check_graphics(key, move, click, start, wait_for, row, boot):
     prompt = row(boot, 1).tobytes()
 
@@ -199,7 +250,67 @@ def check_games(key, start, wait_for):
         wait_for(lambda frame: frame.crop(field) != before, command + ' first step', 5)
         wait_for(lambda frame: frame.crop(field) == before, command + ' return to editor', 15)
         close_game()
-    print('RPi graphics: Cave, Udav, Robot and R2 initial frames, keys and F12 OK')
+    # Only the chess board is stable. The right-hand clock advances while
+    # QEMU captures a frame. In Lode Runner the hero blinks below row 370.
+    panel = (0, 150, 524, 450)
+    initial = launch('chess.479.pas', 'd9cd461441e62c9984de8f236361ad17e67471d5c2d7cfee02f020bcae83971c')
+    for button in ('e', '2', 'e', '4', 'ret'):
+        key(button)
+    wait_for(lambda frame: not initial(frame), 'chess e2-e4', 15)
+    close_game()
+
+    panel = (0, 150, 800, 370)
+    initial = launch('lr.810.pas', '79a69d98296f47c56ccdd8ad58e6d20e43584560814ec7fd406b2b492909e698')
+    key('right')
+    wait_for(lambda frame: not initial(frame), 'Lode Runner movement', 15)
+    close_game()
+
+    panel = (0, 150, 800, 450)
+    initial = launch('tetris.811.pas', '57cc7634b8bf3fd949cf00067a344cf27d6a72212d83091f1c7de6369f3d3253')
+    key('y')
+    wait_for(lambda frame: not initial(frame), 'Tetris starts', 15)
+    key('spc')
+    close_game()
+
+    panel = (160, 120, 640, 480)
+    launch('t.794.pas', '41f16d846e50bfb9c147d760c8f4137fba2160602e557806f97d12e200881ff1')
+    close_game()
+    panel = (0, 150, 800, 450)
+    initial = launch('t.797.pas', '72684a12430a013575739f58156d0265f32748f095251baadf62270089bc7af4')
+    key('ret')
+    wait_for(lambda frame: not initial(frame), 'tile rectangles after Return', 15)
+    close_game()
+
+    def orbit(frame):
+        return sha256(frame.crop(panel).tobytes()).hexdigest() == \
+            '8ad3316eff688f39eb4aca548411ae076a0ba4ff4c4dc083bb8e1bd5af4be448'
+
+    start('orbit.827.pas', orbit, 30)
+    close_game()
+    launch('ve.749.pas drawing -n',
+           'e29cd7fb02da5ed5da826570ba275d644bf2f0a6e57893ba2e08a4aefb61f2d1')
+    for button in ('insert', 'right', 'esc'):
+        key(button)
+    wait_for(lambda frame: frame.getpixel((20, 445)) == (255, 255, 255),
+             'VE segment on the lower border', 15)
+    key('s')
+    wait_for(lambda frame: frame.getpixel((0, 0)) == (255, 255, 255), 'VE saves and exits', 15)
+
+    # Edit the actual MBUS board. Start a net at the centre, extend it by
+    # one grid unit on the solder side, then save it under a new model name.
+    start('ped.731.pas mbus.mdl', ped_prompt)
+    key('v')
+    key('ret')
+    wait_for(lambda frame: frame.getpixel((0, 150)) == (16, 24, 32), 'PED viewport', 15)
+    for button in ('insert', 'right', 'ret', 'esc', 'e'):
+        key(button, 0.4)
+    wait_for(lambda frame: frame.getpixel((0, 0)) == (255, 255, 255), 'PED command prompt', 15)
+    for button in ('w', 'spc', 'e', 'd', 'i', 't', 'ret', 'y', 'e', 'ret'):
+        key(button)
+    time.sleep(1)
+
+    check_ped_files(key, start, wait_for)
+    print('RPi graphics: Cave, Udav, Robot, R2, Chess, LR, Tetris, CDS, tiles, orbit, VE and PED OK')
 
 
 def check_scores(card):
@@ -213,6 +324,19 @@ def check_scores(card):
         return {name: inode for name, inode, _ in volume.read_dir(volume.inode(node))}
 
     files = children(children(0)['graph'])
+    ped = children(files['ped'])
+    check_ped_models(volume, ped)
+    drawing = volume.read_file(volume.inode(ped['drawing']))
+    assert len(drawing) == 236 and drawing.endswith(struct.pack('<6i', 517, 1, 1, 0, 10, 1))
+    board = volume.read_file(volume.inode(ped['edit']))
+    version, count = struct.unpack_from('<ii', board)
+    assert version == 22 and count > 0
+    # ModelIO stores offsets in words. The bounding box includes the tool
+    # radius on both sides, plus a 0x8000 bias in each coordinate.
+    last, = struct.unpack_from('<I', board, (count+1)*4)
+    tag, capacity, used, first, final, flags = struct.unpack_from('<6I', board, last*4)
+    assert tag == (count-1)*256+5 and capacity >= used == 1
+    assert (first, final, flags) == (0x96dc877c, 0x96e487b4, 0x401003)
     for game, level, width, count, steps in [('cave', 1, 24, 60, 2), ('udav', 6, 20, 60, 2),
                                              ('robot', 1, 84, 60, 4), ('r2', 1, 148, 30, 4)]:
         scores = volume.read_file(volume.inode(files[f'.{game}.best']))

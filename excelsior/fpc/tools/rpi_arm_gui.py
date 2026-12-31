@@ -35,7 +35,15 @@ CLI_ALIASES = {'ls', 'mv.mx'}
 FILE_UNITS = {'lookup', 'abcfilter', 'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
               'fnt', 'f', 'zero', 'sk', 'abc', 'lint',
               'udav', 'cave', 'robot', 'r2', 'sk86', 'sk86_286', 'sk86_old',
-              'l86', 'l86_old', 'lvme'}
+              'l86', 'l86_old', 'lvme',
+              'abctest', 'abctest_misc', 'bmp', 'bmp_cds', 'brd',
+              'brd_cds', 'cdsfree', 'chain', 'chainpcb', 'chainpcb_ext',
+              'chess', 'cnv', 'csh', 'ex', 'gph',
+              'gph_cds', 'linkns', 'lr', 'new', 'newcond',
+              'pedclassic_cds', 'pedclassic_early', 'pedclassic_pcb', 'pedclassic_pcb_ext',
+              'prom', 'prom_filip', 'sv', 'tetris',
+              'tl', 'tl_cds', 'tm', 'tn',
+              'tn_cds', 've'}
 # Direct programs keep their registered .pas launcher and the original .cod stem.
 DIRECT = {
     'pedgd.832': 'pedgd', 'f.194': 'f', 'f.474': 'f',
@@ -60,6 +68,38 @@ DIRECT = {
     'link.304': 'link86', 'link.318': 'link86', 'link.350': 'link86',
     'vs.751': 'vs', 'vs.761': 'vs', 'shift.614': 'shift', 'shift.662': 'shift',
     'sig.601': 'sigboard', 'sig.615': 'sigboard', 'sig.663': 'sigboard',
+    'abc_test.818': 'abctest', 'abc_test.819': 'abctest_misc',
+    'bmp.756': 'bmp_cds', 'bmp.766': 'bmp_cds', 'bmp.774': 'bmp',
+    'bmp.778': 'bmp',
+    'brd.754': 'brd_cds', 'brd.764': 'brd_cds', 'brd.775': 'brd',
+    'brd.779': 'brd',
+    'chain.660': 'chain', 'chain.767': 'chainpcb_ext', 'chain.769': 'chainpcb',
+    'chain.771': 'chainpcb',
+    'chess.268': 'chess', 'chess.479': 'chess', 'chess.505': 'chess',
+    'cnv.833': 'cnv',
+    'csh.817': 'csh',
+    'ex': 'ex',
+    'gph.755': 'gph_cds', 'gph.765': 'gph_cds', 'gph.776': 'gph',
+    'gph.780': 'gph',
+    'link.596': 'linkns',
+    'logic.826': 'logic',
+    'lr.810': 'lr', 'lr.812': 'lr', 'lr.814': 'lr',
+    'new.613': 'new', 'new.661': 'new',
+    'newcond.834': 'newcond', 'newcond.835': 'newcond',
+    'orbit.827': 'orbit',
+    'ped.726': 'pedclassic_early', 'ped.727': 'pedclassic_early', 'ped.728': 'pedclassic_early',
+    'ped.731': 'pedclassic_cds', 'ped.734': 'pedclassic_cds', 'ped.738': 'pedclassic_pcb_ext',
+    'ped.742': 'pedclassic_pcb', 'ped.746': 'pedclassic_pcb',
+    'prom.447': 'prom', 'prom.450': 'prom_filip',
+    'sv.180': 'sv',
+    't.794': 'cdsfree', 't.797': 'tile',
+    'tetris.811': 'tetris', 'tetris.813': 'tetris', 'tetris.815': 'tetris',
+    'tl.386': 'tl', 'tl.616': 'tl', 'tl.664': 'tl',
+    'tl.748': 'tl_cds', 'tl.758': 'tl_cds',
+    'tm.753': 'tm', 'tm.763': 'tm',
+    'tn.571': 'tn_cds', 'tn.602': 'tn', 'tn.617': 'tn',
+    'tn.648': 'tn_cds', 'tn.665': 'tn',
+    've.749': 've', 've.759': 've',
 }
 COMMANDS = (*GUI, *OPTIONAL, *DIRECT)
 
@@ -79,6 +119,22 @@ def resources(work):
     (work/'usrhel.inc').write_text(
         'const Font: array[0..'+str(len(data)-1)+'] of Byte = (\n'
         + ',\n'.join('  '+','.join(map(str,data[i:i+24])) for i in range(0,len(data),24))+');\n')
+
+    # chessBoard.m stores the pieces as 30 scan lines each. The order
+    # here matches the indices in the original chess.m search tables.
+    board = (ROOT.parent/'src/users/leo/game/chessBoard.m').read_text(encoding='utf-8')
+    shapes = {}
+    for body, piece in re.findall(r'  begin;(.*?)  end\((\w+)\);', board, re.S):
+        lines = re.findall(r'app\("([ *]{30})"\);', body)
+        if len(lines) != 30 or piece in shapes:
+            raise ValueError(f'Unexpected chess board data for {piece}')
+        shapes[piece] = [sum(1 << x for x, ch in enumerate(line) if ch == '*') for line in lines]
+    order = ('queen', 'rook', 'bishop', 'knight', 'king', 'pawn')
+    if set(shapes) != set(order):
+        raise ValueError('Missing chess piece')
+    (work/'usrchesspieces.inc').write_text(
+        'const Pieces: array[1..6,0..29] of Cardinal = (\n'
+        + ',\n'.join('  (' + ','.join(map(str, shapes[piece])) + ')' for piece in order) + ');\n')
 
 
 def build_gui(work, compiler, rtl):
@@ -101,6 +157,18 @@ def build_gui(work, compiler, rtl):
             'sk86_old': ('sk86', ['-dSKOLD']),
             'l86_old': ('l86', ['-dL86_OLD']),
             'lvme': ('l86', ['-dL86_VME']),
+            'chainpcb_ext': ('chainpcb', ['-dPCB_EXTENSION']),
+            'prom_filip': ('prom', ['-dPROM_FILIP']),
+            'abctest_misc': ('abctest', ['-dABC_MISC']),
+            'pedclassic_early': ('pedclassic', ['-dPED_EARLY']),
+            'pedclassic_cds': ('pedclassic', ['-dPED_CDS']),
+            'pedclassic_pcb': ('pedclassic', ['-dPED_PCB']),
+            'pedclassic_pcb_ext': ('pedclassic', ['-dPED_PCB', '-dPCB_EXTENSION']),
+            'tl_cds': ('tl', ['-dPED_CDS']),
+            'tn_cds': ('tn', ['-dPED_CDS']),
+            'bmp_cds': ('bmp', ['-dPED_CDS']),
+            'brd_cds': ('brd', ['-dPED_CDS']),
+            'gph_cds': ('gph', ['-dPED_CDS']),
         }.get(name, (name, []))
         source = Path('apps/armgui') / ('usr'+unit+'.pas')
         objects = compile_program(source, work, compiler, rtl, extra_flags=flags+defines)
@@ -110,11 +178,12 @@ def build_gui(work, compiler, rtl):
             objects.append(private / 'usrfileio.o')
         if name in ('cremdl', 'genlib'):
             objects.append(private / 'usrfootprint.o')
-        if name in GUI or unit in ('piano', 'perc', 'bands', 'robot', 'udav', 'cave'):
+        if name in GUI or unit in ('piano', 'perc', 'bands', 'robot', 'udav', 'cave',
+                                    'chess', 'lr', 'tetris', 'cdsfree', 'tile', 'orbit', 've', 'pedclassic'):
             objects.append(private / 'exarmgui.o')
         if name == 'xonix':
             objects.append(private / 'xonix.o')
-        if unit in ('xonix', 'dry'):
+        if unit in ('xonix', 'dry', 'orbit'):
             objects.append(private / 'exusermath.o')
         subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
                         '-T', 'platform/bare/app.ld', '-e', 'ArmMain', '-o', elf, *objects],

@@ -97,7 +97,7 @@ def verify(data, expected=CLI, root=None):
         assert data[64:start]+data[meta:reloc]+data[start+size:start+size+8*header[10]] == root.metadata.data
     elif kind == LIBRARY:
         assert name == 'exuserlib' and extra >= 4
-        assert struct.unpack_from('<I', data, meta)[0] == 361
+        assert struct.unpack_from('<I', data, meta)[0] == 164
     else:
         assert header[8:11] == (1, 0, 0) and extra == 0 and end == start
     code = bytearray(data[start:start+size])
@@ -418,7 +418,7 @@ def check_directory(directory):
         verify((directory/(name+'.cod')).read_bytes(), SHELL)
     if files != programs:
         from rpi_arm_gui import CLI_ALIASES, COMMANDS, DIRECT, OPTIONAL
-        assert len(OPTIONAL) == 45 and len(DIRECT) == 63
+        assert len(OPTIONAL) == 45 and len(DIRECT) == 127
         aliases = {source: source for source in CLI_ALIASES}
         for command, source in (OPTIONAL | DIRECT).items():
             first = aliases.setdefault(source, command)
@@ -445,15 +445,21 @@ def check_directory(directory):
             entries = set(re.findall(r"RegisterModule\('([^']+)'", registry.read_text(encoding='utf-8')))
             assert migrated.isdisjoint(entries), sorted(migrated & entries)
         roots = arm_roots()
-        direct = {159, 194, 283, 291, 451, 474, 477, 482, 485, 577, 594, 679, 704, 747, 757,
+        direct = {21, 159, 194, 283, 291, 451, 474, 477, 482, 485, 577, 594, 679, 704, 747, 757,
                   768, 770, 772, 791, 798, 799, 800, 801, 802, 803, 820, 821, 823, 824, 832, 840,
                   217, 218, 230, 304, 317, 318, 319, 330, 350, 360, 578, 592, 593,
                   601, 614, 615, 662, 663, 751, 761,
-                  699, 700, 701, 702, 711, 712, 804, 805, 806, 807, 808, 809}
-        assert len(roots) == 136 and direct.isdisjoint(roots)
-        assert sum(dependency(root.source) is not None for root in roots.values()) == 39
-        assert {name for name in DIRECT if '.' not in name} == {'dry', 'crc', 'parity', 'xxx'}
-        assert {int(name.split('.')[-1]) for name in DIRECT if '.' in name} == direct - {159, 594, 679, 704}
+                  699, 700, 701, 702, 711, 712, 804, 805, 806, 807, 808, 809,
+                  180, 268, 386, 447, 450, 479, 505, 571, 596, 602, 613, 616,
+                  617, 648, 660, 661, 664, 665, 726, 727, 728, 731, 734, 738,
+                  742, 746, 748, 749, 753, 754, 755, 756, 758, 759, 763, 764,
+                  765, 766, 767, 769, 771, 774, 775, 776, 778, 779, 780, 794,
+                  797, 810, 811, 812, 813, 814, 815, 817, 818, 819, 826, 827,
+                  833, 834, 835}
+        assert len(roots) == 72 and direct.isdisjoint(roots)
+        assert sum(dependency(root.source) is not None for root in roots.values()) == 12
+        assert {name for name in DIRECT if '.' not in name} == {'dry', 'crc', 'parity', 'xxx', 'ex'}
+        assert {int(name.split('.')[-1]) for name in DIRECT if '.' in name} == direct - {21, 159, 594, 679, 704}
         for command in DIRECT:
             assert command in COMMANDS and command+'.pas' not in files
         for a,b in [('f.194', 'f.474'), ('genlib.770', 'genlib.772'), ('dry.291', 'dry.485'),
@@ -470,7 +476,12 @@ def check_directory(directory):
                               ('robot', (700, 702, 712)), ('r2', (699, 701, 711)),
                               ('sk86', (230, 330, 360)), ('l86', (217, 317)), ('lvme', (218, 319)),
                               ('link', (304, 318, 350)), ('vs', (751, 761)),
-                              ('shift', (614, 662)), ('sig', (601, 615, 663))]:
+                              ('shift', (614, 662)), ('sig', (601, 615, 663)),
+                              ('chess', (268, 479, 505)), ('lr', (810, 812, 814)),
+                              ('tetris', (811, 813, 815)), ('chain', (769, 771)),
+                              ('new', (613, 661)), ('newcond', (834, 835)),
+                              ('ve', (749, 759)), ('ped', (726, 727, 728)), ('ped', (742, 746)),
+                              ('tn', (602, 617, 665)), ('tl', (386, 616, 664))]:
             assert len({(directory/f'{family}.{slot}.cod').read_bytes() for slot in slots}) == 1, family
         for variants in [('robot.700', 'r2.699'), ('cave.804', 'udav.805'),
                          ('sk86.230', 'sk86.578', 'sk86.593'), ('l86.217', 'l86.592', 'lvme.218'),

@@ -27,29 +27,36 @@ def catalog(exports, addresses):
     return words([len(members)]) + b''.join(members), imports
 
 
+def write_initializers(output, libraries):
+    """Build module descriptors for exactly the requested MX slots."""
+    initializers = ['unit ExLibInit;', '{$mode objfpc}{$H+}', 'interface',
+                    'uses ExCodeTypes;']
+    bodies = ['implementation']
+    for n, source in sorted(libraries.items()):
+        text = source.read_text()
+        body = text.split('implementation', 1)[1]
+        head = f'procedure Init{n}(var Image: TCodeModule);'
+        init = body.split(f'procedure Run{n}(', 1)[0].split(head, 1)
+        if len(init) != 2 or not init[1].strip().endswith('end end;'):
+            raise ValueError(f'Unsupported initializer in {source}')
+        initializers.append(head)
+        bodies.append(head + init[1].rstrip())
+    (output/'exlibinit.pas').write_text('\n'.join(initializers+bodies+['end.', '']))
+
+
 def build(output, compiler, rtl, sources, libraries):
     # Keep kernel-owned module descriptors and their initialization separate
     # from the generated Run procedures. Wrapper units may also use a body
     # that does not have a slot of its own in the active module graph.
-    initializers = ['unit ExLibInit;', '{$mode objfpc}{$H+}', 'interface',
-                    'uses ExCodeTypes;']
-    bodies = ['implementation']
     exports = {}
     with TemporaryDirectory(dir=output) as temp:
         work = Path(temp)
         pending = []
         for n, source in sorted(libraries.items()):
-            text = source.read_text()
-            body = text.split('implementation', 1)[1]
-            head = f'procedure Init{n}(var Image: TCodeModule);'
-            init = body.split(f'procedure Run{n}(', 1)[0].split(head, 1)
-            if len(init) != 2 or not init[1].strip().endswith('end end;'):
-                raise ValueError(f'Unsupported initializer in {source}')
-            initializers.append(head)
             symbol = aot_entry(n, source)
             exports[n] = (symbol, parse_root(n, source, '').imports)
-            bodies.append(head + init[1].rstrip())
             pending.append(source)
+        write_initializers(output, libraries)
         units = set()
         while pending:
             path = pending.pop()
@@ -90,7 +97,6 @@ def build(output, compiler, rtl, sources, libraries):
             check_package(destination)
         result.replace(destination)
     write_graph(output, exports)
-    (output/'exlibinit.pas').write_text('\n'.join(initializers+bodies+['end.', '']))
 
 
 def write_graph(output, exports):
