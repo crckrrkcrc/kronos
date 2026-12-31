@@ -37,7 +37,8 @@ def check_dispatch(directory):
         hosted = launcher.read_text(encoding='utf-8')
         programs, _ = registry(work, direct_commands=DIRECT)
         bare = launcher.read_text(encoding='utf-8')
-        graphics = {477, 482, 798, 799, 800, 801, 802, 803, 840}
+        tile_games = {699, 700, 701, 702, 711, 712, 804, 805, 806, 807, 808, 809}
+        graphics = tile_games | {477, 482, 798, 799, 800, 801, 802, 803, 840}
         commands = [('pedGD', 832), ('f', 194), ('f', 474), ('genlib', 768),
                     ('genlib', 770), ('genlib', 772), ('genlib', 791),
                     ('abcFilter', 820), ('abcFilter', 823), ('abcsem', 821), ('abcsem', 824),
@@ -45,6 +46,12 @@ def check_dispatch(directory):
                     ('Speed', 747), ('Speed', 757), ('sort', 283), ('t', 477), ('t', 482),
                     ('testgraphics0', 840), ('piano', 799), ('piano', 801), ('piano', 803),
                     ('perc', 798), ('perc', 800), ('perc', 802)]
+        for family, slots in [('udav', (805, 807, 809)), ('cave', (804, 806, 808)),
+                              ('robot', (700, 702, 712)), ('r2', (699, 701, 711)),
+                              ('sk86', (230, 330, 360, 578, 593)), ('l86', (217, 317, 592)),
+                              ('lvme', (218, 319)), ('link', (304, 318, 350)), ('vs', (751, 761)),
+                              ('shift', (614, 662)), ('sig', (601, 615, 663))]:
+            commands.extend((family, slot) for slot in slots)
         for module, slot in commands:
             command = 'dry' if slot == 159 else f'{module.lower()}.{slot}'
             registration = f"RegisterModule('{command}.pas',[],0,nil,nil,@Launch{slot})"
@@ -71,10 +78,12 @@ def check_dispatch(directory):
                 62: 'NativeEditorMemory', 63: 'NativeEditorText', 64: 'NativeRegExpr',
                 74: 'NativeRealMath', 75: 'NativeSorts', 76: 'NativeFsWalk'}
     definitions = re.findall(r'^      (\d+): NativeDefinition;$', original, re.M)
-    assert len(definitions) == 29
+    assert len(definitions) == 21
     adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
     lib = (generated - roots.keys()) | adapters.keys() | LEGACY.keys()
-    assert len(lib) == 373 and 717 not in lib
+    # The m86 readers and VisModel are now confined to the hosted registry.
+    retired = {233, 235, 327, 331, 333, 334, 335, 363, 365, 579, 717, 750, 760}
+    assert len(lib) == 361 and lib.isdisjoint(retired)
     # @Definition is an import-only interface. The old .cod packages still
     # require the binding, but it does not supply an executable entry.
     declared = set(map(int, re.findall(r"Modules\[(\d+)\]\.Name := '@", original)))

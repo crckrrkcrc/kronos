@@ -106,8 +106,9 @@ try {
         $options = @()
         if ($Bare -and $TestCad) { $options += '--bare-cad' }
         elseif ($Bare -and $TestWrite) { $options += '--bare-write' }
+        elseif ($Bare -and $TestGraphics) { $options += '--bare-graphics' }
         elseif (-not $TestGui) { $options += '--' + $checks[0].Substring(4).ToLowerInvariant() }
-        if ($TestWrite) { $options += $card }
+        if ($TestWrite -or ($Bare -and $TestGraphics)) { $options += $card }
         & $Python $test @options $Qemu @vmArgs
     } else {
         & $Qemu @vmArgs
