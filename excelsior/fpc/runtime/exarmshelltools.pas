@@ -45,6 +45,11 @@ type
   TToolHeap = record
     Total,Free,Busy: Cardinal;
   end;
+  { shHeap with Value=0 copies just the original prefix. }
+  TToolMemory = record
+    Heap: TToolHeap;
+    Physical,Arm,Video: Cardinal;
+  end;
   TToolTask = record
     Id,Parent,StackBytes,CodeBytes,OpenFiles: LongInt;
     Mine,Privileged,Tty: LongBool;

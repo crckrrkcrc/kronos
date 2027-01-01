@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from test_rpi1_bare import ROOT_PROMPT, command, receive, serial
+from test_rpi1_bare import ROOT_PROMPT, check_memory, command, receive, serial
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parent.parent/'tools'))
@@ -261,7 +261,11 @@ def check_listing(vm, deep_path):
 
 
 def check_session(vm, deep_path):
-    issue(vm, b'version', b'Excelsior iV  v1.310')
+    version = issue(vm, b'version', b'Excelsior iV  v1.310')
+    assert len(version) == 2 and version[0] == b'Excelsior iV  v1.310  (c) 1990 KRONOS'
+    assert re.fullmatch(rb'commit ([0-9a-f]{12,64}|unknown) built \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC', version[1])
+    assert issue(vm, b'version', b'commit ') == version
+    assert issue(vm, b'dt -#', b'dt v1.6.0') == [b'  dt v1.6.0 (c) KRONOS', version[1]]
     issue(vm, b'ps -l', b'shell running user=su group=root +')
     shell = (rb'1 shell running user=su group=root \+ stack=524288 code=0 files=0 '
              rb'tty=terminal parent=0 elapsed=\d+ms info=su')
@@ -408,7 +412,6 @@ def verify(kernel, source, installer, apps, compiler=None, rtl=None):
                 (b'mknode -h', b'make device node utility'),
                 (b'chmode -h', b'change file protection utility'),
                 (b'mou -h', b'device mount utility'),
-                (b'dt -#', b'dt v1.6.0'),
                 (b'tmspo -h', b'time spooler utility'),
                 (b'patch -h', b'patch [options]'),
                 (b'patch -mem', b'patch: only XD files are supported'),
@@ -441,8 +444,7 @@ def verify(kernel, source, installer, apps, compiler=None, rtl=None):
             check_user(vm)
 
             def heap_busy():
-                lines = issue(vm, b'mem', b'busy ')
-                return int(next(line.split()[-1] for line in lines if line.startswith(b'total ')))
+                return check_memory(issue(vm, b'mem', b'busy '))
 
             before = heap_busy()
             issue(vm, b'pwd & delay 1', b'/\n')

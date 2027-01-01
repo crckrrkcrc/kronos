@@ -4,13 +4,14 @@ interface
 {$ifdef EX_RPI_BARE}
 uses osBlockDevice;
 procedure CheckRamXD1(const Disk: IBlockDevice);
+procedure CheckUpperHeap(AvailableStart: PtrUInt);
 {$endif}
 
 procedure CheckRpiContexts;
 
 implementation
 
-uses SysUtils, {$ifdef EX_RPI_BARE}ExBareTLS, ExTerminal, osFileSystem,{$else}Threads,{$endif} ExContext, ExKronos, osKernel, osLoader, ExRpiTimer, ExKernel, ExRpiLRK, ExPreemptProbe;
+uses SysUtils, {$ifdef EX_RPI_BARE}ExBareTLS, ExBareMemory, ExTerminal, osFileSystem,{$else}Threads,{$endif} ExContext, ExKronos, osKernel, osLoader, ExRpiTimer, ExKernel, ExRpiLRK, ExPreemptProbe;
 
 threadvar
   Tag: Integer;
@@ -732,6 +733,50 @@ end;
 var
   BssEnd: Byte; external name '_bss_end';
   HeapLimit: Byte; external name '__ex_heap_limit';
+
+procedure CheckUpperHeap(AvailableStart: PtrUInt);
+const
+  MiB = 1024*1024;
+var
+  Info: TBoardMemory;
+  Before,After: TFPCHeapStatus;
+  P: PByte;
+  Bytes: PtrUInt;
+begin
+  Require(DecodeMemory(0,192*MiB,192*MiB,64*MiB,Info) and
+    (Info.Physical=256*MiB),'256 MiB board');
+  Require(DecodeMemory(0,448*MiB,448*MiB,64*MiB,Info) and
+    (Info.Physical=512*MiB),'512 MiB board');
+  Require(DecodeMemory(0,192*MiB,224*MiB,32*MiB,Info) and
+    (Info.Physical=0),'unreported physical range');
+  Require(not DecodeMemory(1,192*MiB,192*MiB,64*MiB,Info),'non-zero ARM base');
+  Require(not DecodeMemory(0,64*MiB,192*MiB,64*MiB,Info),'ARM below boot stacks');
+  Require(not DecodeMemory(0,224*MiB,192*MiB,64*MiB,Info),'overlapping video memory');
+  Require(not DecodeMemory(0,448*MiB,448*MiB,High(Cardinal),Info),'video overflow');
+  Require(not DecodeMemory(0,448*MiB,448*MiB,0,Info),'empty video memory');
+  Info := BoardMemory;
+  Before := GetFPCHeapStatus;
+  Require(Info.Arm>AvailableStart,'ARM memory above XD1');
+  Require(Before.CurrHeapSize=PtrUInt(@HeapLimit)-((PtrUInt(@BssEnd)+7) and not PtrUInt(7))+
+    Info.Arm-AvailableStart,'expanded heap size');
+  { Request the entire upper span, including its two-word block header.
+    Touch both ends and force a split followed by coalescing on release. }
+  Bytes := Info.Arm-AvailableStart-2*SizeOf(PtrUInt);
+  P := GetMem(Bytes);
+  Require((P<>nil) and (PtrUInt(P)>=AvailableStart) and
+    (PtrUInt(P)+Bytes=Info.Arm),'upper allocation boundaries');
+  P[0] := $BA;
+  P[Bytes-1] := $ED;
+  Require((P[0]=$BA) and (P[Bytes-1]=$ED),'upper region readback');
+  Require(ReAllocMem(P,Bytes div 2)<>nil,'upper region split');
+  Require((ReAllocMem(P,Bytes)<>nil) and (P[0]=$BA),'upper region coalescing');
+  FreeMem(P);
+  After := GetFPCHeapStatus;
+  Require((Before.CurrHeapSize=After.CurrHeapSize) and
+    (Before.CurrHeapUsed=After.CurrHeapUsed) and
+    (Before.CurrHeapFree=After.CurrHeapFree),'upper region release');
+  WriteLn('ARM upper heap OK');
+end;
 
 procedure CheckBareHeap;
 const

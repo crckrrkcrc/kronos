@@ -17,6 +17,7 @@ type
   TJobAction = (jobWait,jobStop,jobKill);
   TToolVar = ExArmShellTools.TToolVar;
   TToolHeap = ExArmShellTools.TToolHeap;
+  TToolMemory = ExArmShellTools.TToolMemory;
   TToolTask = ExArmShellTools.TToolTask;
   TToolMount = ExArmShellTools.TToolMount;
   TToolLoad = ExArmShellTools.TToolLoad;
@@ -37,6 +38,7 @@ function IntegerArg(Index: LongInt): LongInt;
 function MaxDelay: LongInt;
 procedure Delay(Seconds: LongInt);
 procedure HeapInfo(out Heap: TToolHeap);
+procedure MemoryInfo(out Info: TToolMemory);
 function History(Id: LongInt): PAnsiChar;
 function LastError: PAnsiChar;
 function SelfId: LongInt;
@@ -131,6 +133,15 @@ end;
 procedure HeapInfo(out Heap: TToolHeap);
 begin
   CurrentApi^.Service(shHeap,0,@Heap)
+end;
+
+procedure MemoryInfo(out Info: TToolMemory);
+begin
+  { Older kernels only return the heap counters. }
+  Info.Physical := 0;
+  Info.Arm := 0;
+  Info.Video := 0;
+  CurrentApi^.Service(shHeap,SizeOf(Info),@Info)
 end;
 
 function History(Id: LongInt): PAnsiChar;

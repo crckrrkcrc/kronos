@@ -6,7 +6,7 @@ program Excelsior_RPi1;
 {$if defined(EX_RPI_BARE) and not defined(EX_BARE_SD)}
 {$define EX_BOOT_RAM}
 {$endif}
-uses {$ifdef EX_RPI_BARE}BootRPi, ExRpiBoot, ExBareTLS, ExRpiDrivers,{$endif}
+uses {$ifdef EX_RPI_BARE}BootRPi, ExRpiBoot, ExBareTLS, ExRpiDrivers, ExBareMemory,{$endif}
      {$ifdef EX_RPI_TIMER}ExRpiTimer,{$endif}
      {$ifndef EX_RPI_BARE}
      {$ifdef EX_QEMU}ExQemuSD,{$endif} RaspberryPi, Ultibo, GlobalConst, Platform, Threads,
@@ -59,9 +59,20 @@ begin
 end;
 
 {$ifdef EX_RPI_BARE}
+var
+  MainTop: Byte; external name '__ex_main_top';
+
 procedure BootBare(const Device: IBlockDevice; Writable: Boolean);
 var Ports: TBootPorts;
+    AvailableStart: PtrUInt;
 begin
+  {$ifdef EX_BOOT_RAM}
+  AvailableStart := ImageAddress+PtrUInt(Device.Size);
+  {$else}
+  AvailableStart := PtrUInt(@MainTop);
+  {$endif}
+  InitBoardMemory(AvailableStart);
+  {$ifdef EX_RPI_TEST_CONTEXT}CheckUpperHeap(AvailableStart);{$endif}
   Ports := TRpiDrivers.Create;
   try BootShellDevice(Device,@startShell,nil,Writable,Ports)
   finally Ports.Free end;

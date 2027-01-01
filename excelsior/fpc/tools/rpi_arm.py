@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -378,7 +379,24 @@ def is_program(source):
     return False
 
 
-def compile_program(source, work, compiler, rtl, shell=False, *, extra_flags=()):
+def build_commit():
+    try:
+        commit = subprocess.check_output(['git', 'rev-parse', '--short=12', 'HEAD'],
+                                         cwd=Path(__file__).resolve().parents[1],
+                                         stderr=subprocess.DEVNULL, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return 'unknown'
+    return commit if re.fullmatch('[0-9a-f]{12,64}', commit) else 'unknown'
+
+
+def build_info():
+    epoch = os.getenv('SOURCE_DATE_EPOCH')
+    timestamp = datetime.now(timezone.utc) if epoch is None else datetime.fromtimestamp(int(epoch), timezone.utc)
+    return (f"const BuildCommit = '{build_commit()}';\n"
+            f"      BuildTimeUTC = '{timestamp:%Y-%m-%d %H:%M:%S} UTC';\n")
+
+
+def compile_program(source, work, compiler, rtl, shell=False, *, extra_flags=(), info=None):
     # Keep the application SysUtils ahead of the embedded RTL and outside
     # the PPU paths used by other programs and translated modules.
     private = Path(tempfile.mkdtemp(dir=work, prefix='program-'))
@@ -392,6 +410,9 @@ def compile_program(source, work, compiler, rtl, shell=False, *, extra_flags=())
         startup = profile/'sysutils.pas'
         api = private/'exarmapi.o'
     subprocess.run([*flags, startup], check=True)
+    if source.stem in ('dt', 'version'):
+        (private/'exbuildinfo.inc').write_text(info if info is not None else build_info(), encoding='ascii')
+        flags.append(f'-Fi{private}')
     subprocess.run([*flags, '-Cn', source], check=True)
     obj = private/(source.stem+'.o')
     # --gc-sections drops INITFINAL along with the stock startup. The
@@ -414,11 +435,12 @@ def build(output, compiler, rtl, cad, generated_dir=None):
     with tempfile.TemporaryDirectory(dir=output) as temp:
         work = Path(temp)
         flags = compiler_flags(rtl, work)
+        info = build_info()
         for source in programs:
             name = cli_name(source)
             kind = SHELL if name in ('shell', 'login') or name in SHELL_COMMANDS else CLI
             if source.parent.name == 'programs' or is_program(source):
-                objects = compile_program(source, work, compiler, rtl, shell=kind == SHELL)
+                objects = compile_program(source, work, compiler, rtl, shell=kind == SHELL, info=info)
             else:
                 subprocess.run([compiler, *flags, source], check=True)
                 objects = [work / (source.stem+'.o')]

@@ -70,6 +70,30 @@ def check_rtl(vm):
     return boot
 
 
+def check_memory(lines):
+    labels = (b'Physical RAM', b'ARM memory', b'VideoCore', b'Heap total', b'Heap used', b'Heap free')
+    if len(lines) != 8 or lines[-2] != b'Free Pascal heap (bytes)':
+        raise AssertionError(f'Unexpected mem output: {lines!r}')
+    sizes = []
+    for label, line in zip(labels, lines):
+        size = re.fullmatch(label + rb' +(\d+\.\d\d) MiB', line)
+        if not size:
+            raise AssertionError(f'Invalid memory size: {line!r}')
+        sizes.append(float(size[1]))
+    physical, arm, video, total, busy, free = sizes
+    if physical != 512 or physical != arm+video or not 128 < total < arm or not video:
+        raise AssertionError(f'Unexpected raspi1ap memory layout: {sizes!r}')
+    status = re.fullmatch(rb'total (\d+)  free (\d+)  busy (\d+)', lines[-1])
+    if not status:
+        raise AssertionError(f'Invalid heap counters: {lines[-1]!r}')
+    counters = tuple(map(int, status.groups()))
+    if not all(counters) or counters[0] != counters[1] + counters[2]:
+        raise AssertionError(f'Inconsistent heap counters: {lines[-1]!r}')
+    if any(abs(size - count / 2**20) > 0.005001 for size, count in zip((total, free, busy), counters)):
+        raise AssertionError(f'Unexpected MiB conversion: {lines!r}')
+    return counters[2]
+
+
 def check_shell(kernel, image):
     with serial(command(kernel, image)) as vm:
         boot = check_rtl(vm)
@@ -79,7 +103,7 @@ def check_shell(kernel, image):
         vm.stdin.write(b'z')
         boot.extend(receive(vm, ROOT_PROMPT))
         boot = boot.splitlines()
-        for marker in (b'ARM heap OK', b'ARM application preemption OK', b'ARM contexts OK',
+        for marker in (b'ARM heap OK', b'ARM upper heap OK', b'ARM application preemption OK', b'ARM contexts OK',
                        b'ARM native preemption OK', b'ARM LRK preemption OK',
                        b'ARM preemption OK', b'XD1 RAM bounds OK', b'PL011 deadline OK'):
             if marker not in boot:
@@ -88,14 +112,9 @@ def check_shell(kernel, image):
         time.sleep(0.25)
         vm.stdin.write(b'mem\r')
         lines = receive(vm, ROOT_PROMPT).splitlines()
-        if lines[:2] != [b'mem', b'Free Pascal heap (bytes)'] or len(lines) != 4:
+        if lines[0] != b'mem':
             raise AssertionError(f'Unexpected mem output: {lines!r}')
-        status = re.fullmatch(rb'total (\d+)  free (\d+)  busy (\d+)', lines[2])
-        if not status:
-            raise AssertionError(f'Invalid heap counters: {lines[2]!r}')
-        total, free, busy = map(int, status.groups())
-        if not free or not busy or total != free + busy:
-            raise AssertionError(f'Inconsistent heap counters: {lines[2]!r}')
+        check_memory(lines[1:-1])
         for line, expected in ((b'ls', b'bin/'), (b'pwd', b'/'),
                                (b'ls /bin', b'shell.cod'), (b'pwd', b'/'),
                                (b'echo background & ps ; wait $SON', b'background')):
