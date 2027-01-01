@@ -344,8 +344,10 @@ begin
       if D<>Fall then begin SetPlayer(S,A,D,X*6,Y*5); Exit end
     end else begin
       D:=Direction(S,A.Dir,X,Y);
-      if D=Fall then SetPlayer(S,A,Fall,X*6,Y*5)
-      else if (D=Idle) and Centre then begin A.Wanted:=Idle; Exit end
+      if D<>A.Dir then begin
+        if D=Fall then SetPlayer(S,A,Fall,X*6,Y*5)
+        else if (D=Idle) and Centre then begin A.Wanted:=Idle; Exit end
+      end
     end
   end;
   case A.Dir of

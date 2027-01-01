@@ -265,6 +265,17 @@ def check_games(key, start, wait_for):
     wait_for(lambda frame: not initial(frame), 'Lode Runner movement', 15)
     close_game()
 
+    # Exclude the blinking hero on row 6. One step right drops him onto
+    # the box at (13, 8), where the wall stops him. Guards keep moving.
+    panel = (0, 150, 800, 285)
+    launch('lr.810.pas level=63', '9adba71dfa3e4ccf342727c0c5b744938f345a0413250d849279504527e5e92c')
+    key('right')
+    landing = (382, 307, 406, 318)
+    wait_for(lambda frame: sha256(frame.crop(landing).tobytes()).hexdigest() ==
+             '3f3282421fb9cf28744edb8d8951e8ef9da3e2ab63f344fac2dfa63e7bf0b826',
+             'Lode Runner landing on level 63', 15)
+    close_game()
+
     panel = (0, 150, 800, 450)
     initial = launch('tetris.811.pas', '57cc7634b8bf3fd949cf00067a344cf27d6a72212d83091f1c7de6369f3d3253')
     key('y')

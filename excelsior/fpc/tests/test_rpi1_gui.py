@@ -105,7 +105,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
     def start(command, predicate, timeout=125):
         for char in command:
             key({'.': 'dot', ' ': 'spc', '$': 'shift-4', '-': 'minus', '/': 'slash',
-                 '_': 'shift-minus'}.get(char, char))
+                 '_': 'shift-minus', '=': 'equal'}.get(char, char))
         started = time.monotonic()
         key('ret', 0)
         frame = wait_for(predicate, command + ' frame', timeout, 0.12)
