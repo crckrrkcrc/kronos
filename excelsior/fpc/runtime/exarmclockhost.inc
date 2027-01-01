@@ -13,7 +13,7 @@ function ArmReadKey(var Call: TInvocation; Mode: Integer): Integer;
 var Buf: array[0..0] of Byte;
     Sequence: RawByteString;
     Old: TTerminalState;
-    Change,Editing,Raw: Boolean;
+    Change,Editing,Raw,PreserveCR: Boolean;
     Prefix: Byte;
 begin
   if Call.PendingKeys<>'' then begin
@@ -22,13 +22,14 @@ begin
     Exit
   end;
   Raw := (Mode=clkEditorKey) and not Call.Task.Background;
-  Editing := (Mode=1) or Raw;
+  Editing := (Mode=1) or Raw or (Mode=clkTextKey);
+  PreserveCR := Raw or (Mode=clkTextKey);
   Change := not Call.Task.Background and TerminalHandle(StdInputHandle);
   if Change then begin
     if Raw then BeginKeyInput(Old) else BeginKeyInput(Old,interruptibleInput)
   end;
   try
-    if Call.Task.IO.Read(Buf)<>1 then Exit(-1);
+    if Call.Task.IO.Read(Buf,PreserveCR)<>1 then Exit(-1);
     if not Raw then Call.Task.BreakKey(Buf[0]);
     if not Editing and (Buf[0]=10) then Buf[0] := 13;
     if Editing and (Buf[0]=127) then Buf[0] := 8;
@@ -36,7 +37,7 @@ begin
     if Prefix in [0,27,$9B] then begin
       Sequence := '';
       while (Length(Sequence)<8) and ArmKeyReady(Call,30) do begin
-        if Call.Task.IO.Read(Buf)<>1 then Break;
+        if Call.Task.IO.Read(Buf,PreserveCR)<>1 then Break;
         Sequence := Sequence+AnsiChar(Buf[0]);
         if Length(Sequence)=1 then begin
           if (Prefix<>27) or not (Sequence[1] in ['[','O','?']) then Break
@@ -87,7 +88,14 @@ begin
     clkReady: Reply := Ord(ArmKeyReady(Call,0));
     clkIsTty: begin
       if Call.Task.IO.Output=nil then Reply := Ord(TerminalHandle(StdOutputHandle))
-      else Reply := Ord(Call.Task.IO.Output.IsTty)
+      else Reply := Ord(Call.Task.IO.Output.IsTty);
+      {$ifdef EX_BARE_GUI}
+      if Reply<>0 then
+        case Value of
+          ttyColumns: Reply := ExBareDisplay.Cols;
+          ttyRows: Reply := ExBareDisplay.Rows
+        end;
+      {$endif}
     end;
     clkStyle: begin
       if not (Value in [0,1,2]) then InvalidBuffer;

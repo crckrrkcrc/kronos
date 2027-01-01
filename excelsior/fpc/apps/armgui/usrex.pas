@@ -199,7 +199,7 @@ var
       Dec(Depth)
     end;
     Flush;
-    Result:=osKernel.ClockOp(clkReadKey,1,nil);
+    Result:=osKernel.ClockOp(clkReadKey,clkTextKey,nil);
     if Result<0 then begin Quit:=True; Exit(-1) end;
     if Recording<>0 then begin
       if Macro.Count=MaxMacro then begin Notice('MACRO TOO LONG'); Recording:=0 end

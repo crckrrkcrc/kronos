@@ -21,6 +21,7 @@ begin
       Exit(Ord('a')+Usage-4);
     end;
     30..56: begin
+      if (Usage=49) and ((Modifiers and $11)<>0) then Exit(28);
       if (Usage=43) and Shift then Exit(149);
       if Shift then Exit(Ord(Shifted[Usage-29]));
       Exit(Ord(Plain[Usage-29]));

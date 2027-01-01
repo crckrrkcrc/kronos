@@ -158,7 +158,7 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             check_games(key, start, wait_for)
         request('quit')
         return
-    if mode in ('editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model', 'libraries', 'dictionary',
+    if mode in ('editor', 'bare-editor', 'apps', 'arc', 'create', 'replace', 'remove', 'model', 'libraries', 'dictionary',
                 'large-dictionary', 'pascal', 'more', 'ped-cli'):
         def type_line(line):
             for char in line:
@@ -339,31 +339,190 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             type_line('exit')
             wait_for(lambda frame: row(frame, 3).tobytes() == row(boot, 0).tobytes(),
                      'volume flush and shell exit', 45)
-        elif mode == 'editor':
-            # Use a new document on the private SD card. WordMaker uses
-            # green text. Compare its glyphs to the shell's grey echo.
-            def glyphs(frame, line):
+        elif mode in ('editor', 'bare-editor'):
+            # Compare the ink of "axb" to the shell's grey echo. On bare ARM
+            # both green and white stand out on the green channel over black.
+            def glyphs(frame, line, column=0, light=False, count=3):
                 # The editor can underline the first cell with its cursor
                 # on the bottom scanline. Compare only the ink of "axb".
-                cells = row(frame, line, 3)
-                return cells.crop((0, 0, cells.width, cells.height - 1)).convert('L').point(
-                    lambda value: 255 if value < 190 else 0).tobytes()
+                cells = row(frame, line, column+count)
+                cells = cells.crop((column*8, 0, cells.width, cells.height - 1))
+                if light:
+                    return cells.getchannel('G').point(lambda value: 255 if value > 190 else 0).tobytes()
+                return cells.convert('L').point(lambda value: 255 if value < 190 else 0).tobytes()
 
+            def colours(area):
+                return {colour for _, colour in area.getcolors()}
+
+            bare = mode == 'bare-editor'
+            # The bare console has a four-pixel border and a bottom status line.
+            status = (boot.height - 8) // 16 - 1 if bare else 23
+            prompt_line = status if bare else 24
+            black, white, green = (0, 0, 0), (255, 255, 255), (0, 255, 0)
             type_line('echo axb')
             reference = wait_for(lambda frame: shell(frame, 3), 'reference text', 20)
             expected = glyphs(reference, 2)
             type_line('wm.789.pas axb')
-            wait_for(lambda frame: glyphs(frame, 23) == expected, 'WordMaker create prompt', 45)
-            for name in ('y', 'a', 'b', 'left', 'x', 'ctrl-k', 'x'):
+            wait_for(lambda frame: glyphs(frame, status, light=bare) == expected, 'WordMaker create prompt', 45)
+            for name in ('y', 'a', 'b', 'left', 'x'):
                 key(name)
-            wait_for(lambda frame: shell(frame, 24) and glyphs(frame, 8) == expected,
+            if bare:
+                document = wait_for(lambda frame: glyphs(frame, 8, light=True) == expected,
+                                    'WordMaker text under the main menu', 20)
+                # The cursor rests on the third character after insertion.
+                assert colours(row(document, 8, 2)) == {black, green}, 'WordMaker text colours'
+                title = row(document, 0, 76)
+                assert colours(title) == {black, white}, 'WordMaker menu colours'
+                assert colours(row(document, status, 76)) == {black, white}, 'WordMaker status'
+                key('ctrl-j')
+                wait_for(lambda frame: glyphs(frame, 0, light=True) == expected, 'WordMaker hide menu')
+                key('ctrl-j')
+                wait_for(lambda frame: row(frame, 0, 76) == title and glyphs(frame, 8, light=True) == expected,
+                         'WordMaker restore menu')
+                for prefix in ('ctrl-q', 'ctrl-k', 'ctrl-backslash'):
+                    key(prefix)
+                    wait_for(lambda frame: row(frame, 0, 76) != title and
+                             colours(row(frame, 0, 76)) == {black, white}, 'WordMaker ' + prefix + ' menu')
+                    key('spc')
+                    wait_for(lambda frame: row(frame, 0, 76) == title, 'WordMaker main menu')
+            key('ctrl-k')
+            key('x')
+            wait_for(lambda frame: shell(frame, prompt_line) and glyphs(frame, 8, light=bare) == expected,
                      'edited text and exit', 60)
             type_line('wm.789.pas axb')
-            wait_for(lambda frame: not shell(frame, 24) and glyphs(frame, 8) == expected,
+            wait_for(lambda frame: not shell(frame, prompt_line) and glyphs(frame, 8, light=bare) == expected,
                      'WordMaker reopened text', 45)
             key('ctrl-k')
             key('x')
-            wait_for(lambda frame: shell(frame, 24), 'second WordMaker exit', 60)
+            wait_for(lambda frame: shell(frame, prompt_line), 'second WordMaker exit', 60)
+            if bare:
+                # The two 49-column windows share a one-cell gutter. Sample
+                # unused cells away from the mouse and the selection marks.
+                def paper(frame, col, line):
+                    return frame.getpixel((4 + col*8, 4 + line*16))
+
+                blue, red, yellow = (0, 0, 255), (255, 0, 0), (255, 255, 0)
+                # Work on the manual in memory only. Ctrl+Q X moves to the
+                # last visible line. Both ends of the line must fit at once.
+                columns = (boot.width - 8) // 8
+                last_tab = (columns - 5) // 8
+                type_line('wm.789.pas /graph/wm.doc')
+                wait_for(lambda frame: row(frame, 0, 76) == title and
+                         colours(row(frame, status, 76)) == {black, white}, 'WordMaker manual', 45)
+                for menu in (True, False):
+                    if not menu:
+                        key('ctrl-j')
+                    for name in ('ctrl-q', 'x', 'home', 'a', 'x', 'b'):
+                        key(name)
+                    for _ in range(last_tab):
+                        key('tab')
+                    for name in ('a', 'x', 'b'):
+                        key(name)
+                    wait_for(lambda frame: glyphs(frame, status-1, light=True) == expected and
+                             glyphs(frame, status-1, last_tab*8, light=True) == expected and
+                             colours(row(frame, status, 76)) == {black, white},
+                             'WordMaker last text row ' + ('with menu' if menu else 'without menu'), 20)
+                for name in ('ctrl-k', 'q', 'y'):
+                    key(name)
+                wait_for(lambda frame: shell(frame, status), 'WordMaker discard manual edits', 45)
+
+                # The prompt stays on the bottom row as the console scrolls.
+                # Require the old prompt on the echoed command line as well.
+                type_line('mkdir kctest')
+                wait_for(lambda frame: shell(frame, status-1) and shell(frame, status), 'KC test directory', 20)
+                type_line('cd kctest')
+                wait_for(lambda frame: shell(frame, status-1) and not shell(frame, status) and
+                         row(frame, status, 4) == row(boot, 1, 4), 'KC working directory', 20)
+                type_line('wm.789.pas sample')
+                wait_for(lambda frame: colours(row(frame, status, 6)) == {black, white},
+                         'WordMaker sample prompt', 45)
+                for name in ('y', 'a', 'x', 'b', 'ret', 'a', 'x', 'b', 'ctrl-k', 'x'):
+                    key(name)
+                wait_for(lambda frame: row(frame, status, 4) == row(boot, 1, 4), 'KC sample file', 45)
+                type_line('kc.279.pas')
+                panels = wait_for(lambda frame: paper(frame, 20, 2) == red and
+                                  paper(frame, 70, 2) == blue and paper(frame, 70, 32) == blue,
+                                  'Kronos Commander side-by-side panels', 30)
+                for col in (0, 48, 50, 98):
+                    edge = panels.crop((4+col*8, 36, 12+col*8, 52))
+                    assert colours(edge) == {black, white}, 'KC vertical frame'
+                assert paper(panels, 49, 2) == black
+                assert paper(panels, 20, 3) == blue
+                key('down')
+                wait_for(lambda frame: paper(frame, 20, 3) == red, 'KC select sample')
+                key('3')
+                viewer = wait_for(lambda frame: paper(frame, 70, 32) == blue and
+                                  glyphs(frame, 0, light=True) == expected and
+                                  glyphs(frame, 1, light=True) == expected, 'KC view sample on blue', 15)
+                assert colours(row(viewer, 0, 3)) == {blue, white}, 'KC viewer colours'
+                key('spc')
+                wait_for(lambda frame: paper(frame, 20, 3) == red and paper(frame, 70, 32) == blue,
+                         'KC return from viewer', 15)
+                key('9')
+                wait_for(lambda frame: paper(frame, 2, 0) == yellow and paper(frame, 2, 2) == red,
+                         'KC Left menu')
+                key('right')
+                wait_for(lambda frame: paper(frame, 16, 0) == yellow and paper(frame, 2, 0) == black,
+                         'KC Files menu')
+                key('esc')
+                wait_for(lambda frame: row(frame, 0, 75) == row(panels, 0, 75) and paper(frame, 20, 3) == red,
+                         'KC close menu and keep selection')
+                key('4')
+                wait_for(lambda frame: glyphs(frame, 0) == expected and
+                         row(frame, 23, 72).convert('L').histogram()[0] > 72*8*12,
+                         'KC edit sample in ex.pas', 45)
+                key('a')
+                key('ret')
+                key('ctrl-e')
+                wait_for(lambda frame: paper(frame, 20, 3) == red and paper(frame, 70, 32) == blue,
+                         'KC return from ex.pas', 45)
+                key('3')
+                first_letter = glyphs(reference, 2, count=1)
+                wait_for(lambda frame: glyphs(frame, 0, light=True, count=1) == first_letter and
+                         row(frame, 0, 3).crop((8, 0, 24, 16)).getcolors() == [(256, blue)] and
+                         glyphs(frame, 1, light=True) == expected and
+                         glyphs(frame, 2, light=True) == expected,
+                         'KC saved sample in viewer', 15)
+                key('spc')
+                wait_for(lambda frame: paper(frame, 20, 3) == red, 'KC return to selected file')
+                key('tab')
+                switched = wait_for(lambda frame: paper(frame, 20, 2) == blue and paper(frame, 70, 2) == red,
+                                    'KC switch to right panel')
+                key('7')
+                type_line('axb')
+                key('end')
+                wait_for(lambda frame: paper(frame, 70, 4) == red and paper(frame, 20, 4) == blue,
+                         'KC select new directory on the right', 15)
+                key('ret')
+                wait_for(lambda frame: paper(frame, 70, 2) == red and
+                         frame.crop((20, 20, 300, 36)) == switched.crop((20, 20, 300, 36)) and
+                         glyphs(frame, 1, 60) == expected,
+                         'KC open directory on the right', 15)
+                # Save the active side on the private card and check both
+                # normal startup and the original -p override.
+                for name in ('9', 'right', 'right', 'right', 'down', 'ret'):
+                    key(name)
+                wait_for(lambda frame: colours(row(frame, 35, 11)) == {black, white}, 'KC save setup', 15)
+                key('spc')
+                key('0')
+                key('ret')
+                wait_for(lambda frame: row(frame, 0, 4) == row(boot, 1, 4), 'KC exit after save', 20)
+                type_line('kc.279.pas')
+                wait_for(lambda frame: paper(frame, 70, 2) == red and paper(frame, 20, 2) == blue,
+                         'KC restored active side', 30)
+                key('0')
+                key('ret')
+                wait_for(lambda frame: row(frame, 0, 4) == row(boot, 1, 4), 'KC exit with setup', 20)
+                type_line('kc.279.pas -p')
+                wait_for(lambda frame: paper(frame, 20, 2) == red and paper(frame, 70, 2) == blue,
+                         'KC default side with -p', 30)
+                key('0')
+                key('ret')
+                wait_for(lambda frame: row(frame, 0, 4) == row(boot, 1, 4), 'KC exit', 20)
+                type_line('pwd')
+                wait_for(lambda frame: row(frame, 2, 4) == row(boot, 1, 4) and
+                         row(frame, 1, 7) == row(frame, 0, 10).crop((3*8, 0, 10*8, 16)),
+                         'working directory and console colours after KC', 15)
         else:
             type_line('echo Hello World')
             reference = wait_for(lambda frame: shell(frame, 3), 'reference text', 20)
@@ -777,7 +936,7 @@ def check_write(command, card, bare=False):
 
 
 if __name__ == '__main__':
-    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--bare-cad', '--graphics', '--bare-graphics', '--editor', '--apps', '--write', '--bare-write') else 'gui'
+    mode = sys.argv[1][2:] if sys.argv[1] in ('--cad', '--bare-cad', '--graphics', '--bare-graphics', '--editor', '--bare-editor', '--apps', '--write', '--bare-write') else 'gui'
     args = sys.argv[2:] if mode != 'gui' else sys.argv[1:]
     if mode in ('write', 'bare-write', 'bare-graphics'):
         card = Path(args[0])

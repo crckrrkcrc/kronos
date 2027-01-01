@@ -26,7 +26,7 @@ type
     procedure Open(K: TExKernel; HostInput: Boolean = True);
     procedure DetachInput;
     procedure Commit;
-    function Read(var Buf: array of Byte): Integer;
+    function Read(var Buf: array of Byte; PreserveCR: Boolean=False): Integer;
     procedure WriteBytes(const Data: array of Byte; Count: Integer);
     procedure Write(const Text: UTF8String);
     procedure WriteLn(const Text: UTF8String);
@@ -35,7 +35,7 @@ type
     property Input: TExBIO read FIn;
   end;
 
-function ReadBIO(K: TExKernel; F: TExBIO; var Buf: array of Byte; Count: Integer): Cardinal;
+function ReadBIO(K: TExKernel; F: TExBIO; var Buf: array of Byte; Count: Integer; PreserveCR: Boolean=False): Cardinal;
 function FileDiagnostic(Code: Cardinal; const Path: string): string;
 procedure Check(Code: Cardinal; const Path: string);
 
@@ -114,16 +114,16 @@ begin
   if FOut <> nil then Check(FOut.Close,FRedirect.Output);
 end;
 
-function ReadBIO(K: TExKernel; F: TExBIO; var Buf: array of Byte; Count: Integer): Cardinal;
+function ReadBIO(K: TExKernel; F: TExBIO; var Buf: array of Byte; Count: Integer; PreserveCR: Boolean): Cardinal;
 begin
   repeat
-    Result := F.Read(Buf,Count);
+    Result := F.Read(Buf,Count,PreserveCR);
     if not F.IsTty or (Result <> K_not_ready) then Exit;
     K.WaitIO(F.TerminalFD,ioReadable);
   until False;
 end;
 
-function TExStdIO.Read(var Buf: array of Byte): Integer;
+function TExStdIO.Read(var Buf: array of Byte; PreserveCR: Boolean): Integer;
 var Code: Cardinal;
     I: Integer;
 begin
@@ -132,7 +132,7 @@ begin
   begin
     if not FHostInput then Exit(0);
     repeat
-      Code := TryHostRead(StdInputHandle,Buf[0],Length(Buf),Result);
+      Code := TryHostRead(StdInputHandle,Buf[0],Length(Buf),Result,PreserveCR);
       if Code = K_not_ready then FKernel.WaitIO(StdInputHandle,ioReadable);
     until Code <> K_not_ready;
     if Code <> K_no_data then Check(Code,'stdin');
@@ -142,7 +142,7 @@ begin
   end;
   if FIn.IsTty then
   begin
-    Code := ReadBIO(FKernel,FIn,Buf,Length(Buf));
+    Code := ReadBIO(FKernel,FIn,Buf,Length(Buf),PreserveCR);
     if Code = K_no_data then Exit(0);
     Check(Code,'stdin');
     for I:=0 to FIn.IoLen-1 do Buf[I]:=FKernel.KeyboardMap[Buf[I]];

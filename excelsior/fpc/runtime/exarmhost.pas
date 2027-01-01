@@ -16,7 +16,7 @@ uses Classes, ExArmServices, ExArmApi, ExLoader, ExFiles, ExFileTypes, ExFsWalk,
      ExArmAdmin, ExArmClock, ExArmPatch, ExTT2Keys, osBlockDevice,
      ExArmShell, ExArmShellTools, ExKernel, ExTskArgs
      {$ifdef EX_RPI_BARE}, ExBareMemory{$endif}
-     {$ifdef EX_BARE_GUI}, ExArmFile, ExArmGui, ExRpiCAD, ExRpiGraph, ExPed, ExValues,
+     {$ifdef EX_BARE_GUI}, ExBareDisplay, ExArmFile, ExArmGui, ExRpiCAD, ExRpiGraph, ExPed, ExValues,
      ExArmModel, ExFootprints, ExArmLegacy, ExArmGrammar, ExArmArchive, ExFormats,
      ExScreen, ExBMG, ExFonts, ExPmWM{$endif};
 
