@@ -34,6 +34,7 @@ const
   BCM2835_MAILBOX_STATUS_EMPTY = $40000000;
   BCM2835_MBOX_RESPONSE_CODE_SUCCESS = $80000000;
   BCM2835_MBOX_TAG_RESPONSE_CODE = $80000000;
+  BCM2835_MBOX_TAG_GET_ARM_MEMORY = $00010005;
   BCM2835_MBOX_TAG_GET_VC_MEMORY = $00010006;
   BCM2835_MBOX_TAG_ALLOCATE_BUFFER = $00040001;
   BCM2835_MBOX_TAG_GET_PITCH = $00040008;
@@ -66,7 +67,44 @@ type
     Status: LongWord;
   end;
 
+{ Boot-time property requests use persistent 16-byte aligned storage.
+  The firmware can still write the answer after a timeout. }
+function MailboxRequest(Message: Pointer; Bytes: LongWord): Boolean;
+
 implementation
+uses SysUtils;
+
+procedure Barrier; assembler; nostackframe;
+asm
+  mov r0,#0
+  mcr p15,#0,r0,cr7,cr10,#5
+end;
+
+function MailboxRequest(Message: Pointer; Bytes: LongWord): Boolean;
+const
+  Inbox: PBCM2835MailboxRegisters = Pointer(BCM2835_MAILBOX0_REGS_BASE);
+  Outbox: PBCM2835MailboxRegisters = Pointer(BCM2835_MAILBOX1_REGS_BASE);
+var Data,Answer: LongWord;
+    Started: QWord;
+begin
+  Result := False;
+  if (PtrUInt(Message) and 15<>0) or (Message=nil) then Exit;
+  Data := PtrUInt(Message) or BCM2835_MAILBOX0_CHANNEL_PROPERTYTAGS_ARMVC;
+  Started := GetTickCount64;
+  while (Outbox^.Status and BCM2835_MAILBOX_STATUS_FULL)<>0 do
+    if GetTickCount64-Started>=500 then Exit;
+  Barrier;
+  Outbox^.Data := Data;
+  repeat
+    if GetTickCount64-Started>=500 then Exit;
+    if (Inbox^.Status and BCM2835_MAILBOX_STATUS_EMPTY)<>0 then Continue;
+    Answer := Inbox^.Data;
+    if Answer=Data then Break;
+  until False;
+  Barrier;
+  Result := (PLongWord(Message)[0]=Bytes) and
+    (PLongWord(Message)[1]=BCM2835_MBOX_RESPONSE_CODE_SUCCESS);
+end;
 
 const
   Compare2Offset = PtrUInt(@PBCM2835SystemTimerRegisters(nil)^.C2);

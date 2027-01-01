@@ -2,6 +2,8 @@ program Dt;
 {$mode objfpc}{$H+}{$B-}{$J-}
 uses ExArmClock, ExArmCopy, StdIO, tskArgs, BIO, osKernel;
 
+{$I exbuildinfo.inc}
+
 procedure Run;
 const
   SyntaxText = 'syntax of string TIME:'#10+
@@ -13,7 +15,7 @@ const
   DayNames = 'MonTueWedThuFriSatSun';
   Left = 131; Right = 130; Up = 128; Down = 129;
   Escape = 27; Enter = 13;
-  Columns: array[0..5] of Integer = (27,31,35,38,41,45);
+  FieldOffsets: array[0..5] of Integer = (6,10,14,17,20,24);
 var
   Fields: TArmDate;
   Stamp,Length,Key: LongInt;
@@ -53,7 +55,8 @@ var
     Dec(Weekday,(Weekday div 7)*7);
     if Tty then begin
       Op(clkStyle,1+Ord(Timer));
-      Text(#27'[24;21H'#27'[7m')
+      if Edit or Timer then Text(#13);
+      Text(#27'[7m')
     end else if not Edit then Text('                    ');
     Text(' ');
     Name := DayNames;
@@ -86,7 +89,10 @@ var
 
     procedure Position;
     begin
-      if Tty then begin Text(#27'[24;'); Number(Columns[Field]); Text('H'); Flush end
+      if Tty then begin
+        Text(#13#27'['); Number(FieldOffsets[Field]); Text('C');
+        Flush
+      end
     end;
 
     function LastDay: Integer;
@@ -237,7 +243,8 @@ begin
     Exit
   end;
   if tskArgs.HasFlag('-','#') then begin
-    Text('  dt v1.6.0 /25-Apr-91/ (c) KRONOS'#10);
+    Text('  dt v1.6.0 (c) KRONOS'#10);
+    Text('commit ' + BuildCommit + ' built ' + BuildTimeUTC + #10);
     Exit
   end;
   Stamp := Op(clkTime);

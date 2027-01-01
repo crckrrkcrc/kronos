@@ -115,6 +115,12 @@ def check_clock(vm, first_boot):
         output = receive(vm, ROOT_PROMPT)
         if expected not in output[len(line)+1:] or (not expected and output.splitlines() != [line, ROOT_PROMPT]):
             raise AssertionError(f'Unexpected answer to {line!r}: {output!r}')
+        return output[len(line)+1:]
+
+    def show_date(line, expected):
+        output = issue(line, expected)
+        if not output.startswith(b'\x1b[7m ') or b'\x1b[27m\x1b[0K\n' not in output:
+            raise AssertionError(f'Expected the date on the current line: {output!r}')
 
     # A configured zero address is distinct from an unset host. The next
     # boot starts with a fresh kernel even though it uses the same XD disk.
@@ -126,22 +132,29 @@ def check_clock(vm, first_boot):
         issue(b'sethost h=2', b'HALT 141')
         issue(b'dt 29/02/2001', b'illegal time/date specification')
         for key, year in [(b'+', b'1989.'), (b'-', b'1987.')]:
-            issue(b'dt 01/01/2020', b'2020.')
+            show_date(b'dt 01/01/2020', b'2020.')
             vm.stdin.write(b'dt -e\r')
-            receive(vm, b'\x1b[24;27H')
+            receive(vm, b'\r\x1b[6C')
             vm.stdin.write(b'\x1b[D')
-            receive(vm, b'\x1b[24;45H')
+            receive(vm, b'\r\x1b[24C')
             vm.stdin.write(key+b'\r')
             if year not in receive(vm, ROOT_PROMPT):
                 raise AssertionError(year)
-        issue(b'dt 29/02/2000,13:14.15', b'Tue  Feb 29  13:14.')
+        show_date(b'dt 29/02/2000,13:14.15', b'Tue  Feb 29  13:14.')
         vm.stdin.write(b'dt -e\r')
-        receive(vm, b'\x1b[24;27H')
+        receive(vm, b'\r\x1b[6C')
         vm.stdin.write(b'+')
-        receive(vm, b'\x1b[24;27H')
+        receive(vm, b'\r\x1b[6C')
         vm.stdin.write(b'\x1b')
         receive(vm, ROOT_PROMPT)
-        issue(b'dt', b'Tue  Feb 29  13:')
+        show_date(b'dt', b'Tue  Feb 29  13:')
+        issue(b'pwd', b'/\n')
+        vm.stdin.write(b'dt -c\r')
+        receive(vm, b'\x1b[?25l')
+        vm.stdin.write(b'x')
+        timer = receive(vm, ROOT_PROMPT)
+        if b'\r\x1b[7m Tue  Feb 29' not in timer or b'\x1b[?25h' not in timer:
+            raise AssertionError(f'Expected timer on the current line: {timer!r}')
         issue(b'echo x >/armcli.short')
         issue(b'tmspo /armcli.short', b'tmspo.read():  (defErrors 163)')
         issue(b'rm /armcli.short')

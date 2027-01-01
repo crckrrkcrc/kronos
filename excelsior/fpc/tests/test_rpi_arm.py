@@ -1,6 +1,7 @@
 """Verify the Pi 1 application packer and optionally a complete output directory."""
 
 import argparse
+import os
 from pathlib import Path
 import re
 import struct
@@ -12,7 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_arm import (ABI, AOT, CLI, COD, HEADER, LIBRARY, MAGIC, MX, SHELL, SHELL_COMMANDS, VERSION,
-                     arm_roots, checksum, cli_name, cli_sources, compile_program, is_program, module_ids,
+                     arm_roots, build_commit, checksum, cli_name, cli_sources, compile_program, is_program, module_ids,
                      pack, package, publish, relocations, user_source)
 
 
@@ -151,6 +152,7 @@ def check_failed_build():
             else:
                 raise AssertionError('Published over an output directory')
         with (patch('rpi_arm.compile_program', return_value=[]),
+              patch('rpi_arm.build_commit', return_value='unknown') as commit,
               patch('rpi_arm.pack', return_value=b'new'),
               patch('rpi_arm.subprocess.run'),
               patch('rpi_arm_gui.COMMANDS', ()),
@@ -163,6 +165,7 @@ def check_failed_build():
             else:
                 raise AssertionError('Registry generation failure was ignored')
             generate.assert_called_once()
+            commit.assert_called_once()
         assert snapshot(output)==before
 
 
@@ -345,9 +348,25 @@ def check_commands():
                 raise AssertionError(f'Accepted duplicate command {duplicate}')
 
 
+def check_build_commit():
+    with patch('subprocess.check_output', return_value='0123456789abc\n'):
+        assert build_commit() == '0123456789abc'
+    with patch('subprocess.check_output', return_value="invalid'"):
+        assert build_commit() == 'unknown'
+    with patch('subprocess.check_output', side_effect=FileNotFoundError):
+        assert build_commit() == 'unknown'
+    with patch('subprocess.check_output', side_effect=subprocess.CalledProcessError(128, 'git')):
+        assert build_commit() == 'unknown'
+
+
 def check_programs(compiler, rtl):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
+        with patch.dict(os.environ, SOURCE_DATE_EPOCH='0'), patch('rpi_arm.build_commit', return_value='0123456789ab'):
+            for name in ('version', 'dt'):
+                objects = compile_program(ROOT/'apps/arm'/(name+'.pas'), folder, compiler, rtl, shell=name=='version')
+                assert b'commit 0123456789ab built 1970-01-01 00:00:00 UTC' in objects[0].read_bytes()
+
         def compile_source(name, text, shell=False):
             directory = folder/'session' if shell else folder
             directory.mkdir(exist_ok=True)
@@ -526,6 +545,7 @@ if __name__ == '__main__':
     if bool(args.compiler) != bool(args.rtl):
         parser.error('--compiler and --rtl must be supplied together')
     check_commands()
+    check_build_commit()
     check_user_modules()
     if args.compiler:
         check_programs(args.compiler, args.rtl)

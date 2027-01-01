@@ -3,6 +3,11 @@ unit ExRpiRam;
 interface
 uses osBlockDevice;
 
+const
+  { QEMU loads the byte count independently of the untrusted XD header. }
+  LengthAddress = $08000000;
+  ImageAddress = LengthAddress+$200;
+
 function OpenRamXD1: IBlockDevice;
 
 
@@ -10,9 +15,6 @@ implementation
 uses SysUtils;
 
 const
-  { QEMU loads the byte count independently of the untrusted XD header. }
-  LengthAddress = $08000000;
-  ImageAddress = LengthAddress+$200;
   MaxImageBytes = 64*1024*1024;
 
 type

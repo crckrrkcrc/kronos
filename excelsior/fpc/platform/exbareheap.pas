@@ -3,6 +3,7 @@ unit ExBareHeap;
 interface
 
 procedure InstallBareHeap(Start,Limit: Pointer);
+procedure ExtendBareHeap(Start,Limit: PtrUInt);
 
 implementation
 
@@ -26,7 +27,7 @@ const
   SmallCount = SmallLimit div 8;
 
 var
-  HeapEnd: PtrUInt;
+  HeapEnd,UpperEnd: PtrUInt;
   Bins: array[0..SmallCount+31-8] of PBlock;
   SmallMap: DWord;
   Status: TFPCHeapStatus;
@@ -42,7 +43,10 @@ function Following(Block: PBlock): PBlock; inline;
 var Address: PtrUInt;
 begin
   Address := PtrUInt(Block)+(Block^.Span and not FreeFlag);
-  if Address<HeapEnd then Result := PBlock(Address) else Result := nil;
+  { The stacks, translation table and optional RAM disk separate the two
+    regions. No boundary tag may be read or written across that gap. }
+  if (Address=HeapEnd) or (Address=UpperEnd) then Exit(nil);
+  Result := PBlock(Address);
 end;
 
 { Exact 8-byte classes through 256 bytes. Larger ARM spans use bits 8..31. }
@@ -245,6 +249,25 @@ begin
   Result.TotalUncommitted := Snapshot.CurrHeapFree;
   Result.TotalFree := Snapshot.CurrHeapFree;
   Result.Unused := Snapshot.CurrHeapFree;
+end;
+
+procedure ExtendBareHeap(Start,Limit: PtrUInt);
+var First: PBlock;
+begin
+  if (UpperEnd<>0) or (Start<=HeapEnd) or (Start>High(PtrUInt)-AlignMask) then Exit;
+  Start := (Start+AlignMask) and not AlignMask;
+  Limit := Limit and not AlignMask;
+  if (Limit<=Start) or (Limit-Start<MinSpan) then Exit;
+  Inc(CriticalDepth);
+  UpperEnd := Limit;
+  First := PBlock(Start);
+  First^.Previous := nil;
+  First^.Span := Limit-Start;
+  Inc(Status.CurrHeapSize,First^.Span);
+  Status.MaxHeapSize := Status.CurrHeapSize;
+  Status.CurrHeapFree := Status.CurrHeapSize-Status.CurrHeapUsed;
+  LinkFree(First);
+  Dec(CriticalDepth);
 end;
 
 procedure InstallBareHeap(Start,Limit: Pointer);

@@ -60,12 +60,6 @@ var
   PointerX,PointerY,Buttons: Integer;
   Active,GraphMouse: TPointerDevice;
 
-procedure Barrier; assembler; nostackframe;
-asm
-  mov r0,#0
-  mcr p15,#0,r0,cr7,cr10,#5
-end;
-
 procedure DrawCaret(Col,Row: Integer; Visible: Boolean; Ink: Cardinal);
 var X,Y: Integer;
 begin
@@ -82,8 +76,6 @@ end;
 
 function ConfigureScreen: Boolean;
 const
-  Inbox: PBCM2835MailboxRegisters = Pointer(BCM2835_MAILBOX0_REGS_BASE);
-  Outbox: PBCM2835MailboxRegisters = Pointer(BCM2835_MAILBOX1_REGS_BASE);
   { Property channel: set geometry, select little-endian BGR (ARGB32),
     allocate a page-aligned buffer and return its actual row stride. }
   Request: TMessage = (SizeOf(TMessage),0,
@@ -96,8 +88,7 @@ const
     BCM2835_MBOX_TAG_GET_VC_MEMORY,8,0,0,0,0,0);
 var
   Msg: ^TMessage;
-  Address,Data,Answer,Base,Bytes: LongWord;
-  Started: QWord;
+  Address,Base,Bytes: LongWord;
   function Response(Index: Integer; Size: LongWord): Boolean;
   begin
     Result:=(Msg^[Index]=Request[Index]) and
@@ -107,20 +98,7 @@ begin
   Result:=False;
   Msg:=Pointer((PtrUInt(@Storage)+15) and not PtrUInt(15));
   Msg^:=Request;
-  Data:=PtrUInt(Msg) or BCM2835_MAILBOX0_CHANNEL_PROPERTYTAGS_ARMVC;
-  Started:=GetTickCount64;
-  while (Outbox^.Status and BCM2835_MAILBOX_STATUS_FULL)<>0 do
-    if GetTickCount64-Started>=500 then Exit;
-  Barrier;
-  Outbox^.Data:=Data;
-  while True do begin
-    if GetTickCount64-Started>=500 then Exit;
-    if (Inbox^.Status and BCM2835_MAILBOX_STATUS_EMPTY)<>0 then Continue;
-    Answer:=Inbox^.Data;
-    if Answer=Data then Break;
-  end;
-  Barrier;
-  if (Msg^[0]<>SizeOf(TMessage)) or (Msg^[1]<>BCM2835_MBOX_RESPONSE_CODE_SUCCESS) or
+  if not MailboxRequest(Msg,SizeOf(TMessage)) or
      not Response(2,8) or not Response(7,8) or not Response(12,4) or
      not Response(16,4) or not Response(20,8) or not Response(25,4) or
      not Response(29,8) or

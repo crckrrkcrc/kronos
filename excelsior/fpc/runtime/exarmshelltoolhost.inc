@@ -13,7 +13,8 @@ var Allowed: set of Byte;
     Jobs: TStringArray;
     List: TTaskList;
     WithUsers: Boolean;
-    Heap: TToolHeap;
+    Memory: TToolMemory;
+    MemorySize: PtrUInt;
     Request: TToolMount;
     Dir,Device,LabelText: string;
     Env: TExEnvironment;
@@ -197,13 +198,25 @@ begin
           Task.Kernel.Delay(Value*TicksPerSecond)
         end;
         shHeap: begin
-          CheckWords(Space,Address,SizeOf(Heap));
+          case Value of
+            0: MemorySize := SizeOf(TToolHeap);
+            SizeOf(TToolMemory): MemorySize := SizeOf(TToolMemory);
+          else InvalidBuffer end;
+          CheckWords(Space,Address,MemorySize);
+          Memory := Default(TToolMemory);
           with GetFPCHeapStatus do begin
-            Heap.Total := CurrHeapSize;
-            Heap.Free := CurrHeapFree;
-            Heap.Busy := CurrHeapUsed
+            Memory.Heap.Total := CurrHeapSize;
+            Memory.Heap.Free := CurrHeapFree;
+            Memory.Heap.Busy := CurrHeapUsed
           end;
-          System.Move(Heap,Pointer(Address)^,SizeOf(Heap))
+          {$ifdef EX_RPI_BARE}
+          with BoardMemory do begin
+            Memory.Physical := Physical;
+            Memory.Arm := Arm;
+            Memory.Video := Video
+          end;
+          {$endif}
+          System.Move(Memory,Pointer(Address)^,MemorySize)
         end;
         shHistory: ReturnLine(Task.History(Value));
         shLastError: ReturnLine(LastError);
