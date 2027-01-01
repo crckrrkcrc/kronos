@@ -94,8 +94,7 @@ const
 begin
   case Code of
     -1: Result:=#27'[24~';
-    13: Result:=#10;
-    1..12,14..127: Result:=AnsiChar(Code);
+    1..127: Result:=AnsiChar(Code);
     128..149: Result:=#27+Suffix[Code];
     else Result:=''
   end

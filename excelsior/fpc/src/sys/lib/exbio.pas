@@ -84,7 +84,7 @@ type
     property IsDevice: Boolean read FDevice;
     property IsTty: Boolean read FTty;
     function Seek(Offset,Origin: Integer): Cardinal;
-    function Read(var Buf: array of Byte; Count: Integer): Cardinal;
+    function Read(var Buf: array of Byte; Count: Integer; PreserveCR: Boolean=False): Cardinal;
     function Write(const Buf: array of Byte; Count: Integer): Cardinal;
     function GetStr(var Buf: array of Byte; Offset: Integer): Cardinal;
     function PutStr(const Buf: array of Byte; Offset: Integer): Cardinal;
@@ -801,7 +801,7 @@ begin
   Result := K_ok;
 end;
 
-function TExBIO.Read(var Buf: array of Byte; Count: Integer): Cardinal;
+function TExBIO.Read(var Buf: array of Byte; Count: Integer; PreserveCR: Boolean): Cardinal;
 var R: TXDRequest;
     Block: TBytes;
     N,Skip: Integer;
@@ -811,7 +811,7 @@ begin
   if not FRead then Exit(K_sec_vio);
   if (Count < 0) or (Count > Length(Buf)) then Exit(K_bad_parm);
   if Count = 0 then Exit(K_ok);
-  if FTty then Exit(TryHostRead(FTerminal,Buf[0],Count,FIoLen));
+  if FTty then Exit(TryHostRead(FTerminal,Buf[0],Count,FIoLen,PreserveCR));
   if FDevice then
   begin
     if FPos>=Shared.Size then Exit(K_no_data);

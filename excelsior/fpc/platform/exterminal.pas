@@ -25,7 +25,7 @@ function HostReady(H: THandle; Writing: Boolean): Boolean;
 {$endif}
 function DecodeKey(const Sequence: string): Integer;
 function TerminalHandle(H: THandle): Boolean;
-function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integer): Cardinal;
+function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integer; PreserveCR: Boolean=False): Cardinal;
 function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: Integer): Cardinal;
 
 implementation
@@ -162,9 +162,18 @@ end;
 
 {$endif}
 
-function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integer): Cardinal;
+function TryHostRead(H: THandle; var Buf; Count: Integer; out Transferred: Integer; PreserveCR: Boolean): Cardinal;
+{$ifdef EX_BARE_GUI}
+var I: Integer;
+{$endif}
 begin
   Result := Transfer(H,@Buf,Count,False,Transferred);
+  {$ifdef EX_BARE_GUI}
+  { Keep Enter distinct from Ctrl+J for editors, even across a pending key. }
+  if (Result=0) and not PreserveCR then
+    for I:=0 to Transferred-1 do
+      if PByte(@Buf)[I]=13 then PByte(@Buf)[I]:=10;
+  {$endif}
 end;
 
 function TryHostWrite(H: THandle; const Buf; Count: Integer; out Transferred: Integer): Cardinal;

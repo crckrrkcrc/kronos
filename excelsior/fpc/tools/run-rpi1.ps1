@@ -105,6 +105,7 @@ try {
         $test = Join-Path $PSScriptRoot '..\tests\test_rpi1_gui.py'
         $options = @()
         if ($Bare -and $TestCad) { $options += '--bare-cad' }
+        elseif ($Bare -and $TestEditor) { $options += '--bare-editor' }
         elseif ($Bare -and $TestWrite) { $options += '--bare-write' }
         elseif ($Bare -and $TestGraphics) { $options += '--bare-graphics' }
         elseif (-not $TestGui) { $options += '--' + $checks[0].Substring(4).ToLowerInvariant() }
