@@ -4,7 +4,6 @@ import csv
 import re
 import struct
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from hosted_apps import build
 from hosted_audit import MAJOR, APPS, ROOT
 from rpi_extra import EXTRA, build as build_extra
@@ -167,14 +166,21 @@ def launchers(directory, bare=False):
     return programs
 
 
-def generate(directory, bare=False, compiler=None, rtl=None):
+def generate(directory, bare=False):
     programs = launchers(directory, bare)
-    cad_modules(directory, programs, bare, compiler, rtl)
+    if bare:
+        pending = aot_commands(programs, bare=True)
+        if pending:
+            raise ValueError(f'No CLI implementation for {pending}')
+    else:
+        cad_modules(directory, programs)
     build_extra(directory)
     fonts(directory)
     return programs
 
 
+# Format and adapter fixtures for tests/test_rpi_lib.py. Bare applications
+# and the hosted CAD dispatcher do not require a separate user library.
 def arm_bindings(output, slots, libraries):
     from rpi_arm import module_ids
     ids = module_ids()
@@ -368,7 +374,7 @@ def legacy_module(output, slot, name):
     return unit
 
 
-def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
+def cad_modules(output, programs):
     # Keep module IDs: generated Run procedures refer to the original slot numbers.
     static = Path('runtime/static')
     names = (static / 'exstaticuses.inc').read_text().split(',')
@@ -379,12 +385,11 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
     roots = ('bcad', 'SIOqqBUS', 'TT2ANSI', 'Keyboard', 'Terminal')
     pending = [next(i for i, unit in units.items() if unit == f'ExAot{i}_{root}')
                for root in roots]
-    entries = aot_commands(programs, bare)
+    entries = aot_commands(programs, False)
     pending.extend(number for _,number in entries)
     dispatcher = (static / 'exstatic.inc').read_text()
     services = set(map(int,re.findall(r"Modules\[(\d+)\]\.Name := '@",dispatcher)))
     used = set()
-    imported = set()
     while pending:
         index = pending.pop()
         if index in used or index in services:
@@ -392,52 +397,9 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
         used.add(index)
         source = sources[units[index].lower()].read_text()
         targets = set(map(int, re.findall(r'Imports\[\d+\]\.Target := (\d+);', source)))
-        imported.update(targets)
         pending.extend(targets)
 
-    external = {}
-    libraries = {}
-    if bare:
-        from rpi_arm import arm_roots, module_ids
-        from rpi_lib import build as build_library
-        external = arm_roots(programs)
-        identities = module_ids()
-        commands = {n: cmd for cmd,n in entries}
-        for n, root in external.items():
-            if n not in used or n in imported or commands[n].removesuffix('.pas') != root.command:
-                raise ValueError(f'Expected a registered leaf program for slot {n}')
-            if f'      {n}: Run{n}(PC, Direct);\n' not in dispatcher:
-                raise ValueError(f'Custom dispatcher for ARM slot {n}')
-        # A slot can have a native service, a generated body or both. The
-        # bCad dispatcher handles selected PCs natively, including in USR builds.
-        adapters = {slot: adapter for slot, (_, adapter, _) in USER_MODULES.items() if slot in used}
-        for number in re.findall(r'^      (\d+): NativeDefinition;$', dispatcher, re.M):
-            if int(number) in used:
-                adapters[int(number)] = 'Definition'
-        for slot, adapter in adapters.items():
-            native = f'      {slot}: Native{adapter};\n'
-            if dispatcher.count(native) != 1:
-                raise ValueError(f'Expected the hosted {adapter} dispatcher')
-            dispatcher = dispatcher.replace(native, f'      {slot}: Run{slot}(PC, Direct);\n')
-        generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', dispatcher)))
-        libraries = {n: sources[units[n].lower()] for n in (generated & used) - external.keys()}
-        legacy = legacy_modules(dispatcher)
-        used.update(legacy)
-        for slot in legacy:
-            dispatcher = re.sub(rf'^    Modules\[{slot}\]\.Name := .*$', f'    Init{slot}(Modules[{slot}]);',
-                                dispatcher, flags=re.M)
-        arms = ''.join(f'      {slot}: Run{slot}(PC, Direct);\n' for slot in sorted(legacy))
-        dispatcher = dispatcher.replace("    else Trap('static module')", arms+"    else Trap('static module')")
-        with TemporaryDirectory(dir=output) as temp:
-            for slot, name in legacy.items():
-                libraries[slot] = legacy_module(Path(temp), slot, name)
-            arm_bindings(output, used | services, libraries)
-            for slot in adapters:
-                libraries[slot] = user_module(libraries[slot], Path(temp), slot)
-            build_library(output, compiler, rtl, sources, libraries)
-    linked = sorted(used - external.keys() - libraries.keys())
-    (output / 'exstaticuses.inc').write_text(
-        ('  ExLibInit, ExArmBindings,\n' if bare else '') + ''.join(f'  {units[n]},\n' for n in linked))
+    (output / 'exstaticuses.inc').write_text(''.join(f'  {units[n]},\n' for n in sorted(used)))
     # Drop unused initializers and complete case arms including nested CAD handlers.
     lines = []
     keep = True
@@ -447,27 +409,12 @@ def cad_modules(output, programs, bare=False, compiler=None, rtl=None):
             n = int(match[1])
             if n not in used:
                 continue
-            if n in external:
-                root = external[n]
-                imports = ','.join(map(str, root.imports))
-                stamp = identities[n][1]
-                line = (f"    LoadArmRoot({n},'{root.name}','{root.command}',"
-                        f"${stamp:08X},Modules[{n}],[{imports}]);\n")
-        if bare and line.startswith("  procedure RunBlock;"):
-            # Resolve after the last Init, including native services.
-            if lines[-1] != '  end;\n':
-                raise ValueError('Unknown InitModules terminator')
-            lines.insert(-1, '    BindArmModules;\n')
         arm = re.match(r'^      (\d+): ', line)
         if arm:
             keep = int(arm[1]) in used
-            if int(arm[1]) in external:
-                line = f'      {arm[1]}: RunArmRoot(PC, Direct);\n'
         elif line.startswith('    else Trap('):
             keep = True
         if keep:
-            if bare:
-                line = re.sub(r'\bRun(\d+)\(PC, Direct\);', r'RunArmRoot(PC, Direct, ArmLibraryEntry(\1));', line)
             lines.append(line)
     (output / 'exstatic.inc').write_text(''.join(lines))
 
@@ -490,10 +437,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--bare', action='store_true')
-    parser.add_argument('--compiler')
-    parser.add_argument('--rtl', type=Path)
     args = parser.parse_args()
-    if args.bare and not (args.compiler and args.rtl):
-        parser.error('--bare requires --compiler and --rtl')
     args.directory.mkdir(parents=True, exist_ok=True)
-    generate(args.directory, args.bare, args.compiler, args.rtl)
+    generate(args.directory, args.bare)

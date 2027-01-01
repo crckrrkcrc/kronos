@@ -14,6 +14,7 @@ const
   clkScan = 5;
   clkDelayMs = 6;
   clkReadKey = 7;  { 0 maps LF to CR, 1 maps DEL to BS. EOF returns -1. }
+  clkEditorKey = 2;  { clkReadKey mode for foreground editors that bind Ctrl-C/U/X. }
   clkReady = 8;
   clkIsTty = 9;
   clkStyle = 10;   { Track reset and cursor restoration on task exit. }

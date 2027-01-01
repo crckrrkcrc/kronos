@@ -27,6 +27,7 @@ type
     Active,InDirectory,HasEntry,Writable: Boolean;
     FileData,DeviceData: TBytes;
     Device,Output: string;
+    Backing: TExBIO;
     Replacing: Boolean;
     Written: Integer;
   end;
@@ -374,6 +375,7 @@ type
     procedure DispatchLine(Line: RawByteString); override;
   public
     procedure RunArgs;
+    function RunLine(const Line: RawByteString): Integer;
   end;
 
 procedure TArmShell.ChangePrivilege(Enabled: Boolean);
@@ -393,6 +395,25 @@ begin
   { Preserve token boundaries. Joining and reparsing ARGS would turn
     quoted text into shell operators. }
   ExecuteTokens(Task.Args.Raw,Default(TRedirect),False,nil);
+end;
+
+function TArmShell.RunLine(const Line: RawByteString): Integer;
+begin
+  DispatchLine(Line);
+  Result:=ShellResult
+end;
+
+function ExecuteLine(var Call: TInvocation; const Line: RawByteString): Integer;
+var Shell: TArmShell;
+begin
+  if Call.Pending<>'' then begin
+    Call.Task.IO.Write(Call.Pending);
+    Call.Pending:=''
+  end;
+  Shell:=TArmShell.Create(Call.Task);
+  try
+    Result:=Shell.RunLine(Line)
+  finally Shell.Free end
 end;
 
 procedure ExecuteArgs(var Call: TInvocation);
@@ -606,6 +627,10 @@ begin
     {$endif}
     Call.Reader.Free;
     Call.PatchFile.Free;
+    if Call.CopyState<>nil then begin
+      Call.Task.Files.RemoveMessages(Call.CopyState);
+      Call.CopyState.Backing.Free
+    end;
     Call.CopyState.Free;
     FreeListing(Call);
     Call.Order.Free;

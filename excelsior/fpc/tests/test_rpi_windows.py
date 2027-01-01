@@ -60,6 +60,18 @@ def check_update(gui, folder):
     assert name not in {n for n,_,_ in entries}
     entries.append((name, volume.store_file(data,0,0), mkxd.D_FILE))
     volume.write_dir(0, entries, 0, 0)
+    arm_id = next(i for n,i,_ in volume.read_dir(lookup(volume, 'bin')) if n=='arm')
+    arm = volume.inode(arm_id)
+    packages = volume.read_dir(arm)
+    assert 'exuserlib.cod' not in {n for n,_,_ in packages}
+    # Keep retired files on old user cards. Native updates own only the
+    # packages they install and must not overwrite arbitrary directory entries.
+    legacy = b'old library marker'
+    packages.append(('exuserlib.cod', volume.store_file(legacy, 0, 0), mkxd.D_FILE))
+    volume.write_dir(arm_id, packages, arm.ctime, arm.wtime)
+    # mkxd.write_dir creates a fresh inode. Restore the Pascal installer's
+    # access mask so the simulated old directory is safe to update.
+    struct.pack_into('<i', volume.data, volume._inode_off(arm_id)+13*4, arm.pro)
     pwd = lookup(volume, 'bin', 'arm', 'pwd.cod')
     original = (gui/'bin-arm/pwd.cod').read_bytes()
     assert volume.read_file(pwd) == original and len(original)>128
@@ -90,6 +102,7 @@ def check_update(gui, folder):
         result = mkxd.Volume(image.read())
     assert result.read_file(lookup(result, 'bin', 'arm', 'pwd.cod')) == original
     assert result.read_file(lookup(result, name)) == data
+    assert result.read_file(lookup(result, 'bin', 'arm', 'exuserlib.cod')) == legacy
     print('MBR, FAT16 copies, XD1, native update, backup and installer rollback OK')
 
 

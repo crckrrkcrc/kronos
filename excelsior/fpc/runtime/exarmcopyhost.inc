@@ -11,7 +11,7 @@ var
   Name: RawByteString;
   Status: Cardinal;
   Mode: TExBits;
-  Item: TFileNode;
+  Item,Other: TFileNode;
   Owner: TUserCode;
   Flags: TCopyOptions;
   Copied: Boolean;
@@ -63,6 +63,30 @@ var
     end
   end;
 
+  { Keep the writer pinned until the task exits. Opening through the
+    ordinary file table applies the caller's permissions and writer lock. }
+  procedure PublishDisk;
+  var Stream: TExBIO;
+  begin
+    if Session.Backing<>nil then InvalidBuffer;
+    Text:=ReadText(Call.Space,PtrUInt(Request.Source));
+    Dest:=ReadText(Call.Space,PtrUInt(Request.Target));
+    if (Value<48) or (Value mod 8<>0) or (Value>MaxFileBytes div 512) then InvalidBuffer;
+    if not SuperUser(Call.Task.Files.User) then begin Reply:=K_sec_vio; Exit end;
+    Reply:=LongInt(Call.Task.Files.Stat(Dest,Item));
+    if Reply<>K_ok then Exit;
+    if Item.Kind<>nkFile then begin Reply:=K_bad_parm; Exit end;
+    Stream:=TExBIO.Create(Call.Task.Files);
+    try
+      Reply:=LongInt(Stream.Open(Dest,'rw'));
+      if Reply=K_ok then Reply:=LongInt(Stream.PublishDisk(Text,Value));
+      if Reply=K_ok then begin
+        Session.Backing:=Stream;
+        Stream:=nil
+      end
+    finally Stream.Free end
+  end;
+
   {$I exarmcopyio.inc}
 
 begin
@@ -73,7 +97,7 @@ begin
     Cursor := DataBase+ValueLimit;
     Limit := DataBase+NodeLimit
   end;
-  if (Op<cmStart) or (Op>cmFileError) then InvalidBuffer;
+  if (Op<cmStart) or (Op>cmSameFile) then InvalidBuffer;
   if Call.CopyState=nil then Call.CopyState := TCopySession.Create;
   Session := Call.CopyState;
   Reply := 0;
@@ -82,6 +106,33 @@ begin
     System.Move(Pointer(Address)^,Request,SizeOf(Request))
   end;
   case Op of
+    cmPublishDisk: PublishDisk;
+    cmPublishMessages: begin
+      if Session.Replacing then InvalidBuffer;
+      if Length(Session.FileData)>1024*1024 then Reply:=K_too_large
+      else begin
+        Text:=ReadText(Call.Space,PtrUInt(Request.Source));
+        SetString(Name,PAnsiChar(Pointer(Session.FileData)),Length(Session.FileData));
+        Reply:=LongInt(Call.Task.Files.PublishMessages(Text,Name,Session))
+      end
+    end;
+    cmReadMessages: begin
+      if Session.Replacing then InvalidBuffer;
+      Text:=ReadText(Call.Space,PtrUInt(Request.Source));
+      if not Call.Task.Files.ReadMessages(Text,Name) then Reply:=K_no_entry
+      else begin
+        Request.Size:=Length(Name);
+        SetLength(Session.FileData,Request.Size);
+        if Request.Size>0 then System.Move(Name[1],Session.FileData[0],Request.Size)
+      end
+    end;
+    cmCommand: Reply:=ExecuteLine(Call,Pattern);
+    cmHistory: begin
+      try
+        Request.Target:=Export(Call.Task.History(Value));
+        Reply:=1
+      except on E: ECommandError do Request.Target:=nil end
+    end;
     cmStart: begin
       Session.InDirectory := False;
       Session.HasEntry := False;
@@ -121,6 +172,19 @@ begin
       Text := Pattern;
       if not Session.HasEntry then Session.Tree.RestartDir;
       Request.Target := Export(DecodePath(Session.Tree.Substitute(EncodePath(Text))))
+    end;
+    cmSameFile: begin
+      Text:=ReadText(Call.Space,PtrUInt(Request.Source));
+      Dest:=ReadText(Call.Space,PtrUInt(Request.Target));
+      Status:=Call.Task.Files.Stat(Text,Item);
+      if Status<>K_no_entry then begin
+        Check(Status,Text);
+        Status:=Call.Task.Files.Stat(Dest,Other);
+        if Status<>K_no_entry then begin
+          Check(Status,Dest);
+          Reply:=Ord((Item.Device=Other.Device) and (Item.Number=Other.Number))
+        end
+      end
     end;
     cmStat: begin
       Text := ReadText(Call.Space,PtrUInt(Request.Source));

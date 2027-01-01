@@ -55,7 +55,7 @@ begin
   Result:=AtWord+N*Width
 end;
 
-procedure PCBIndex;
+procedure PCBIndex(BlockPadded:Boolean=False);
 var I,J,T,A,N,Id,Cursor: Integer;
 
   procedure Require(Count: Integer);
@@ -107,7 +107,12 @@ begin
       PCBNet(Id)
     end
   end;
-  if Cursor<>Used then Bad
+  if Cursor<>Used then begin
+    { cds/pedModel.WrModel flushes the complete last 4096-byte buffer.
+      Its tail may contain bytes from the preceding block. }
+    if not BlockPadded or (Used<>((Cursor+1023) and not 1023)) then Bad;
+    Used:=Cursor
+  end
 end;
 
 procedure PCBLoad(Path: PAnsiChar);

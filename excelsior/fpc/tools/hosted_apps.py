@@ -141,11 +141,27 @@ RPI_HELP = {
 }
 
 
-def help_check(name, rpi=False):
+ARM_HELP = {
+    'msdos.137': 'image=FILE PATH LOCAL [-w|-c]  Extract, overwrite or create. Use -m/-d image=FILE PATH for mkdir/delete.',
+    'cpm.250': 'image=FILE  Extract CP/M files into the current directory.',
+    'ipecho.140': 'frame=REQUEST [out=REPLY]  Echo one local frame.',
+    'pc.144': 'frame=REQUEST disk=IMAGE [out=REPLY]  Exchange frames with a local disk image.',
+    'pcn.145': 'frame=REQUEST disk=IMAGE [out=REPLY] [c=CHANNEL]  Exchange frames with a local disk image.',
+    'msflx': 'image=FILE  Browse a FAT image. Esc exits.',
+    'msex': 'image=FILE  Browse a FAT image. F10 exits.',
+    'msex.336': 'image=FILE  Browse a FAT image. F10 exits.',
+    **{f'abc.{n}': '[FILE]  Use a writable copy of vvv.abc. /? help, /e suspend, /q quit.'
+       for n in range(836,840)},
+}
+
+
+def help_check(name, rpi=False, direct=False):
     if name not in HELP:
         return ''
     help_text = HELP[name]
-    if rpi:
+    if direct and name in ARM_HELP:
+        help_text = ARM_HELP[name]
+    elif rpi:
         help_text = RPI_HELP.get(name, help_text)
         if help_text == FLOPPY:
             help_text = r'[device]  Browse read-only C:\fd0.img. F10 exits.'
@@ -208,7 +224,7 @@ def build(out, *, rpi=False, skip=(), extra=(), user_commands=(), direct_command
                     check = ("  if (Length(T.Args.Raw)=1) and (T.Args.Raw[0]='-h') then begin\n"
                              f"    T.IO.WriteLn('usage: {name}.pas [arguments]  F12 exits'); Exit\n  end;\n")
                 else:
-                    check = help_check(name,rpi)
+                    check = help_check(name,rpi,name in direct_commands)
                 # The PED converter takes exactly one model stem. An empty
                 # argument would otherwise be passed to ModelIO as ".mdl".
                 interactive = module in ('wm','abc','abcOld','logic')
@@ -242,6 +258,10 @@ end;''')
                     check = f"  if Length(T.Args.Words)=0 then begin T.IO.WriteLn('usage: {name}.pas <model>'); Exit end;\n"
                 if not interactive:
                     if name in direct_commands:
+                        if rpi and number in (193, 195, 196, 197, 259, 271, 458, 473, 475, 476,
+                                              536, 790, 795, 796, 816, 830, 831):
+                            folder = 'fonts' if number in (195, 196, 475, 476, 795, 796) else ''
+                            check += f"  ExRpiCAD.PrepareResources(T,'{folder}',{number});\n"
                         execute = f"    G.ExecuteArmCLI(T,'{name}')"
                         number = ''
                     elif rpi and graphical:

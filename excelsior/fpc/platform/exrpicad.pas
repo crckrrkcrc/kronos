@@ -8,13 +8,14 @@ procedure RegisterRpiApps(Loader: TExLoader);
 procedure CheckForeground(T: TExTask);
 procedure PrepareResources(T: TExTask; const Folder: string; Number: Integer=0);
 function InstallExampleBatch(T: TExTask; First,Limit: Integer): Integer;
-{$endif}
+{$else}
 procedure RunGraph(T: TExTask; G: TCodeGraph; const ModuleName: string; Number: Integer);
+{$endif}
 
 procedure RunCAD(T: TExTask);
 
 implementation
-uses SysUtils, ExFiles, ExFileTypes, ExUsers, ExStdIO, ExDefErrors, ExFonts, ExValues, ExRpiGraph, ExRpiDrawings{$ifndef EX_BARE_GUI}, PlayXonix, ExDesktop, ExPed{$endif};
+uses SysUtils, ExFiles, ExFileTypes, ExUsers, ExStdIO, ExDefErrors, ExFonts, ExValues, ExRpiDrawings{$ifndef EX_BARE_GUI}, ExRpiGraph, PlayXonix, ExDesktop, ExPed{$endif};
 
 {$I exrpiresources.inc}
 
@@ -31,9 +32,15 @@ begin
 end;
 {$endif}
 
+procedure RequireForeground(T: TExTask);
+begin
+  if T.Background then raise ECommandError.Create('Graphics requires the foreground')
+end;
+
 procedure PrepareResources(T: TExTask; const Folder: string; Number: Integer{$ifndef EX_BARE_GUI}=0{$endif});
 var Code: Cardinal;
 begin
+  RequireForeground(T);
   InstallResources(T.Files,Folder,Number);
   if Folder='' then Code:=T.Files.ChDir('/graph')
   else Code:=T.Files.ChDir('/graph/'+Folder);
@@ -45,11 +52,17 @@ begin
 end;
 
 procedure CheckForeground(T: TExTask);
+{$ifdef EX_BARE_GUI}var Name: string;{$endif}
 begin
-  if T.Background then raise ECommandError.Create('Graphics requires the foreground');
+  RequireForeground(T);
+  {$ifdef EX_BARE_GUI}
+  { RunCAD has already printed the startup line before installing fonts. }
+  if T.Env.Get('NAME',Name) and (Name='bcad') then Exit;
+  {$endif}
   T.IO.WriteLn('F12 returns to the shell.')
 end;
 
+{$ifndef EX_BARE_GUI}
 procedure RunGraph(T: TExTask; G: TCodeGraph; const ModuleName: string; Number: Integer);
 var Host: TRpiGraph; Folder: string;
 begin
@@ -68,23 +81,20 @@ begin
       731,734,738,742,746,749,759,797: G.LegacyPump:=@Host.ReadLegacy;
       else G.GraphPump:=@Host.Poll
     end;
-    {$ifndef EX_BARE_GUI}
     if (Number=799) or (Number=801) or (Number=803) then begin
       T.IO.WriteLn('Piano: visual indicator only. No audio device.');
       G.GameTone:=@Host.ShowTone
     end;
-    {$endif}
     try
       G.ExecuteStatic(T,ModuleName,Number)
     finally
       G.GraphPump:=nil;
       G.LegacyPump:=nil;
-      {$ifndef EX_BARE_GUI}G.GameTone:=nil{$endif}
+      G.GameTone:=nil
     end
   finally Host.Free end
 end;
 
-{$ifndef EX_BARE_GUI}
 procedure RunPed(T: TExTask);
 var Model: string;
 begin
@@ -120,7 +130,7 @@ end;
 
 procedure RunCAD(T: TExTask);
 var
-  G: TRpiGraph;
+  {$ifndef EX_BARE_GUI}G: TRpiGraph;{$endif}
   D: TRpiDrawings;
   Graph: TCodeGraph;
 
@@ -178,12 +188,16 @@ begin
     T.Env.Put('CPD','mou0');
     Graph:=TCodeGraph.Create(T.Files,T.Env,nil,nil);
     try
+      {$ifdef EX_BARE_GUI}
+      Graph.ExecuteArmCLI(T,'bcad');
+      {$else}
       Graph.CreateOutput:=@D.CreateDrawing;
       G:=TRpiGraph.Create;
       try
         Graph.GraphPump:=@G.Poll;
         Graph.ExecuteStatic(T,'bcad');
       finally G.Free end;
+      {$endif}
     finally Graph.Free end;
   finally D.Free end;
 end;

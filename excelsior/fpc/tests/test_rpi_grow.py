@@ -1,6 +1,7 @@
 """Verify XD1 bitmap relocation on the stock disk and malformed copies."""
 
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -74,22 +75,35 @@ def check():
         rejected(source, invalid)
 
 
-def check_installed(directory):
-    volume = mkxd.Volume.load(directory/'xd1-arm.dsk')
+def check_installed(directory, installer):
+    from rpi_arm import LIBRARY, package, words
 
-    def child(parent, name):
+    def child(volume, parent, name):
         return next(i for n,i,_ in volume.read_dir(volume.inode(parent)) if n == name)
 
-    arm = child(child(0, 'bin'), 'arm')
-    image = volume.inode(child(arm, 'exuserlib.cod'))
-    # The Pascal installer uses multiple index pages for this file. Reading
-    # only ref[0] used to return the wrong bytes after the first 4 MiB.
-    assert image.eof > mkxd.WORDS * mkxd.BLOCK
-    assert volume.read_file(image) == (directory/'bin-arm/exuserlib.cod').read_bytes()
+    source = directory/'xd1-arm.dsk'
+    volume = mkxd.Volume.load(source)
+    arm = child(volume, child(volume, 0, 'bin'), 'arm')
+    assert all(n != 'exuserlib.cod' for n,_,_ in volume.read_dir(volume.inode(arm)))
+    # Force the Pascal installer to allocate two index pages. A reader
+    # limited to ref[0] used to return the wrong bytes after the first 4 MiB.
+    with tempfile.TemporaryDirectory() as work:
+        folder = Path(work)
+        name = 'exuserlib'
+        code = bytes(range(256)) * (mkxd.WORDS * mkxd.BLOCK // 256) + b'last'
+        data = package(name, LIBRARY, code, 4, 0, [], words([1, 0, 0, 1])+b'Probe\0\0\0')
+        (folder/(name+'.cod')).write_bytes(data)
+        target = folder/'installed.dsk'
+        subprocess.run([installer, source, target, folder], check=True)
+        volume = mkxd.Volume.load(target)
+        arm = child(volume, child(volume, 0, 'bin'), 'arm')
+        image = volume.inode(child(volume, arm, name+'.cod'))
+        assert image.eof > mkxd.WORDS * mkxd.BLOCK
+        assert volume.read_file(image) == data
 
 
 if __name__ == '__main__':
     check()
     if len(sys.argv) > 1:
-        check_installed(Path(sys.argv[1]))
+        check_installed(Path(sys.argv[1]), Path(sys.argv[2]))
     print('XD1: 63 MiB, bitmaps, preserved contents, damaged superblock and geometry OK')

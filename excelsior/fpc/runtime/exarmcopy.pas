@@ -28,6 +28,7 @@ const
   cmDiagnostic = 15;
   cmPrepare = 16;
   cmWriteDevice = 17;
+  { With Value=1, a missing virtual medium returns copyMissing. }
   cmReadDevice = 18;
   cmOpen = 19;
   cmCreate = 20;
@@ -54,6 +55,20 @@ const
   cmTryCreate = 35;
   { Display Source followed by the file error Value, Target and a newline. }
   cmFileError = 36;
+  { cmPublishDisk binds Target to a file-backed disk called Source.
+    Value is the sector count. cmPublishMessages publishes the open
+    buffer as Source. Both registrations belong to this invocation.
+    cmReadMessages loads a published catalog into the file buffer.
+    cmCommand submits a command line under the current task's identity.
+    cmHistory exports a task description in Target or returns zero. }
+  cmPublishDisk = 37;
+  cmPublishMessages = 38;
+  cmReadMessages = 39;
+  cmCommand = 40;
+  cmHistory = 41;
+  { Compare Source and Target in the caller's file table.
+    Missing entries are distinct. Other lookup errors stop the operation. }
+  cmSameFile = 42;
 
   copyInPlace = 1;
   copyVerify = 2;

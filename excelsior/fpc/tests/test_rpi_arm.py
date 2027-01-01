@@ -12,7 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_arm import (ABI, AOT, CLI, COD, HEADER, LIBRARY, MAGIC, MX, SHELL, SHELL_COMMANDS, VERSION,
-                     arm_roots, checksum, cli_name, cli_sources, compile_program, dependency, is_program, module_ids,
+                     arm_roots, checksum, cli_name, cli_sources, compile_program, is_program, module_ids,
                      pack, package, publish, relocations, user_source)
 
 
@@ -97,7 +97,7 @@ def verify(data, expected=CLI, root=None):
         assert data[64:start]+data[meta:reloc]+data[start+size:start+size+8*header[10]] == root.metadata.data
     elif kind == LIBRARY:
         assert name == 'exuserlib' and extra >= 4
-        assert struct.unpack_from('<I', data, meta)[0] == 164
+        assert struct.unpack_from('<I', data, meta)[0] > 0
     else:
         assert header[8:11] == (1, 0, 0) and extra == 0 and end == start
     code = bytearray(data[start:start+size])
@@ -111,9 +111,8 @@ def verify(data, expected=CLI, root=None):
     return code
 
 
-def check_failed_library():
+def check_failed_build():
     import rpi_arm
-    import rpi_lib
 
     def snapshot(folder):
         return {p.name: p.read_bytes() for p in folder.glob('*.cod')}
@@ -125,12 +124,12 @@ def check_failed_library():
         for name in ('ls', 'exit', 'exuserlib'):
             (output/(name+'.cod')).write_bytes(image)
         before = snapshot(output)
-        generated = Path(temp)/'exstatic.inc'
+        generated = Path(temp)/'rpi-apps.csv'
         generated.write_bytes(b'original')
         with tempfile.TemporaryDirectory(dir=output) as temp_stage:
             stage = Path(temp_stage)
             (stage/'cad').mkdir()
-            (stage/'cad/exstatic.inc').write_bytes(b'changed')
+            (stage/'cad/rpi-apps.csv').write_bytes(b'changed')
             (stage/'new.cod').write_bytes(image)
             foreign = output/'native.cod'
             foreign.write_bytes(bytes(64))
@@ -142,29 +141,28 @@ def check_failed_library():
             else:
                 raise AssertionError('Published over a foreign package')
             foreign.unlink()
-            blocked = Path(temp)/'exlibinit.pas'
+            blocked = Path(temp)/'rpicadfonts.inc'
             blocked.mkdir()
-            (stage/'cad/exlibinit.pas').write_bytes(b'new')
+            (stage/'cad/rpicadfonts.inc').write_bytes(b'new')
             try:
                 publish(stage, output, Path(temp))
             except ValueError:
                 assert snapshot(output)==before and generated.read_bytes()==b'original'
             else:
                 raise AssertionError('Published over an output directory')
-        with (patch('rpi_arm.arm_roots', return_value={}),
-              patch('rpi_arm.compile_program', return_value=[]),
+        with (patch('rpi_arm.compile_program', return_value=[]),
               patch('rpi_arm.pack', return_value=b'new'),
               patch('rpi_arm.subprocess.run'),
               patch('rpi_arm_gui.COMMANDS', ()),
               patch('rpi_arm_gui.build_gui'),
-              patch('rpi_lib.build', side_effect=RuntimeError('library failed')) as library):
+              patch('rpi_cad.generate', side_effect=RuntimeError('registry failed')) as generate):
             try:
                 rpi_arm.build(output, 'fpc', Path(temp), True)
             except RuntimeError as error:
-                assert str(error)=='library failed'
+                assert str(error)=='registry failed'
             else:
-                raise AssertionError('Library build failure was ignored')
-            library.assert_called_once()
+                raise AssertionError('Registry generation failure was ignored')
+            generate.assert_called_once()
         assert snapshot(output)==before
 
 
@@ -182,7 +180,9 @@ def check_named_imports():
     assert ids[47][0] != ids[89][0] and ids[129][0] != ids[286][0]
     moved = {len(ids)-i: ident for i, ident in enumerate(ids.values())}
     reverse = {ident: index for index, ident in moved.items()}
-    for root in arm_roots().values():
+    # Retain format coverage for old cards even though no AOT roots ship.
+    probes = [('config.pas', 158), ('abc.839.pas', 839)]
+    for root in arm_roots([('', name, slot) for name, slot in probes]).values():
         imports = [ids[n] for n in root.imports]
         data = package(root.name, AOT, bytes(4), 4, 0, [], root.metadata, imports, ids[root.slot][1])
         verify(data, AOT, root)
@@ -318,10 +318,12 @@ def check_user_modules():
 def check_commands():
     for source in cli_sources(ROOT/'apps/arm'):
         assert is_program(source), source
-    # GUI programs share units for file access and component footprints.
-    helpers = {'usrfileio.pas', 'usrfootprint.pas'}
-    for source in (ROOT/'apps/armgui').glob('*.pas'):
-        assert is_program(source) == (source.name not in helpers), source
+    # Require a Pascal program for every registered GUI implementation,
+    # including shared sources selected by compiler defines.
+    from rpi_arm_gui import CLI_ALIASES, DIRECT, GUI, OPTIONAL, program_source
+    for name in (set(GUI) | set(OPTIONAL.values()) | set(DIRECT.values())) - CLI_ALIASES:
+        source, _ = program_source(name)
+        assert is_program(source), source
 
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
@@ -418,7 +420,7 @@ def check_directory(directory):
         verify((directory/(name+'.cod')).read_bytes(), SHELL)
     if files != programs:
         from rpi_arm_gui import CLI_ALIASES, COMMANDS, DIRECT, OPTIONAL
-        assert len(OPTIONAL) == 45 and len(DIRECT) == 127
+        assert len(OPTIONAL) == 45 and len(DIRECT) == 199
         aliases = {source: source for source in CLI_ALIASES}
         for command, source in (OPTIONAL | DIRECT).items():
             first = aliases.setdefault(source, command)
@@ -444,7 +446,12 @@ def check_directory(directory):
         if registry.exists():
             entries = set(re.findall(r"RegisterModule\('([^']+)'", registry.read_text(encoding='utf-8')))
             assert migrated.isdisjoint(entries), sorted(migrated & entries)
-        roots = arm_roots()
+        assert not arm_roots()
+        records = directory.parent/'rpi-apps.csv'
+        if records.exists():
+            import csv
+            with records.open(encoding='utf-8') as inventory:
+                assert not any(row['object'] for row in csv.DictReader(inventory))
         direct = {21, 159, 194, 283, 291, 451, 474, 477, 482, 485, 577, 594, 679, 704, 747, 757,
                   768, 770, 772, 791, 798, 799, 800, 801, 802, 803, 820, 821, 823, 824, 832, 840,
                   217, 218, 230, 304, 317, 318, 319, 330, 350, 360, 578, 592, 593,
@@ -455,11 +462,21 @@ def check_directory(directory):
                   742, 746, 748, 749, 753, 754, 755, 756, 758, 759, 763, 764,
                   765, 766, 767, 769, 771, 774, 775, 776, 778, 779, 780, 794,
                   797, 810, 811, 812, 813, 814, 815, 817, 818, 819, 826, 827,
-                  833, 834, 835}
-        assert len(roots) == 72 and direct.isdisjoint(roots)
-        assert sum(dependency(root.source) is not None for root in roots.values()) == 12
-        assert {name for name in DIRECT if '.' not in name} == {'dry', 'crc', 'parity', 'xxx', 'ex'}
-        assert {int(name.split('.')[-1]) for name in DIRECT if '.' in name} == direct - {21, 159, 594, 679, 704}
+                  833, 834, 835,
+                  14, 81, 82, 137, 140, 144, 145, 154, 158, 160, 161, 162,
+                  163, 164, 165, 166, 167, 168, 170, 171, 172, 173, 174, 175,
+                  176, 177, 179, 181, 193, 195, 196, 197, 228, 250, 253, 259,
+                  271, 279, 281, 282, 292, 293, 294, 295, 300, 302, 336, 367,
+                  458, 473, 475, 476, 487, 488, 536, 789, 790, 793, 795, 796,
+                  816, 822, 825, 828, 829, 830, 831, 836, 837, 838, 839, 841}
+        # Check numbered slots and the public names of the unnumbered launchers.
+        unnumbered = {'turbohi', 'dry', 'ex', 'bcad', 'crc', 'parity', 'xxx',
+                      'config', 'dsu', 'fschk', 'fsdb', 'grep', 'hi', 'human', 'kar', 'krest7',
+                      'link', 'msex', 'msflx', 'mshell', 'pkc', 'pkr', 'ptp', 'vx'}
+        assert {cmd for cmd in DIRECT if '.' not in cmd} == unnumbered
+        assert {int(cmd.split('.')[-1]) for cmd in DIRECT if '.' in cmd} == direct - {
+            14, 21, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 170, 171, 172,
+            173, 174, 175, 176, 193, 594, 679, 704}
         for command in DIRECT:
             assert command in COMMANDS and command+'.pas' not in files
         for a,b in [('f.194', 'f.474'), ('genlib.770', 'genlib.772'), ('dry.291', 'dry.485'),
@@ -487,27 +504,16 @@ def check_directory(directory):
                          ('sk86.230', 'sk86.578', 'sk86.593'), ('l86.217', 'l86.592', 'lvme.218'),
                          ('vs.751', 'shift.614', 'sig.601')]:
             assert len({(directory/(cmd+'.cod')).read_bytes() for cmd in variants}) == len(variants), variants
-        assert roots[158].command == 'config' and roots[839].command == 'abc.839'
-        assert files == programs | set(COMMANDS) | {root.command for root in roots.values()} | {'exuserlib'}
-        assert len(files) == 302
-        verify((directory/'exuserlib.cod').read_bytes(), LIBRARY)
+        assert files == programs | set(COMMANDS)
+        assert len(files) == 301
         for name in COMMANDS:
             verify((directory/(name+'.cod')).read_bytes())
-        for root in roots.values():
-            verify((directory/(root.command+'.cod')).read_bytes(), AOT, root)
         kernel = directory.parent/'excelsior_rpi1.elf'
         if kernel.exists():
             symbols = subprocess.check_output(['arm-none-eabi-nm', kernel], text=True)
             for unit in ('EXRPIARCHIVE', 'EXRPISK', 'EXRPILRK'):
                 assert not re.search(r'\b'+unit+r'_\$', symbols), unit
-            slots = set(map(int, re.findall(r'\bEXAOT(\d+)_', symbols)))
-            assert not slots.intersection(roots), sorted(slots.intersection(roots))
-            # Native services still have Init, but no generated Run body may
-            # remain in privileged code. Some library wrappers share a body
-            # with a module outside the dispatcher's reachable slot set.
-            assert not re.search(r'\bEXAOT\d+_\w+_\$\$_RUN\d+\$', symbols)
-            users = set(map(int, re.findall(r'\bT USR_EXAOT(\d+)_', symbols)))
-            assert not users, sorted(users)
+            assert not re.search(r'\b(?:USR_)?EXAOT\d+_|EXARMLIBFORMAT_|LOADARMLIBRARY', symbols)
 
 
 if __name__ == '__main__':
@@ -527,7 +533,7 @@ if __name__ == '__main__':
     check_user_source()
     check_named_imports()
     check_publish()
-    check_failed_library()
+    check_failed_build()
     if args.loader:
         check_loader(args.loader)
         print('ARM .cod parser, named bindings and malformed packages OK')

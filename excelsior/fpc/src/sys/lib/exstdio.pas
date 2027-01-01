@@ -125,6 +125,7 @@ end;
 
 function TExStdIO.Read(var Buf: array of Byte): Integer;
 var Code: Cardinal;
+    I: Integer;
 begin
   if Length(Buf) = 0 then Exit(0);
   if FIn = nil then
@@ -135,6 +136,8 @@ begin
       if Code = K_not_ready then FKernel.WaitIO(StdInputHandle,ioReadable);
     until Code <> K_not_ready;
     if Code <> K_no_data then Check(Code,'stdin');
+    if TerminalHandle(StdInputHandle) then
+      for I:=0 to Result-1 do Buf[I]:=FKernel.KeyboardMap[Buf[I]];
     Exit;
   end;
   if FIn.IsTty then
@@ -142,6 +145,7 @@ begin
     Code := ReadBIO(FKernel,FIn,Buf,Length(Buf));
     if Code = K_no_data then Exit(0);
     Check(Code,'stdin');
+    for I:=0 to FIn.IoLen-1 do Buf[I]:=FKernel.KeyboardMap[Buf[I]];
     Exit(FIn.IoLen);
   end;
   Result := FIn.Eof-FIn.Position;

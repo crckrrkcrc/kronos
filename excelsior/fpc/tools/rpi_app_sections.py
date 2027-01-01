@@ -100,7 +100,7 @@ def patch_image(directory, image, bare=False):
     check_layout(base+text_size, start, size, symbols, bare)
     binary = elf.read_bytes()
     kernel = (directory/image).read_bytes()
-    if bare and (directory/'exstaticuses.inc').exists() and uses_library(directory):
+    if bare:
         check_library(sections, symbols)
     code = binary[offset:offset+size]
     if (len(code)!=size or code!=kernel[start-base:limit-base] or
@@ -164,13 +164,8 @@ def patch_image(directory, image, bare=False):
     print(f'{len(intervals)} exception guards, {pairs} verified frames')
 
 
-def uses_library(directory):
-    return 'ExLibInit,' in (directory/'exstaticuses.inc').read_text()
-
-
 def check_library(sections, symbols):
-    # The kernel knows the expected interfaces. Only the SD package may
-    # supply the user-mode procedures, even after an incremental relink.
+    # The bare kernel has neither a static dispatcher nor a shared user image.
     if '.exuserlib' in sections or any(name.startswith(('USR_', '__exlib_')) for name in symbols):
         raise ValueError('User library linked into the kernel')
     for name in symbols:

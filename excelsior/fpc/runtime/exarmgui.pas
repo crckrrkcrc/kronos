@@ -33,6 +33,9 @@ const
   guiGameResources = 22;
   { Finish a panel and resume the console within the same invocation. }
   guiClosePanel = 23;
+  { Synchronize the relative mouse after a panel moves its software cursor.
+    R1 and R2 are panel coordinates, measured from the bottom left. }
+  guiWarp = 24;
   tilesRobot = 1;
   tilesCave = 2;
   tilesUdav = 3;

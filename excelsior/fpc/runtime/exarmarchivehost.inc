@@ -117,7 +117,7 @@ begin
   end;
   if Op=arOpen then begin
     if Store.Opened then InvalidBuffer;
-    Store.Current:=Entries(Call.Task,'vvv',False,DictionaryBudget);
+    if Index<>arEmpty then Store.Current:=Entries(Call.Task,'vvv',False,DictionaryBudget);
     Store.Opened:=True;
     Call.Space.R[0]:=Length(Store.Current);
     Exit
