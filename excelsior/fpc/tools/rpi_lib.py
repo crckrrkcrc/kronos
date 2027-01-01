@@ -1,12 +1,6 @@
-"""Build the read-only, shared ARM library for user-mode MX tasks."""
+"""Legacy MX exports and image fixtures for host-side compatibility checks."""
 
-import re
-import subprocess
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
-from rpi_arm import (LIBRARY, aot_entry, check_package, compiler_flags, dependency, encode_imports,
-                     module_ids, pack, parse_root, user_source, words)
+from rpi_arm import encode_imports, module_ids, words
 
 
 def catalog(exports, addresses):
@@ -44,64 +38,8 @@ def write_initializers(output, libraries):
     (output/'exlibinit.pas').write_text('\n'.join(initializers+bodies+['end.', '']))
 
 
-def build(output, compiler, rtl, sources, libraries):
-    # Keep kernel-owned module descriptors and their initialization separate
-    # from the generated Run procedures. Wrapper units may also use a body
-    # that does not have a slot of its own in the active module graph.
-    exports = {}
-    with TemporaryDirectory(dir=output) as temp:
-        work = Path(temp)
-        pending = []
-        for n, source in sorted(libraries.items()):
-            symbol = aot_entry(n, source)
-            exports[n] = (symbol, parse_root(n, source, '').imports)
-            pending.append(source)
-        write_initializers(output, libraries)
-        units = set()
-        while pending:
-            path = pending.pop()
-            if path.stem in units:
-                continue
-            units.add(path.stem)
-            (work/path.name).write_text(user_source(path.read_text()))
-            parent = dependency(path)
-            if parent:
-                pending.append(sources[parent])
-        # A single compiler call follows all Pascal imports, sharing the
-        # user ABI and the arithmetic helpers between library members.
-        index = work / 'exlibunits.pas'
-        index.write_text('unit ExLibUnits;\n{$mode objfpc}\ninterface\nuses '
-                         + ',\n'.join(sorted(units)) + ';\nimplementation\nend.\n')
-        subprocess.run([compiler, *compiler_flags(rtl, work), index], check=True)
-        objects = [work / (unit+'.o') for unit in sorted(units)]
-        objects.extend([work / 'exuserdirect.o', work / 'exusermath.o', rtl / 'system.o'])
-        # app.ld rejects writable data. Retain the same relocation records
-        # as the individual programs, rooting all public MX procedures.
-        response = work / 'lib.rsp'
-        response.write_text(''.join(f'-u {symbol}\n' for symbol, _ in exports.values())
-                            + ''.join(f'"{path.as_posix()}"\n' for path in objects))
-        elf = work / 'exuserlib.elf'
-        subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
-                        '-T', 'platform/bare/app.ld', '-e', '0', '-o', elf, '@'+str(response)], check=True)
-        listing = subprocess.check_output(['arm-none-eabi-nm', elf], text=True)
-        addresses = {name: int(value, 16) for value, name in re.findall(
-            r'^([0-9a-fA-F]+) T (\S+)$', listing, re.M)}
-        metadata, imports = catalog(exports, addresses)
-        image = pack(elf, LIBRARY, metadata, 'exuserlib', imports)
-        folder = output/'bin-arm'
-        folder.mkdir(exist_ok=True)
-        result = work/'exuserlib.cod'
-        result.write_bytes(image)
-        destination = folder/result.name
-        if destination.exists():
-            check_package(destination)
-        result.replace(destination)
-    write_graph(output, exports)
-
-
 def write_graph(output, exports):
-    # The kernel owns the dispatcher and native services. Resolve the file's
-    # names first and compare the resulting graph with this build's allowlist.
+    # Resolve package names against the interface map supplied to the binder.
     graph = [f'  {n},{len(targets)}' + ''.join(f',{t}' for t in targets)
              for n, (_, targets) in sorted(exports.items())]
     count = sum(2+len(targets) for _, targets in exports.values())

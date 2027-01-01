@@ -104,7 +104,8 @@ def check_gui(vm, filename, mode='gui', reopen=False):
 
     def start(command, predicate, timeout=125):
         for char in command:
-            key({'.': 'dot', ' ': 'spc', '$': 'shift-4', '-': 'minus', '/': 'slash'}.get(char, char))
+            key({'.': 'dot', ' ': 'spc', '$': 'shift-4', '-': 'minus', '/': 'slash',
+                 '_': 'shift-minus'}.get(char, char))
         started = time.monotonic()
         key('ret', 0)
         frame = wait_for(predicate, command + ' frame', timeout, 0.12)
@@ -177,6 +178,13 @@ def check_gui(vm, filename, mode='gui', reopen=False):
             else:
                 from test_rpi_ped import COMMANDS
             prefix = row(boot, 1, 4).tobytes()
+            # These final regression commands must be refused before writing.
+            # The disk checks verify that the original inputs are intact.
+            rejected = {
+                'pc.144.pas frame=rd disk=disk out=./disk > refused',
+                'pkr.pas -q ./a.pkr > /log5',
+                'cpm.250.pas image=clash > rejected',
+            }
             for number, line in enumerate(COMMANDS, 2):
                 type_line(line)
                 if mode == 'more' and line.startswith('ex.pas '):
@@ -205,6 +213,13 @@ def check_gui(vm, filename, mode='gui', reopen=False):
                 elif mode == 'more' and line.endswith('> editlog'):
                     time.sleep(2)
                     add_word(key)
+                if line in rejected:
+                    # First eight cells of the shell diagnostic, "exshell:".
+                    expected = '1ac7026801f9261b4e484591ef119b9c710e2fc043e128c91f00daab022b7286'
+                    wait_for(lambda frame: hashlib.sha256(
+                        row(frame, number, 8).convert('RGB').tobytes()).hexdigest() == expected,
+                        'rejected ' + line, 60)
+                    number += 1
                 if mode == 'more' and line.endswith('> overbudget'):
                     # Only the 36 cells of "exshell: dictionary too largevvv.abc".
                     expected = '5d68d7f0525fa4560e60b799a00f1d4037e323e4765dfe19fd16c7b966015304'

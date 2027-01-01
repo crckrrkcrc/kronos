@@ -8,6 +8,54 @@ var Request: TAdminRequest;
     LabelText: string;
     Media: ILiveDisk;
 
+  function InstallAccounts: Cardinal;
+  type
+    TEntries=array[0..255] of TArmAccount;
+  var
+    Batch: ^TEntries;
+    I,J: Integer;
+    Item: TUserRecord;
+    Seen: array[0..1,0..127] of Boolean;
+    Caller: TUserCode;
+    CommandText: RawByteString;
+  begin
+    Caller:=Call.Task.Files.User;
+    if not SuperUser(Caller) then Exit(K_sec_vio);
+    if (Value=0) or (Value>256) then InvalidBuffer;
+    CheckWords(Call.Space,Address,Value*SizeOf(TArmAccount));
+    Batch:=Pointer(Address);
+    FillChar(Seen,SizeOf(Seen),0);
+    { Validate the whole batch before the first assignment. The account
+      service does not wait or read any more data during this update. }
+    for I:=0 to Integer(Value)-1 do with Batch^[I] do begin
+      if not (Kind in ['G','U']) or (Id>127) or (Group>127) or (Priv>1) or
+         (Name[0]=#0) or (Name[7]<>#0) or (Password[7]<>#0) or
+         (Command[255]<>#0) then Exit(K_bad_parm);
+      if (Kind='G') and (Id<>Group) then Exit(K_bad_parm);
+      if (Kind='U') and (Command[0]=#0) then Exit(K_bad_parm);
+      if Seen[Ord(Kind='U'),Id] then Exit(K_bad_parm);
+      Seen[Ord(Kind='U'),Id]:=True;
+      for J:=0 to I-1 do
+        if (Batch^[J].Kind=Kind) and (StrComp(@Batch^[J].Name,@Name)=0) then Exit(K_duplicate);
+      if Kind='U' then
+        for J:=0 to 127 do
+          if (J<>Id) and (Accounts.UserName(J)=UTF8String(PAnsiChar(@Name))) then Exit(K_duplicate)
+    end;
+    for I:=0 to Integer(Value)-1 do with Batch^[I] do begin
+      Item.Uid:=Id; Item.Gid:=Group; Item.Name:=PAnsiChar(@Name);
+      Item.Privileged:=Priv<>0;
+      if Kind='G' then Accounts.SetGroup(Caller,Item)
+      else begin
+        Item.Password:=PAnsiChar(@Password);
+        CommandText:=PAnsiChar(@Command);
+        Accounts.SetUser(Caller,Item,CommandText);
+        if Length(Item.Password)>0 then FillChar(Item.Password[1],Length(Item.Password),0)
+      end;
+      if not Item.Done then Exit(K_bad_parm)
+    end;
+    Result:=K_ok
+  end;
+
   function Export(const S: UTF8String): PAnsiChar;
   begin
     Result := PutText(Cursor,Limit,S)
@@ -64,6 +112,26 @@ begin
     Address := R[3];
     Cursor := DataBase+ValueLimit;
     Limit := DataBase+NodeLimit
+  end;
+  if Op=amCanEditAccounts then begin
+    if (Value<>0) or (Address<>0) then InvalidBuffer;
+    if not SuperUser(Call.Task.Files.User) then Reply:=K_sec_vio;
+    Call.Space.R[0]:=Reply;
+    Exit
+  end;
+  if Op=amAccounts then begin
+    Call.Space.R[0]:=InstallAccounts;
+    Exit
+  end;
+  if Op in [amKeyboardRead,amKeyboardWrite] then begin
+    if Value<>0 then InvalidBuffer;
+    CheckWords(Call.Space,Address,SizeOf(Call.Task.Kernel.KeyboardMap));
+    if Op=amKeyboardRead then
+      System.Move(Call.Task.Kernel.KeyboardMap,Pointer(Address)^,256)
+    else if not SuperUser(Call.Task.Files.User) then Reply:=K_sec_vio
+    else System.Move(Pointer(Address)^,Call.Task.Kernel.KeyboardMap,256);
+    Call.Space.R[0]:=Reply;
+    Exit
   end;
   CheckWords(Call.Space,Address,SizeOf(Request));
   System.Move(Pointer(Address)^,Request,SizeOf(Request));

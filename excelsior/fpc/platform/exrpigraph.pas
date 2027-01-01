@@ -46,6 +46,7 @@ type
     function DrawIndexed(const Palette: array of Cardinal; const Image: array of Byte): Boolean;
     procedure Caption(const Text: string);
     function Pump(Timeout: Integer): Boolean;
+    function Warp(U,V: Integer): Boolean;
     procedure Present;
     function ReadLegacy(Video: TLegacyVideo): Integer;
     procedure ShowTone(Period: Integer);
@@ -527,6 +528,12 @@ begin
     PaintArrow(X,Y)
   end;
   LastX:=X; LastY:=Y; LastButtons:=Buttons
+end;
+
+function TRpiGraph.Warp(U,V: Integer): Boolean;
+begin
+  Result:=(Cardinal(U)<Cardinal(Width)) and (Cardinal(V)<Cardinal(Height));
+  if Result then begin X:=U; Y:=V end
 end;
 
 function TRpiGraph.Pump(Timeout: Integer): Boolean;

@@ -34,7 +34,7 @@ def kernel_options(rtl):
     return [*ARM_FLAGS, '-Fu'+rtl.as_posix(), '-Fu../../../platform/bare',
             '-k-T../../../platform/bare/memory.ld', '-k-Texapps.ld',
             '-dEX_QEMU', '-dEX_RPI_BARE', '-dEX_BARE_SD', '-dEX_BARE_GUI',
-            '-dEX_RPI_CAD', '-dEX_AOT', '-dEX_STATIC_UNITS', '-dEX_HOSTED_APPS', '-Fi.', '-Fu.',
+            '-dEX_RPI_CAD', '-dEX_HOSTED_APPS', '-Fi.', '-Fu.',
             *('-Fu../../../'+p for p in search),
             *('-'+flag+'../../../'+p for flag in ('Fu', 'Fi') for p in core)]
 
@@ -86,7 +86,7 @@ def test_arm(fpc):
     os.environ['FPC'] = fpc
     script('tests/test_rpi_arm.py', GUI/'bin-arm')
     script('tests/test_rpi_lib.py', GUI)
-    script('tests/test_rpi_grow.py', GUI)
+    script('tests/test_rpi_grow.py', GUI, HOST/'rpi_install/rpi_install.exe')
     script('tests/test_rpi_seed.py', HOST/'rpi_seed/rpi_seed.exe', '../xd/xd1.dsk')
     powershell('tests/test_rpi1_card.ps1')
     script('tests/test_rpi_windows.py', GUI)

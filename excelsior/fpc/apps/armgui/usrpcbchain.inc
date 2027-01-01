@@ -77,6 +77,9 @@ end;
 function Confirm(Prompt: PAnsiChar): Boolean;
 var Answer: TBoardPath;
 begin
+  {$ifdef LeoPWB}
+  if Has('y') then Exit(True);
+  {$endif}
   InputLine(Prompt,Answer);
   NL;
   Result:=Answer[0] in ['y','Y']
@@ -99,7 +102,10 @@ begin
     Ch:=Expansion[MacroPos]; Inc(MacroPos); Exit
   end;
   if Position=Have then begin
-    if FilePos>=InputSize then begin Ch:=#0; Exit end;
+    if FilePos>=InputSize then begin
+      {$ifdef LeoPWB}Ch:='$'{$else}Ch:=#0{$endif};
+      Exit
+    end;
     Have:=InputSize-FilePos;
     if Have>SizeOf(Page) then Have:=SizeOf(Page);
     ReadAt(@Path,FilePos,@Page,Have);
@@ -213,10 +219,14 @@ begin
   {$endif}
 end;
 
+{$ifdef LeoPWB}
+{$I usrpwbchain.inc}
+{$else}
 {$ifdef LegacyBoard}
 {$I usrpcbconnections.inc}
 {$else}
 {$I usrpcbnets.inc}
+{$endif}
 {$endif}
 
 procedure ReadConnection;
@@ -240,7 +250,7 @@ begin
     end
   end;
   Id:=FindChip(@Name,@Part);
-  SetLocation(Id,X,Y,Rotation,Cost);
+  {$ifndef LeoPWB}SetLocation(Id,X,Y,Rotation,Cost);{$endif}
   while Token<>';' do begin
     if Token=',' then Scan;
     Pin:=TakeNumber;
@@ -250,13 +260,16 @@ begin
     if Token<>NameToken then ChainError('Must be signal name.');
     Signal:=Symbol; Scan;
     Net:=FindNet(@Signal);
+    {$ifndef LeoPWB}
     if not Header then begin
       Text('     chip       pin   signal'#10);
       Header:=True
     end;
     Field(@Name,15); Text(' '); Digits(Pin,3); Text(' '); Field(@Signal,15,True); NL;
+    {$endif}
     ConnectPin(Id,Pin-1,Net)
   end;
+  {$ifdef LeoPWB}SetLocation(Id,X,Y,Rotation,Cost);{$endif}
   Scan
 end;
 
@@ -264,6 +277,7 @@ procedure ProcessFile;
 var X,Y: Integer;
 begin
   PathOf(Stem,'.con',Path);
+  {$ifdef LeoPWB}Text('Model '); Text(@Path); NL;{$endif}
   InputSize:=UsrFileIO.FileSize(@Path);
   Position:=0; Have:=0; FilePos:=0; MacroPos:=0; Expanded:=0;
   MacroLen:=0; LineNo:=0; Ch:=#0; Header:=False;
@@ -279,7 +293,9 @@ procedure ChainMain;
 var Name: TIdent;
 begin
   if (tskArgs.WordCount<>1) or Has('h') then begin
+    {$ifdef LeoPWB}Text(#10'chn <stem> [-cvity]'#10);{$else}
     Text(#10'chain <file name> [-cvit]'#10);
+    {$endif}
     Exit
   end;
   Stem:=tskArgs.WordAt(0);

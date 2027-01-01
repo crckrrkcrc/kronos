@@ -96,10 +96,14 @@ begin
     begin
       Finish;
       if Pending <> #0 then raise ECommandError.Create('missing redirection path');
-      {$ifdef EX_HOSTED_APPS}
+      {$if defined(EX_HOSTED_APPS) or defined(EX_BARE_GUI)}
       { mshell.m expects a literal leading '<' on the script name. }
       if (C='<') and (Length(Result)=1) and
-         ((Result[0]='mshell.pas') or (Result[0]='mshell.295.pas')) and
+         ((Result[0]='mshell.pas') or (Result[0]='mshell.295.pas')
+          {$ifdef EX_BARE_GUI}
+          or (Result[0]='mshell.cod') or (Result[0]='mshell.295.cod')
+          or (Result[0]='/bin/arm/mshell.cod') or (Result[0]='/bin/arm/mshell.295.cod')
+          {$endif}) and
          (I<Length(Line)) and not (Line[I+1] in [' ',#9]) then begin
         Active:=True;
         Used:=1;

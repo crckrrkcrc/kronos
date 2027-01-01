@@ -12,7 +12,7 @@ procedure List(T: TExTask);
 implementation
 uses SysUtils, {$ifdef EX_HOSTED_APPS}ExOptionalApps,{$endif} {$ifdef EX_RPI_CAD}ExRpiCAD,ExRpiExtra,
   {$ifndef EX_BARE_GUI}ExRpiArchive,ExRpiSK,ExRpiLRK,{$endif}{$endif}
-  {$ifdef EX_AOT}ExCode,{$endif} ExProgramImports, ExStdIO
+  {$if defined(EX_AOT) or defined(EX_BARE_GUI)}ExCode,{$endif} ExProgramImports, ExStdIO
   {$ifndef EX_RPI_BARE}, ExTimeCmd, ExFileTypes, ExMxCat, ExMxDu, ExMxMkdir, ExMxLs,
   ExFileCommands, ExMxEcho, ExCopy{$endif};
 
@@ -130,23 +130,23 @@ end;
 
 {$endif}
 
-{$ifdef EX_AOT}
+{$if defined(EX_AOT) or defined(EX_BARE_GUI)}
 procedure StaticProgram(T: TExTask);
 var Graph: TCodeGraph;
     Name: string;
-    {$ifdef EX_STATIC_UNITS}Bit: Integer;{$endif}
+    {$if defined(EX_STATIC_UNITS) or defined(EX_BARE_GUI)}Bit: Integer;{$endif}
 begin
   Graph := TCodeGraph.Create(T.Files,T.Env,nil,nil);
   try
     T.Env.Get('NAME',Name);
-    {$ifdef EX_STATIC_UNITS}
+    {$if defined(EX_STATIC_UNITS) or defined(EX_BARE_GUI)}
     if (Name='parity.pas') and T.Args.Number('b',Bit) and ((Bit<0) or (Bit>63)) then
       raise ECommandError.Create('parity bit must be in 0..63');
     {$endif}
     {$ifndef EX_RPI_CAD}
     if Name='mx.pas' then Graph.ExecuteStatic(T,'mx') else
     {$endif}
-    {$ifdef EX_STATIC_UNITS}
+    {$if defined(EX_STATIC_UNITS) or defined(EX_BARE_GUI)}
     {$ifdef EX_BARE_GUI}
     if Name='xxx.pas' then Graph.ExecuteArmCLI(T,'xxx')
     else if Name='crc.pas' then Graph.ExecuteArmCLI(T,'crc')
@@ -184,12 +184,10 @@ begin
   Loader.RegisterModule('mx.pas',[],0,nil,nil,@StaticProgram);
   Loader.RegisterModule('editor.probe',[],0,nil,nil,@StaticProgram);
   {$endif}
-  {$ifdef EX_AOT}
-  {$ifdef EX_STATIC_UNITS}
+  {$if (defined(EX_AOT) and defined(EX_STATIC_UNITS)) or defined(EX_BARE_GUI)}
   Loader.RegisterModule('xxx.pas',[],0,nil,nil,@StaticProgram);
   Loader.RegisterModule('crc.pas',[],0,nil,nil,@StaticProgram);
   Loader.RegisterModule('parity.pas',[],0,nil,nil,@StaticProgram);
-  {$endif}
   {$endif}
 {$ifndef EX_RPI_BARE}
   Loader.RegisterModule('time',[],0,nil,nil,@ExTimeCmd.Run);

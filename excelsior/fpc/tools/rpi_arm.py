@@ -77,8 +77,7 @@ def parse_root(slot, source, command):
 
 
 def arm_roots(programs=None):
-    # The packer runs before rpi_cad.py in the Makefile. Generate the same
-    # registry from source instead of consulting files left by a prior build.
+    """Inspect an MX registry or check that the standalone command graph is empty."""
     from rpi_cad import aot_commands, registry
     if programs is None:
         from rpi_arm_gui import DIRECT
@@ -86,8 +85,10 @@ def arm_roots(programs=None):
             programs, _ = registry(Path(directory), direct_commands=DIRECT)
     entries = aot_commands(programs, bare=True)
     commands = {n: cmd.removesuffix('.pas') for cmd, n in entries}
-    if not commands or len(commands) != len(entries) or len(set(commands.values())) != len(commands):
+    if len(commands) != len(entries) or len(set(commands.values())) != len(commands):
         raise ValueError('Missing or duplicate ARM registry entry')
+    if not commands:
+        return {}
     roots = {}
     with Path('src/INDEX.csv').open(encoding='utf-8-sig') as stream:
         for _, target, kind in csv.reader(stream):
@@ -277,6 +278,7 @@ def pack(elf, kind, metadata, module=None, imports=(), stamp=0):
     return package(module or elf.stem, kind, image, text_size, entry, offsets, metadata, imports, stamp)
 
 
+# Legacy import and validation helpers support host format tests on old packages.
 TRAPS = ('invalid continuation', 'invalid procedure', 'range', 'set element',
          'dynamic array range', 'TRAP 69', 'TRAP 72', 'NIL',
          'division by zero', 'real division by zero', 'TRAP 65', 'TRAP 67',
@@ -331,28 +333,10 @@ def user_source(source):
     return source
 
 
-def dependency(source):
-    """Wrappers carry private imports but call a shared Run procedure."""
-    match = re.search(r'uses (ExAot\d+_\w+);', source.read_text(), re.I)
-    return match[1].lower() if match else None
-
-
 def compiler_flags(rtl, work):
     return ['-n', '-Sc', '-O2', '-Os', '-Tembedded', '-Parm', '-CpARMV6', '-CfVFPV2', '-CaEABIHF',
             '-CIARM', '-XParm-none-eabi-', f'-Fu{rtl}', '-Furuntime', '-Futools', f'-Fu{work}',
             f'-FU{work}', f'-FE{work}']
-
-
-def aot_entry(slot, source):
-    return f'{source.stem.upper()}_$$_RUN{slot}$LONGINT$TDIRECTCONTEXT'
-
-
-def compile_unit(source, work, compiler, flags):
-    """Compile an isolated AOT unit. Wrappers need the implementation's PPU."""
-    unit = work / source.name
-    unit.write_text(user_source(source.read_text()))
-    subprocess.run([compiler, *flags, unit], check=True)
-    return work / (unit.stem+'.o')
 
 
 def cli_name(source):
@@ -426,47 +410,23 @@ def compile_program(source, work, compiler, rtl, shell=False, *, extra_flags=())
 
 def build(output, compiler, rtl, cad, generated_dir=None):
     output.mkdir(parents=True, exist_ok=True)
-    programs = [(path, cli_name(path), 'ArmMain', b'') for path in cli_sources(Path('apps/arm'))]
-    if cad:
-        roots = arm_roots()
-        identities = module_ids()
-        roots_by_name = {root.command: root for root in roots.values()}
-        for slot in sorted(roots, key=lambda n: (dependency(roots[n].source) is not None, n)):
-            root = roots[slot]
-            entry = aot_entry(root.slot, root.source)
-            programs.append((root.source, root.command, entry, root.metadata))
-    if not programs or len({name for _, name, _, _ in programs}) != len(programs):
-        raise ValueError('Missing or duplicate ARM programs')
+    programs = cli_sources(Path('apps/arm'))
     with tempfile.TemporaryDirectory(dir=output) as temp:
         work = Path(temp)
         flags = compiler_flags(rtl, work)
-        for source, name, entry, meta in programs:
-            kind = AOT if meta else CLI
-            if name in ('shell', 'login') or name in SHELL_COMMANDS:
-                kind = SHELL
-            if meta:
-                objects = [compile_unit(source, work, compiler, flags)]
-                parent = dependency(source)
-                if parent:
-                    objects.append(work / (parent+'.o'))
-                # Dead-section elimination keeps the multiplication helpers
-                # from system.o. app.ld rejects dependencies on RTL state.
-                objects.extend([work / 'exuserdirect.o', work / 'exusermath.o', rtl / 'system.o'])
-            elif source.parent.name == 'programs' or is_program(source):
+        for source in programs:
+            name = cli_name(source)
+            kind = SHELL if name in ('shell', 'login') or name in SHELL_COMMANDS else CLI
+            if source.parent.name == 'programs' or is_program(source):
                 objects = compile_program(source, work, compiler, rtl, shell=kind == SHELL)
             else:
                 subprocess.run([compiler, *flags, source], check=True)
                 objects = [work / (source.stem+'.o')]
             elf = work / (name+'.elf')
             subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
-                            '-T', 'platform/bare/app.ld', '-e', entry, '-o', elf,
+                            '-T', 'platform/bare/app.ld', '-e', 'ArmMain', '-o', elf,
                             *objects], check=True)
-            if kind == AOT:
-                root = roots_by_name[name]
-                imports = [identities[target] for target in root.imports]
-                data = pack(elf, kind, meta, root.name, imports, identities[root.slot][1])
-            else:
-                data = pack(elf, kind, meta)
+            data = pack(elf, kind, b'')
             (work / (name+'.cod')).write_bytes(data)
         # Both entry names share the user implementation. The explicit
         # ls.mx command always uses the guest tree walker, even without flags.
@@ -483,8 +443,7 @@ def build(output, compiler, rtl, cad, generated_dir=None):
             stage = work/'cad'
             stage.mkdir()
             from rpi_cad import generate
-            generate(stage, True, compiler, rtl)
-            (stage/'bin-arm/exuserlib.cod').replace(work/'exuserlib.cod')
+            generate(stage, bare=True)
         publish(work, output, generated_dir if cad else None)
 
 

@@ -22,7 +22,10 @@
     end;
 
   begin
-    if Session.Replacing and not (Op in [cmWrite,cmCommitReplace,cmClose,cmTryRead]) then InvalidBuffer;
+    { Extraction may read the virtual medium while staging a file.
+      Keep device writes and reads of a partial output disallowed. }
+    if Session.Replacing and not (Op in [cmWrite,cmCommitReplace,cmClose,cmTryRead]) and
+       not ((Op=cmRead) and (Value=1)) then InvalidBuffer;
     if Op in [cmPrepare,cmReadDevice,cmOpen,cmCanCreate,cmBeginReplace,cmTryRead,cmTryCreate] then
       Text := ReadText(Call.Space,PtrUInt(Request.Source));
     case Op of
@@ -98,7 +101,11 @@
       cmPrepare,cmReadDevice: begin
         Session.Writable := False;
         if Op=cmPrepare then IO := mediaPrepare else IO := mediaRead;
-        Check(Call.Task.Files.Medium(Text,Session.DeviceData,IO),Text);
+        Status:=Call.Task.Files.Medium(Text,Session.DeviceData,IO);
+        if (Op=cmReadDevice) and (Value=1) and (Status=K_no_entry) then begin
+          Reply:=LongInt(Status); Exit
+        end;
+        Check(Status,Text);
         Session.Device := Text;
         Session.Writable := Op=cmPrepare;
         Request.Size := Length(Session.DeviceData)
@@ -109,7 +116,7 @@
         Session.Writable := False
       end;
       cmRead,cmWrite: begin
-        if Session.Replacing and ((Value<>0) or (Request.Offset<>Session.Written)) then InvalidBuffer;
+        if Session.Replacing and (Op=cmWrite) and ((Value<>0) or (Request.Offset<>Session.Written)) then InvalidBuffer;
         case Value of
           0: Data := Session.FileData;
           1: Data := Session.DeviceData;
@@ -120,7 +127,7 @@
         CheckWords(Call.Space,Addr,Request.Count);
         if Op=cmRead then System.Move(Data[Request.Offset],Pointer(Addr)^,Request.Count)
         else System.Move(Pointer(Addr)^,Data[Request.Offset],Request.Count);
-        if Session.Replacing then Inc(Session.Written,Request.Count)
+        if Session.Replacing and (Op=cmWrite) then Inc(Session.Written,Request.Count)
       end;
       cmVerify: begin
         if Value=0 then begin

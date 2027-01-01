@@ -31,19 +31,8 @@ OPTIONAL = {
     'sk.pas': 'sk', 'lrk.pas': 'lrk', 'excal.pas': 'excal',
     'abc_t.pas': 'abc', 'abc_old_t.pas': 'abc', 'lint.pas': 'lint',
 }
-CLI_ALIASES = {'ls', 'mv.mx'}
-FILE_UNITS = {'lookup', 'abcfilter', 'stat', 're', 'rom', 'roms', 'vmstat', 'vobj',
-              'fnt', 'f', 'zero', 'sk', 'abc', 'lint',
-              'udav', 'cave', 'robot', 'r2', 'sk86', 'sk86_286', 'sk86_old',
-              'l86', 'l86_old', 'lvme',
-              'abctest', 'abctest_misc', 'bmp', 'bmp_cds', 'brd',
-              'brd_cds', 'cdsfree', 'chain', 'chainpcb', 'chainpcb_ext',
-              'chess', 'cnv', 'csh', 'ex', 'gph',
-              'gph_cds', 'linkns', 'lr', 'new', 'newcond',
-              'pedclassic_cds', 'pedclassic_early', 'pedclassic_pcb', 'pedclassic_pcb_ext',
-              'prom', 'prom_filip', 'sv', 'tetris',
-              'tl', 'tl_cds', 'tm', 'tn',
-              'tn_cds', 've'}
+CLI_ALIASES = {'find', 'ls', 'mv.mx'}
+
 # Direct programs keep their registered .pas launcher and the original .cod stem.
 DIRECT = {
     'pedgd.832': 'pedgd', 'f.194': 'f', 'f.474': 'f',
@@ -100,6 +89,25 @@ DIRECT = {
     'tn.571': 'tn_cds', 'tn.602': 'tn', 'tn.617': 'tn',
     'tn.648': 'tn_cds', 'tn.665': 'tn',
     've.749': 've', 've.759': 've',
+    'abc.836': 'abcedit', 'abc.837': 'abcedit', 'abc.838': 'abcedit',
+    'abc.839': 'abcedit', 'bcad': 'bcad', 'bcad.473': 'bcad', 'cds.790': 'cds',
+    'chn.793': 'chn', 'config': 'config', 'config.292': 'config292',
+    'cpm.250': 'cpm', 'd31g.828': 'd31g', 'd31g.829': 'd31g', 'dpm.830': 'dpm',
+    'dsu': 'dsu', 'dsu.293': 'dsu293', 'dwnd.831': 'dwnd', 'fed.536': 'fedcds',
+    'fed.795': 'fed', 'fed.796': 'fed', 'find.177': 'find', 'fschk': 'fschk',
+    'fsdb': 'fsdb', 'fsdb.294': 'fsdb', 'gc11.259': 'gc11', 'gc11.458': 'gc11',
+    'grep': 'grep', 'hi': 'hi', 'human': 'human', 'int.841': 'int',
+    'ipecho.140': 'ipecho', 'kar': 'kar', 'kc.279': 'kc', 'krest.154': 'krest',
+    'krest.487': 'krest', 'krest7': 'krest7', 'krest7.488': 'krest7', 'ld.81': 'ld',
+    'lexicon.82': 'lexicon', 'link': 'link', 'msdos.137': 'msdos', 'msex': 'msex',
+    'msex.336': 'msex336', 'msflx': 'msflx', 'mshell': 'mshell',
+    'mshell.295': 'mshell295', 'pc.144': 'pc', 'pcn.145': 'pcn', 'pf.195': 'pf',
+    'pf.475': 'pf', 'pfe.196': 'pfe', 'pfe.476': 'pfe', 'pkc': 'pkc', 'pkr': 'pkr',
+    'pm.179': 'pm', 'ptp': 'ptp', 'pwb.271': 'pwb', 're.228': 're228',
+    're.302': 're302', 're.367': 're367', 'remind.281': 'remind',
+    'rtflx.253': 'rtflx', 'setkb.282': 'setkb', 't.197': 't197', 't.300': 't300',
+    'te.816': 'te', 'turbo2x.181': 'turbo2x', 'turbohi': 'turbohi', 'voc.822': 'voc',
+    'voc.825': 'voc', 'vx': 'vx', 'wm.789': 'wm',
 }
 COMMANDS = (*GUI, *OPTIONAL, *DIRECT)
 
@@ -137,54 +145,52 @@ def resources(work):
         + ',\n'.join('  (' + ','.join(map(str, shapes[piece])) + ')' for piece in order) + ');\n')
 
 
+def program_source(name):
+    # Select the source variant at build time, including for direct .cod paths.
+    unit, defines = {
+        'plotter_leo': ('plotter', ['-dLEO_PLOT']),
+        'diplib_pcb': ('diplib', ['-dDIP_PCB']),
+        'abcfilter': ('lookup', ['-dABC_FILTER']),
+        'dry_guest': ('dry', ['-dDRY_GUEST']),
+        'dry_286': ('dry', ['-dDRY_286']),
+        'r2': ('robot', ['-dROBOT_PAIR']),
+        'sk86_286': ('sk86', ['-dSK286']),
+        'sk86_old': ('sk86', ['-dSKOLD']),
+        'l86_old': ('l86', ['-dL86_OLD']),
+        'lvme': ('l86', ['-dL86_VME']),
+        'chainpcb_ext': ('chainpcb', ['-dPCB_EXTENSION']),
+        'prom_filip': ('prom', ['-dPROM_FILIP']),
+        'abctest_misc': ('abctest', ['-dABC_MISC']),
+        'pedclassic_early': ('pedclassic', ['-dPED_EARLY']),
+        'pedclassic_cds': ('pedclassic', ['-dPED_CDS']),
+        'pedclassic_pcb': ('pedclassic', ['-dPED_PCB']),
+        'pedclassic_pcb_ext': ('pedclassic', ['-dPED_PCB', '-dPCB_EXTENSION']),
+        'tl_cds': ('tl', ['-dPED_CDS']),
+        'tn_cds': ('tn', ['-dPED_CDS']),
+        'bmp_cds': ('bmp', ['-dPED_CDS']),
+        'brd_cds': ('brd', ['-dPED_CDS']),
+        'gph_cds': ('gph', ['-dPED_CDS']),
+    }.get(name, (name, []))
+    return Path('apps/armgui') / ('usr'+unit+'.pas'), defines
+
+
 def build_gui(work, compiler, rtl):
     resources(work)
     flags = ['-dEX_BARE_GUI', '-Fusrc/users/leo/game', '-Fuapps/armgui', f'-Fi{work}']
     programs = OPTIONAL | DIRECT
+    order = ('usrfileio.o', 'usrfootprint.o', 'exarmgui.o', 'xonix.o', 'exusermath.o')
+    priority = {name: index for index, name in enumerate(order)}
     for command, name in programs.items():
         if name in CLI_ALIASES:
             (work / (command+'.cod')).write_bytes((work / (name+'.cod')).read_bytes())
     for name in (*GUI, *sorted(set(programs.values()) - CLI_ALIASES)):
-        # Select the source variant at build time, including for direct .cod paths.
-        unit, defines = {
-            'plotter_leo': ('plotter', ['-dLEO_PLOT']),
-            'diplib_pcb': ('diplib', ['-dDIP_PCB']),
-            'abcfilter': ('lookup', ['-dABC_FILTER']),
-            'dry_guest': ('dry', ['-dDRY_GUEST']),
-            'dry_286': ('dry', ['-dDRY_286']),
-            'r2': ('robot', ['-dROBOT_PAIR']),
-            'sk86_286': ('sk86', ['-dSK286']),
-            'sk86_old': ('sk86', ['-dSKOLD']),
-            'l86_old': ('l86', ['-dL86_OLD']),
-            'lvme': ('l86', ['-dL86_VME']),
-            'chainpcb_ext': ('chainpcb', ['-dPCB_EXTENSION']),
-            'prom_filip': ('prom', ['-dPROM_FILIP']),
-            'abctest_misc': ('abctest', ['-dABC_MISC']),
-            'pedclassic_early': ('pedclassic', ['-dPED_EARLY']),
-            'pedclassic_cds': ('pedclassic', ['-dPED_CDS']),
-            'pedclassic_pcb': ('pedclassic', ['-dPED_PCB']),
-            'pedclassic_pcb_ext': ('pedclassic', ['-dPED_PCB', '-dPCB_EXTENSION']),
-            'tl_cds': ('tl', ['-dPED_CDS']),
-            'tn_cds': ('tn', ['-dPED_CDS']),
-            'bmp_cds': ('bmp', ['-dPED_CDS']),
-            'brd_cds': ('brd', ['-dPED_CDS']),
-            'gph_cds': ('gph', ['-dPED_CDS']),
-        }.get(name, (name, []))
-        source = Path('apps/armgui') / ('usr'+unit+'.pas')
+        source, defines = program_source(name)
         objects = compile_program(source, work, compiler, rtl, extra_flags=flags+defines)
-        private = objects[0].parent
         elf = work / (name+'.elf')
-        if name in FILE_UNITS:
-            objects.append(private / 'usrfileio.o')
-        if name in ('cremdl', 'genlib'):
-            objects.append(private / 'usrfootprint.o')
-        if name in GUI or unit in ('piano', 'perc', 'bands', 'robot', 'udav', 'cave',
-                                    'chess', 'lr', 'tetris', 'cdsfree', 'tile', 'orbit', 've', 'pedclassic'):
-            objects.append(private / 'exarmgui.o')
-        if name == 'xonix':
-            objects.append(private / 'xonix.o')
-        if unit in ('xonix', 'dry', 'orbit'):
-            objects.append(private / 'exusermath.o')
+        # FPC compiles only imported units into this program's private folder.
+        # Preserve link order for existing packages, then append new helpers.
+        helpers = set(objects[0].parent.glob('*.o')) - set(objects)
+        objects.extend(sorted(helpers, key=lambda p: (priority.get(p.name, len(order)), p.name)))
         subprocess.run(['arm-none-eabi-ld', '--emit-relocs', '--gc-sections', '--fatal-warnings',
                         '-T', 'platform/bare/app.ld', '-e', 'ArmMain', '-o', elf, *objects],
                        check=True)

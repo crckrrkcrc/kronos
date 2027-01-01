@@ -1,4 +1,4 @@
-"""Verify the bare GUI dispatcher and user library against the hosted graph."""
+"""Check Pascal launchers and exercise the legacy library ABI in temporary fixtures."""
 
 import argparse
 import os
@@ -7,16 +7,15 @@ import re
 import subprocess
 import sys
 import tempfile
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from rpi_app_sections import check_library
 from hosted_apps import build
-from rpi_arm import arm_roots, user_source
-from rpi_arm_gui import DIRECT
-from rpi_lib import write_initializers
-from rpi_cad import aot_commands, cad_modules, legacy_module, registry, static_programs, user_module
+from rpi_arm import LIBRARY, arm_roots, package, user_source
+from rpi_arm_gui import DIRECT, OPTIONAL
+from rpi_lib import catalog, write_graph, write_initializers
+from rpi_cad import aot_commands, arm_bindings, legacy_module, registry, static_programs, user_module
 
 
 LEGACY = {842: ('@Env286', 2), 843: ('@BIO', 18), 844: ('@FsPublic', 2), 845: ('@Args', 8),
@@ -36,7 +35,7 @@ def check_dispatch(directory):
         build(work)
         launcher = work/'exoptionalapps.pas'
         hosted = launcher.read_text(encoding='utf-8')
-        programs, _ = registry(work, direct_commands=DIRECT)
+        programs, _ = registry(work, OPTIONAL, direct_commands=DIRECT)
         bare = launcher.read_text(encoding='utf-8')
         tile_games = {699, 700, 701, 702, 711, 712, 804, 805, 806, 807, 808, 809}
         graphics = tile_games | {477, 482, 798, 799, 800, 801, 802, 803, 840}
@@ -78,61 +77,27 @@ def check_dispatch(directory):
             if slot in graphics:
                 help_text = f"usage: {command}.pas [arguments]  F12 exits"
                 assert bare.index(help_text) < bare.index(f"G.ExecuteArmCLI(T,'{command}')")
-        # ExPrograms registers three unnumbered commands outside the launcher.
-        # Restrict the hosted reference to the bare roots and their dependencies.
-        removed = set(aot_commands(programs, False)) - set(aot_commands(programs, True))
-        assert removed == {('xxx.pas', 704), ('crc.pas', 594), ('parity.pas', 679)}
-        with patch('rpi_cad.STATIC', static_programs(True)):
-            cad_modules(work, programs)
-        original = (work/'exstatic.inc').read_text()
-        roots = arm_roots(programs)
-    generated = set(map(int, re.findall(r'\bRun(\d+)\(PC, Direct\);', original)))
-    # Hosted keeps native adapters for these user library modules.
-    adapters = {32: 'NativeASCII', 33: 'NativeFormats', 34: 'NativeStrings',
-                38: 'NativeLexicon', 41: 'NativeStdIO', 44: 'NativeMyEditor',
-                45: 'NativeArgs', 49: 'NativeDebug', 64: 'NativeRegExpr',
-                74: 'NativeRealMath', 75: 'NativeSorts', 76: 'NativeFsWalk'}
-    definitions = re.findall(r'^      (\d+): NativeDefinition;$', original, re.M)
-    assert len(definitions) == 18
-    adapters.update((int(slot), 'NativeDefinition') for slot in definitions)
-    lib = (generated - roots.keys()) | adapters.keys() | LEGACY.keys()
-    # The m86 readers and VisModel are now confined to the hosted registry.
-    retired = {233, 235, 327, 331, 333, 334, 335, 363, 365, 579, 717, 750, 760}
-    # The AOT editor is only used on the host. Keep its three private
-    # adapters out of the production library, even when testing their ABI.
-    assert len(lib) == 164 and lib.isdisjoint(retired | {61, 62, 63})
-    # @Definition remains an import-only interface for the legacy library.
-    declared = set(map(int, re.findall(r"Modules\[(\d+)\]\.Name := '@", original)))
-    assert declared == LEGACY.keys() | {862}
-    assert 862 not in lib
-    assert "Modules[862].Name := '@Definition'; Modules[862].Procs := 1;" in original
-    dispatch = (directory/'exstatic.inc').read_text()
-    assert re.findall(r"Modules\[\d+\]\.Name := '(@\w+)'", dispatch) == ['@Definition']
-    assert not re.search(r'\bRun\d+\(', dispatch)
-    assert set(map(int, re.findall(r'ArmLibraryEntry\((\d+)\)', dispatch))) == lib
-    assert set(map(int, re.findall(r'LoadArmRoot\((\d+),', dispatch))) == roots.keys()
-    expected = re.sub(r'\bRun(\d+)\(PC, Direct\);',
-                      lambda m: ('RunArmRoot(PC, Direct);' if int(m[1]) in roots
-                                 else f'RunArmRoot(PC, Direct, ArmLibraryEntry({m[1]}));'), original)
-    for slot, handler in adapters.items():
-        assert original.count(f'      {slot}: {handler};') == 1
-        expected = expected.replace(f'      {slot}: {handler};',
-                                    f'      {slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));')
-    arms = []
-    for slot, (name, count) in sorted(LEGACY.items()):
-        size = {850: 25, 857: 19}.get(slot, 12)
-        declaration = (f"Modules[{slot}].Name := '{name}'; Modules[{slot}].Procs := {count}; "
-                       f"Modules[{slot}].Globals := {size};")
-        assert declaration in original and declaration not in dispatch
-        assert dispatch.count(f'    Init{slot}(Modules[{slot}]);') == 1
-        arms.append(f'      {slot}: RunArmRoot(PC, Direct, ArmLibraryEntry({slot}));\n')
-    expected = expected.replace("    else Trap('static module')", ''.join(arms)+"    else Trap('static module')")
-    # Include the two nested case statements that select native CAD services.
-    assert dispatch.split('  procedure RunBlock;', 1)[1] == expected.split('  procedure RunBlock;', 1)[1]
-    metadata = (directory/'exlibinit.pas').read_text()
-    assert set(map(int, re.findall(r'^procedure Init(\d+)\(', metadata, re.M))) == lib
-    assert not re.search(r'\bprocedure Run\d+\(', metadata) and '{$L' not in metadata
-    return lib
+        # Every translated hosted launcher retains its public name and gets
+        # a matching CLI entry on bare GUI. No unregistered static call remains.
+        assert not aot_commands(programs, True)
+        assert not arm_roots(programs)
+        assert '.ExecuteStatic(' not in bare and '.RunGraph(' not in bare
+        for _,cmd,slot in programs:
+            if cmd in OPTIONAL:
+                continue
+            stem = cmd.removesuffix('.pas')
+            assert slot == '' and stem in DIRECT, cmd
+            assert f"G.ExecuteArmCLI(T,'{stem}')" in bare, cmd
+            assert f"RegisterModule('{cmd}'," in hosted, cmd
+        assert all(not slot for command,slot in static_programs(True).values())
+        for path,(cmd,slot) in static_programs(False).items():
+            assert slot and cmd.removesuffix('.pas') in DIRECT
+        assert "Graph.ExecuteArmCLI(T,'bcad')" in Path('platform/exrpicad.pas').read_text()
+    assert not (directory/'bin-arm/exuserlib.cod').exists()
+    installed = (directory/'exoptionalapps.pas').read_text(encoding='utf-8')
+    assert '.ExecuteStatic(' not in installed
+    assert set(re.findall(r"ExecuteArmCLI\(T,'([^']+)'\)", installed)) == set(DIRECT) - {
+        'bcad', 'xxx', 'crc', 'parity'}
 
 
 def host_fpc():
@@ -168,8 +133,7 @@ def check_image(directory):
 
 
 def check_context():
-    # ABI 7 applications keep their precompiled offsets, including when
-    # the dynamically loaded library requests the new task service.
+    # Existing adapter tests still rely on the original direct context offsets.
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         source = work/'testarmcontext.pas'
@@ -193,12 +157,10 @@ end.
         subprocess.run([work/'testarmcontext'], check=True, timeout=30)
 
 
-def check_user_unit(directory, program, *slots):
-    # Compile the same units as the ARM packer. Read entry PCs and data pools
-    # independently from the kernel's generated initializer.
+def check_user_unit(program, *slots):
+    # Keep adapter tests independent of the installed command graph.
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        isolated = program in ('testusermacros', 'testusereditor')
         inputs = {}
         for number in slots:
             if number in LEGACY:
@@ -207,12 +169,7 @@ def check_user_unit(directory, program, *slots):
                 source, = Path('src').rglob(f'exaot{number}_*.pas')
                 unit = user_module(source, work, number)
             inputs[number] = unit
-        if isolated:
-            # Exercise archived Ex adapters without forcing the editor's
-            # private entries back into the installed ARM export directory.
-            write_initializers(work, inputs)
-        else:
-            (work/'exlibinit.pas').write_bytes((directory/'exlibinit.pas').read_bytes())
+        write_initializers(work, inputs)
         for unit in inputs.values():
             unit.write_text(user_source(unit.read_text()))
         subprocess.run([*host_fpc(), '-B', '-Cr', '-Co', '-Ci',
@@ -222,19 +179,23 @@ def check_user_unit(directory, program, *slots):
         subprocess.run([work/program], check=True, timeout=30)
 
 
-def check_loader(directory):
-    # Compile the actual library binder on the host against the ARM build's
-    # trusted interface map. This also catches sparse slot/catalogue mixups.
+def check_loader():
+    # Keep the Pascal format and sparse binding checks for packages from
+    # older cards. No shared library or binding table is installed.
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        for name in ('exarmbindings.pas', 'exlibexports.inc'):
-            (work/name).write_bytes((directory/name).read_bytes())
+        exports = {32: ('ascii', (33, 34)), 33: ('formats', (34,))}
+        arm_bindings(work, {32, 33, 34}, exports)
+        write_graph(work, exports)
+        metadata, imports = catalog(exports, {'ascii': 0, 'formats': 4})
+        image = package('exuserlib', LIBRARY, bytes(0x100004), 8, 0, [], metadata, imports)
+        (work/'exuserlib.cod').write_bytes(image)
         subprocess.run([*host_fpc(), '-B', '-Cr', '-Co', '-Ci', '-Furuntime', '-Fusrc/sys/def',
                         '-Fusrc/sys/pure', '-Fuplatform/bare', '-Fu'+tmp,
                         '-Fi'+tmp, '-FU'+tmp, '-FE'+tmp,
                         'tests/testrpilibformat.pas'], check=True)
         probe = work/'testrpilibformat'
-        subprocess.run([probe, directory/'bin-arm/exuserlib.cod'], check=True)
+        subprocess.run([probe, work/'exuserlib.cod'], check=True)
 
 
 if __name__ == '__main__':
@@ -242,27 +203,27 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     args = parser.parse_args()
     check_layout()
-    slots = check_dispatch(args.directory)
+    check_dispatch(args.directory)
     check_image(args.directory)
-    check_loader(args.directory)
+    check_loader()
     check_context()
-    check_user_unit(args.directory, 'testturboeditor')
-    check_user_unit(args.directory, 'testuserlegacy', 852, 858, 867, 868)
-    check_user_unit(args.directory, 'testuserlegacydata', 846, 855, 864)
-    check_user_unit(args.directory, 'testuserlegacytime', 853, 861, 863)
-    check_user_unit(args.directory, 'testuserlegacyenv', 842, 844, 845)
-    check_user_unit(args.directory, 'testuserlegacytasks', 851, 854, 856)
-    check_user_unit(args.directory, 'testuserlegacyreactions', 850, 865)
-    check_user_unit(args.directory, 'testuserlegacyfiles', 843, 847, 848, 849, 860, 872)
-    check_user_unit(args.directory, 'testuserlegacydevices', 857, 859, 866, 869, 870, 871)
-    check_user_unit(args.directory, 'testuserbasic', 32, 49, 261, 460)
-    check_user_unit(args.directory, 'testuserformats', 33)
-    check_user_unit(args.directory, 'testuserstrings', 34, 33)
-    check_user_unit(args.directory, 'testuserio', 38, 41, 34, 33)
-    check_user_unit(args.directory, 'testuserwalk', 45, 76)
-    check_user_unit(args.directory, 'testusermacros', 44, 61)
-    check_user_unit(args.directory, 'testusereditor', 62, 63)
-    check_user_unit(args.directory, 'testuserregexpr', 64)
-    check_user_unit(args.directory, 'testuserrealmath', 74)
-    check_user_unit(args.directory, 'testusersorts', 75)
-    print(f'{len(slots)} named AOT exports loaded from exuserlib.cod OK')
+    check_user_unit('testturboeditor')
+    check_user_unit('testuserlegacy', 852, 858, 867, 868)
+    check_user_unit('testuserlegacydata', 846, 855, 864)
+    check_user_unit('testuserlegacytime', 853, 861, 863)
+    check_user_unit('testuserlegacyenv', 842, 844, 845)
+    check_user_unit('testuserlegacytasks', 851, 854, 856)
+    check_user_unit('testuserlegacyreactions', 850, 865)
+    check_user_unit('testuserlegacyfiles', 843, 847, 848, 849, 860, 872)
+    check_user_unit('testuserlegacydevices', 857, 859, 866, 869, 870, 871)
+    check_user_unit('testuserbasic', 32, 49, 261, 460)
+    check_user_unit('testuserformats', 33)
+    check_user_unit('testuserstrings', 34, 33)
+    check_user_unit('testuserio', 38, 41, 34, 33)
+    check_user_unit('testuserwalk', 45, 76)
+    check_user_unit('testusermacros', 44, 61)
+    check_user_unit('testusereditor', 62, 63)
+    check_user_unit('testuserregexpr', 64)
+    check_user_unit('testuserrealmath', 74)
+    check_user_unit('testusersorts', 75)
+    print('CLI registry, isolated ARM package format and user service tests OK')

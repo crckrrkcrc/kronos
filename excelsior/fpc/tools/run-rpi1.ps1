@@ -66,7 +66,7 @@ if ($testing) {
         }
         $required = @(
             'pwd','shell','login','version','delay','mem','his','ps','wait','stop','kill','mount','unmount','load'
-            'set','unset','su','us','exit','chdir','home','bye','examples','exuserlib'
+            'set','unset','su','us','exit','chdir','home','bye','examples','bcad','ld.81','wm.789','abc.839'
             'nettest.pas','zero.pas','prg48.pas','rus.pas','dmp.pas','fnt.pas','senv.pas'
             'bad.pas','bad10.pas','chp.pas','chp10.pas','sig.pas','sig10.pas'
             'sk.pas','lrk.pas','excal.pas','abc_t.pas','abc_old_t.pas','lint.pas'

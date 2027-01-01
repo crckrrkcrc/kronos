@@ -9,11 +9,11 @@ begin
   Result := InputReady(Timeout)
 end;
 
-function ArmReadKey(var Call: TInvocation; Editing: Boolean): Integer;
+function ArmReadKey(var Call: TInvocation; Mode: Integer): Integer;
 var Buf: array[0..0] of Byte;
     Sequence: RawByteString;
     Old: TTerminalState;
-    Change: Boolean;
+    Change,Editing,Raw: Boolean;
     Prefix: Byte;
 begin
   if Call.PendingKeys<>'' then begin
@@ -21,11 +21,15 @@ begin
     System.Delete(Call.PendingKeys,1,1);
     Exit
   end;
+  Raw := (Mode=clkEditorKey) and not Call.Task.Background;
+  Editing := (Mode=1) or Raw;
   Change := not Call.Task.Background and TerminalHandle(StdInputHandle);
-  if Change then BeginKeyInput(Old,interruptibleInput);
+  if Change then begin
+    if Raw then BeginKeyInput(Old) else BeginKeyInput(Old,interruptibleInput)
+  end;
   try
     if Call.Task.IO.Read(Buf)<>1 then Exit(-1);
-    Call.Task.BreakKey(Buf[0]);
+    if not Raw then Call.Task.BreakKey(Buf[0]);
     if not Editing and (Buf[0]=10) then Buf[0] := 13;
     if Editing and (Buf[0]=127) then Buf[0] := 8;
     Prefix := Buf[0];
@@ -79,7 +83,7 @@ begin
       if (Value<0) or (Value>60000) then InvalidBuffer;
       ExTime.Delay(Call.Task.Kernel,Value,tuMilisec)
     end;
-    clkReadKey: Reply := ArmReadKey(Call,Value=1);
+    clkReadKey: Reply := ArmReadKey(Call,Value);
     clkReady: Reply := Ord(ArmKeyReady(Call,0));
     clkIsTty: begin
       if Call.Task.IO.Output=nil then Reply := Ord(TerminalHandle(StdOutputHandle))

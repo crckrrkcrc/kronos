@@ -4,10 +4,6 @@ unit ExUserArm;
   {$fatal ExUserArm requires the standalone ARM target}
 {$endif}
 interface
-{$ifdef EX_RPI_CAD}
-uses SysUtils, ExCodeTypes;
-{$endif}
-
 const
   UserSectionSize = $100000;
   UserCodeLimit = UserSectionSize-$1000;
@@ -21,7 +17,6 @@ type
     Allocation,MXAllocation: Pointer;
     FMXBase: PtrUInt;
     FMXWords,MXSections: Integer;
-    function LibraryPC(PC: PtrUInt): Boolean; inline;
     procedure MapPrivate(Text,Data: LongWord);
   public
     CodeBase,DataBase: PtrUInt;
@@ -47,18 +42,10 @@ type
   end;
 
 procedure InstallUserMMU;
-{$ifdef EX_RPI_CAD}
-procedure LoadArmLibrary(const Data: TBytes);
-procedure UnloadArmLibrary;
-function ArmLibraryEntry(Slot: Integer): Pointer;
-procedure BindArmLibrary(Slot: Integer; var Image: TCodeModule);
-{$endif}
-
 implementation
 
-uses {$ifndef EX_RPI_CAD}SysUtils,{$endif} ExStdIO, ExRpiTimer, ExArmServices, ExArmShell
-  {$ifdef EX_STATIC_UNITS}, ExUserDirect{$endif}
-  {$ifdef EX_RPI_CAD}, ExArmFormat, ExArmLibFormat{$endif};
+uses SysUtils, ExStdIO, ExRpiTimer, ExArmServices, ExArmShell
+  {$ifdef EX_STATIC_UNITS}, ExUserDirect{$endif};
 
 const
   { ARMv6 extended sections, domain 0 in client mode. The normal RAM
@@ -67,9 +54,6 @@ const
   Device = $0416;                { AP=01, XN, device }
   UserText = $1802;              { AP=10, SYS writes, USR reads }
   UserData = $1C12;              { AP=11, XN }
-  {$ifdef EX_RPI_CAD}
-  LibraryText = $9802;           { APX=1, AP=10, read-only in both modes }
-  {$endif}
   TrapSVC = 1;
   TrapIRQ = 2;
   TrapFault = 3;
@@ -77,9 +61,6 @@ const
 var
   Table: array[0..4095] of LongWord; external name '__ex_translation';
   KernelStack: Pointer;
-  {$ifdef EX_RPI_CAD}
-  LibraryBegin,LibraryEnd: PtrUInt;
-  {$endif}
 
 procedure EnableMMU(Base: Pointer); assembler; nostackframe;
 asm
@@ -147,10 +128,6 @@ asm
   cpsie i
 .Ldone:
 end;
-
-{$ifdef EX_RPI_CAD}
-{$I exarmlibrary.inc}
-{$endif}
 
 { SYS and USR share r13/r14. Park the kernel SP in privileged memory.
   The exception handlers always see a frame comprising R[0..15], CPSR,
@@ -300,15 +277,6 @@ begin
   Invalidate(CodeBase,DataBase,MXBase,MXSections);
 end;
 
-function TUserSpace.LibraryPC(PC: PtrUInt): Boolean;
-begin
-  {$ifdef EX_RPI_CAD}
-  Result := (MXWords>0) and (PC>=LibraryBegin) and (PC<LibraryEnd);
-  {$else}
-  Result := False;
-  {$endif}
-end;
-
 function TUserSpace.Stub(N: Cardinal): Pointer;
 begin
   if N>127 then raise ECommandError.Create('user fault: service number');
@@ -326,8 +294,6 @@ begin
   { Number alone is ambiguous. The kernel selects the profile before entry.
     Next accepts zero only from Stub(0). Each caller reports its own faults
     and saves its continuation or flushes its output on return. }
-  { Kernel mappings and IRQ state are restored here. Keep the stamp across
-    repeated AOT entries into the same address space. }
   CheckServiceTick(FServiceTickUS);
   Number := Next;
   if Number=0 then Exit(svcReturn);
@@ -351,8 +317,7 @@ end;
 procedure TUserSpace.Start(Entry: Pointer; Arg0,Arg1: Cardinal);
 begin
   if (PtrUInt(Entry) and 3<>0) or
-     (((PtrUInt(Entry)<CodeBase) or (PtrUInt(Entry)>=CodeBase+UserCodeLimit)) and
-      not LibraryPC(PtrUInt(Entry))) then raise ECommandError.Create('user fault: entry');
+     (PtrUInt(Entry)<CodeBase) or (PtrUInt(Entry)>=CodeBase+UserCodeLimit) then raise ECommandError.Create('user fault: entry');
   FillChar(R,SizeOf(R),0);
   FillChar(VFP,SizeOf(VFP),0);
   SavedFPSCR := 0;
@@ -391,11 +356,11 @@ begin
     end;
     PC := R[15];
     if (Reason=TrapFault) or ((SavedPSR and $010002FF)<>$50) or
-       (PC and 3<>0) or (((PC<CodeBase) or (PC>=DataBase)) and not LibraryPC(PC)) or
+       (PC and 3<>0) or (PC<CodeBase) or (PC>=DataBase) or
        (R[13]<DataBase) or (R[13]>DataBase+UserSectionSize) or (R[13] and 3<>0) then
       raise ECommandError.Create('user fault: exception or invalid context');
   until Reason=TrapSVC;
-  if ((PC<=CodeBase) or (PC>DataBase)) and not LibraryPC(PC-4) then
+  if (PC<=CodeBase) or (PC>DataBase) then
     raise ECommandError.Create('user fault: invalid SVC address');
   Instruction := PLongWord(PC-4)^;
   Result := Instruction and $FFFFFF;

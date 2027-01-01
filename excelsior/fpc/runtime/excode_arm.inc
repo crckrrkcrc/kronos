@@ -51,8 +51,7 @@ begin
   if (Name='') or (Length(Name)>255) then Exit;
   for I := 1 to Length(Name) do
     if not (Name[I] in ['a'..'z','A'..'Z','0'..'9','_','-','.']) then Exit;
-  { The shared library is loaded only during GUI startup. Leave an
-    unqualified name available to the original module search. }
+  { Old SD cards may retain an obsolete library after an in-place update. }
   if Name='exuserlib' then
   begin
     if Required then raise ECommandError.Create('not a command: /bin/arm/exuserlib.cod');

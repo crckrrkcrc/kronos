@@ -441,8 +441,11 @@ $(error EX_BARE_GUI conflicts with EX_RPI_UART)
 endif
 endif
 ifeq ($(filter -dEX_RPI_UART,$(RPI_FLAGS)),)
-RPI_CAD = -dEX_RPI_CAD -dEX_AOT -dEX_STATIC_UNITS -dEX_HOSTED_APPS -Fi. -Fu. \
+RPI_CAD = -dEX_RPI_CAD -dEX_HOSTED_APPS -Fi. -Fu. \
           -Fu../../../apps -Fu../../../src/users/leo/game $(addprefix -Fu../../../,$(shell find src -type d)) -Fu../../../tests
+ifeq ($(filter -dEX_BARE_GUI,$(RPI_FLAGS)),)
+RPI_CAD += -dEX_AOT -dEX_STATIC_UNITS
+endif
 endif
 RPI_CORE = $(addprefix -Fu../../../,$(CORE_DIRS)) $(addprefix -Fi../../../,$(CORE_DIRS))
 
@@ -509,7 +512,7 @@ test-rpi1-bare-apps: rpi1-bare
 test-rpi1-bare-gui: rpi1-bare-gui
 	$(PYTHON) tests/test_rpi_arm.py $(RPI_BARE_DIR)-gui/bin-arm
 	$(PYTHON) tests/test_rpi_lib.py $(RPI_BARE_DIR)-gui
-	$(PYTHON) tests/test_rpi_grow.py $(RPI_BARE_DIR)-gui
+	$(PYTHON) tests/test_rpi_grow.py $(RPI_BARE_DIR)-gui $(RPI_INSTALL)
 
 rpi1-bare-sd:
 	$(MAKE) rpi1 RPI_BOARD=QEMURPIA RPI_DIR=$(RPI_BARE_DIR)-sd RPI_FLAGS="$(RPI_BARE_SD_FLAGS) -dEX_RPI_UART"

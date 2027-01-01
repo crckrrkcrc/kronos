@@ -67,7 +67,7 @@ begin
   Y:=Integer(Call.Space.R[2]);
   Address:=Call.Space.R[3];
   Call.Space.R[0]:=0;
-  if (Op<guiGame) or (Op>guiClosePanel) then BadRequest;
+  if (Op<guiGame) or (Op>guiWarp) then BadRequest;
   if Op=guiClosePanel then begin
     if (Call.Gui=nil) or (X<>0) or (Y<>0) or (Address<>0) then BadRequest;
     if (Call.Gui.Desktop<>nil) or (Call.Gui.Board<>nil) then BadRequest;
@@ -172,6 +172,9 @@ begin
     end;
     if Desktop=nil then begin
       case Op of
+        guiWarp: begin
+          if (Address<>0) or not Graph.Warp(X,Y) then BadRequest
+        end;
         guiFrame: begin
           if (X<>GameWidth) or (Y<>GameHeight) or not Graph.PanelSize(X,Y) then BadRequest;
           CheckWords(Call.Space,Address,SizeOf(TFrame));

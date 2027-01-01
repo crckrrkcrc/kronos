@@ -6,6 +6,7 @@ interface
   A merge plan contains indices into these immutable snapshots. }
 const
   arOpen = 250;
+  arEmpty = 1;    { arOpen argument for a merger or a three-file vocabulary. }
   arSource = 251;
   arLegacy = 252;
   arEntry = 253;
